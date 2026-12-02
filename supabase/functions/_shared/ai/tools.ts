@@ -32,7 +32,7 @@ export const TOOL_DEFS: ToolDef[] = [
   },
   {
     name: "create_seat_lock_link", strict: true,
-    description: "Create a TravelBoost seat-lock link (24-hour hold). Only after the customer chose a date and gave the lead guest's name (and IC/email).",
+    description: "Create the booking link for the chosen date (a 24-hour seat hold, or a booking form; the result says which). Only after the customer chose a date and gave the lead guest's name (and IC/email).",
     input_schema: { type: "object", additionalProperties: false, required: ["group_id", "pax", "lead_name", "lead_phone", "lead_email"], properties: {
       group_id: { type: "string" }, pax: { type: "integer" }, lead_name: { type: "string" },
       lead_phone: nullable("string", "Leave null to use the WhatsApp number of this chat"), lead_email: nullable("string", "Email if given"),
@@ -158,7 +158,9 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
         });
         e.lockLink = { url: link.url, expires_at: link.expires_at, group_id: input.group_id };
         e.labels.push({ group: "temperature", name: "HOT", reason: "Asked to lock seats" });
-        out = { url: link.url, expires_at: link.expires_at, hold_hours: 24 };
+        out = link.kind === "booking_page"
+          ? { url: link.url, kind: "booking_page", note: "This is the booking form for this date. Seats are NOT held yet. Ask the customer to fill in the form at this link to book the seats; staff will then confirm and send the deposit details. Do not say the seats are locked." }
+          : { url: link.url, expires_at: link.expires_at, hold_hours: 24 };
         summary = `create_seat_lock_link · ${input.group_id} · ${input.pax} pax`;
       } catch (err) {
         out = { error: (err as Error).message };

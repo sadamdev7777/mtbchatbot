@@ -23,7 +23,8 @@ export interface Booking {
 }
 export interface Invoice { id: string; booking_id: string; total: number; paid: number; balance: number; due_date: string | null; deposit_amount: number }
 export interface Customer { id: string; name: string; phone: string; email: string | null; bookings: Booking[] }
-export interface LockLink { url: string; expires_at: string; lock_id: string }
+/** "hold": seats are held for 24h. "booking_page": a booking form; seats are taken only when the customer submits it. */
+export interface LockLink { url: string; expires_at: string; lock_id: string; kind?: "hold" | "booking_page" }
 
 export interface SearchResult { rows: ProductDate[]; total: number; exactMatches: number }
 
