@@ -29,13 +29,19 @@ export function ItineraryUpload() {
   useEffect(() => { if (agent && !product) setProduct(agent.travelboost_product_ids[0] ?? ""); }, [agent, product]);
 
   async function upload() {
-    if (!file || !agentId || !product) return setError("Choose the agent, the TravelBoost product and a file.");
+    if (!file || !agentId || !product) return setError("Choose the agent, the package and a file.");
+    const list = dateList.split(/[,\s]+/).map((d) => d.trim()).filter(Boolean);
+    if (dates === "specific") {
+      if (!list.length) return setError("Type at least one departure date, or choose All dates of this package.");
+      const bad = list.filter((d) => !/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d)));
+      if (bad.length) return setError(`Write dates as YYYY-MM-DD: ${bad.join(", ")}`);
+    }
     setError("");
     setBusy("Uploading…");
     const path = `${me.company_id}/itineraries/${crypto.randomUUID()}-${file.name.replace(/[^\w.-]/g, "_")}`;
     const { error: up } = await sb.storage.from("media").upload(path, file, { contentType: file.type || "application/octet-stream" });
     if (up) { setBusy(""); return setError(up.message); }
-    const applies = dates === "all" ? "all" : dateList.split(/[,\s]+/).map((d) => d.trim()).filter(Boolean);
+    const applies = dates === "all" ? "all" : list;
     const { data, error: e } = await sb.from("itineraries").insert({ company_id: me.company_id, agent_id: agentId, travelboost_product_id: product, applies_to: applies, file_path: path, file_name: file.name, uploaded_by: me.member_id }).select("id").single();
     if (e) { setBusy(""); return setError(e.message); }
     setBusy("Claude is reading the itinerary…");
@@ -50,14 +56,14 @@ export function ItineraryUpload() {
       <Card className="flex flex-col gap-4 p-5">
         <Field label="Agent" htmlFor="it-agent"><Select id="it-agent" value={agentId} onChange={(e) => { setAgentId(e.target.value); setProduct(""); }}>
           <option value="">Choose…</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
-        <Field label="TravelBoost product" htmlFor="it-prod"><Input id="it-prod" list="it-products" value={product} onChange={(e) => setProduct(e.target.value)} />
+        <Field label="Package ID (TravelCRM or TravelBoost)" htmlFor="it-prod"><Input id="it-prod" list="it-products" value={product} onChange={(e) => setProduct(e.target.value)} />
           <datalist id="it-products">{agent?.travelboost_product_ids.map((p) => <option key={p} value={p} />)}</datalist></Field>
         <fieldset className="flex flex-col gap-2 text-sm"><legend className="mb-1 text-[13px] font-semibold text-body">Applies to</legend>
-          <label className="flex items-center gap-2"><input type="radio" checked={dates === "all"} onChange={() => setDates("all")} /> All dates of this product</label>
-          <label className="flex items-center gap-2"><input type="radio" checked={dates === "specific"} onChange={() => setDates("specific")} /> Specific departure dates</label>
+          <label className="flex items-center gap-2"><input type="radio" name="it-applies" value="all" checked={dates === "all"} onChange={() => setDates("all")} /> All dates of this package</label>
+          <label className="flex items-center gap-2"><input type="radio" name="it-applies" value="specific" checked={dates === "specific"} onChange={() => setDates("specific")} /> Specific departure dates</label>
           {dates === "specific" ? <Input aria-label="Departure dates" placeholder="2027-03-04, 2027-03-11" value={dateList} onChange={(e) => setDateList(e.target.value)} /> : null}
         </fieldset>
-        <Field label="File (PDF, Word or image)" htmlFor="it-file" hint="Claude reads it and organises it by day. Prices and seat counts in the file are ignored: they always come live from TravelBoost.">
+        <Field label="File (PDF, Word or image)" htmlFor="it-file" hint="Claude reads it and organises it by day. Prices and seat counts in the file are ignored: they always come live from TravelCRM or TravelBoost.">
           <input id="it-file" type="file" accept=".pdf,.docx,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </Field>
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
@@ -132,7 +138,7 @@ export function ItineraryReview({ id }: { id: string }) {
         <div>
           <p className="text-sm text-muted"><Link href="/ai">AI Team</Link> / <Link href={`/ai/agents/${it.agent.id}`}>{it.agent.name}</Link> / Itinerary</p>
           <h1 className="text-2xl font-bold">{it.file_name ?? "Itinerary"}</h1>
-          <p className="text-sm text-muted">Linked to TravelBoost product {it.travelboost_product_id} · {it.applies_to === "all" ? "all dates" : `${it.applies_to.length} dates`} · status <strong>{it.status.replace("_", " ")}</strong></p>
+          <p className="text-sm text-muted">Linked to package {it.travelboost_product_id} · {it.applies_to === "all" ? "all dates" : `${it.applies_to.length} dates`} · status <strong>{it.status.replace("_", " ")}</strong></p>
         </div>
         <Button onClick={activate} disabled={busy || it.status === "active" || it.status === "extracting" || answered < qs.length}>Activate for bot</Button>
       </header>
