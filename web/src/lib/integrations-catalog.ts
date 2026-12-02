@@ -1,6 +1,6 @@
 export type IntegrationKey = "meta_whatsapp" | "smtp" | "web_push" | "claude" | "travelboost" | "bank_email" | "hrboost" | "meta_ads" | "sleekflow";
 
-export interface FieldDef { name: string; label: string; secret?: boolean; type?: "text" | "number" | "email" | "url"; placeholder?: string; hint?: string }
+export interface FieldDef { name: string; label: string; secret?: boolean; type?: "text" | "number" | "email" | "url"; placeholder?: string; hint?: string; options?: { value: string; label: string }[] }
 export interface IntegrationDef {
   key: IntegrationKey; name: string; group: "phase1" | "phase2" | "optional";
   without: string; with: string; fields: FieldDef[]; howTo: string[]; testable: boolean;
@@ -60,15 +60,19 @@ export const INTEGRATIONS: IntegrationDef[] = [
     howTo: ["Create an API key at console.anthropic.com › API keys.", "Set a monthly cap you are comfortable with; usage is tracked per run."],
   },
   {
-    key: "travelboost", name: "TravelBoost", group: "phase2", testable: true,
-    without: "Agents can't check seats; staff use TravelBoost directly; stage is changed manually.",
-    with: "Live seats and prices, seat-lock links, bookings, payments and automatic stages.",
+    key: "travelboost", name: "Tour dates (TravelBoost / TravelCRM)", group: "phase2", testable: true,
+    without: "Agents can't check seats; staff check dates and seats themselves; stage is changed manually.",
+    with: "Live dates, prices and seats. TravelBoost also gives seat-lock links, bookings, payments and automatic stages; TravelCRM gives dates, prices, seats and its booking link.",
     fields: [
-      { name: "base_url", label: "Base URL", type: "url", placeholder: "https://api.travelboost.my/v1" },
-      { name: "api_key", label: "API key", secret: true },
-      { name: "webhook_secret", label: "Webhook secret", secret: true },
+      { name: "source", label: "Source", options: [{ value: "travelcrm", label: "TravelCRM (app.travelcrm.co)" }, { value: "travelboost", label: "TravelBoost" }], hint: "Where AI agents read dates, prices and seats." },
+      { name: "base_url", label: "Base URL", type: "url", placeholder: "https://app.travelcrm.co", hint: "TravelCRM: leave blank for app.travelcrm.co. TravelBoost: its API URL." },
+      { name: "api_key", label: "API key", secret: true, hint: "TravelBoost only." },
+      { name: "webhook_secret", label: "Webhook secret", secret: true, hint: "TravelBoost only." },
     ],
-    howTo: ["TravelBoost implements the contract in docs/travelboost-api.openapi.yaml.", "Create an API key and a webhook secret in TravelBoost, then register the webhook URL below for all events."],
+    howTo: [
+      "TravelCRM: choose TravelCRM, Save, then Test connection. No key needed: it reads the same date list as the TravelCRM website. Bookings and payments stay in TravelCRM.",
+      "TravelBoost: implements docs/travelboost-api.openapi.yaml. Create an API key and a webhook secret in TravelBoost, then register the webhook URL below for all events.",
+    ],
   },
   {
     key: "bank_email", name: "Bank notification email", group: "optional", testable: true,

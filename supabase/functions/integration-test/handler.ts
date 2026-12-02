@@ -9,6 +9,7 @@ import { RealMeta } from "../_shared/providers/meta.ts";
 import { completeEmbeddedSignup, discoverWhatsApp, newPin } from "../_shared/providers/meta-signup.ts";
 import { listAds, realBankFor, testHrBoost, testMetaAds, testSmtp } from "../_shared/providers/others.ts";
 import { realTravelBoostFor } from "../_shared/providers/travelboost.ts";
+import { DEFAULT_TRAVELCRM_URL, TravelCrmSource } from "../_shared/providers/travelcrm.ts";
 
 async function runTest(companyId: string, key: IntegrationKey): Promise<string> {
   const i = await getIntegration(companyId, key);
@@ -62,6 +63,12 @@ async function runTest(companyId: string, key: IntegrationKey): Promise<string> 
       return await testClaude(k);
     }
     case "travelboost": {
+      if (c.source === "travelcrm") {
+        const crm = new TravelCrmSource(c.base_url || DEFAULT_TRAVELCRM_URL);
+        const next = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 7);
+        const r = await crm.searchProducts({ month: next, pax: 1 });
+        return `TravelCRM answered: ${r.total} departures in ${next}`;
+      }
       const tb = await realTravelBoostFor(companyId);
       const month = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 7);
       const r = await tb.searchProducts({ month, pax: 1 });

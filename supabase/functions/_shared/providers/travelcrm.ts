@@ -1,0 +1,109 @@
+// TravelCRM (app.travelcrm.co) as a read-only source of tour dates, prices and seats.
+// Uses TravelCRM's public package list (GET {base}/api/products), the same feed its own website uses.
+// Bookings, invoices and payments stay in TravelCRM: staff handle them there.
+import { capRows, MAX_ROWS } from "../core/rules.ts";
+import type { Booking, Customer, Invoice, LockLink, Passenger, Product, ProductDate, SearchResult, TravelBoostProvider } from "./travelboost.ts";
+
+interface CrmGroup {
+  id: number; code: string; departureDate: string; travelDate?: string; flight?: string | null;
+  price: { adult: number; children?: number; childrenNoBed?: number; infant?: number; single?: number; discount?: number };
+  capacity: number; available: number; itinerary?: string | null; bookingUrl?: string | null;
+}
+interface CrmPackage { id: number; name: string; code: string; deposit?: number; groups: CrmGroup[] }
+
+export const DEFAULT_TRAVELCRM_URL = "https://app.travelcrm.co";
+
+/** "4H3M KK & KUNDASANG" → 4 days. Falls back to 1. */
+export function daysFrom(...texts: (string | undefined | null)[]): number {
+  for (const t of texts) {
+    const m = String(t ?? "").match(/(\d+)\s*H\s*\d*\s*M/i) ?? String(t ?? "").match(/(\d+)\s*D\s*\d*\s*N/i);
+    if (m) return Math.max(1, Number(m[1]));
+  }
+  return 1;
+}
+
+function addDays(iso: string, n: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Every word of the destination (ignoring "&", "dan", "-") must appear in the package or group name. */
+export function matchesDestination(destination: string, ...names: string[]): boolean {
+  const hay = names.join(" ").toLowerCase();
+  const words = destination.toLowerCase().split(/[\s&,\-]+/).filter((w) => w && w !== "dan" && w !== "and");
+  return words.length > 0 && words.every((w) => hay.includes(w));
+}
+
+export function toProductDates(pkgs: CrmPackage[]): ProductDate[] {
+  const out: ProductDate[] = [];
+  for (const p of pkgs) {
+    for (const g of p.groups ?? []) {
+      if (!g.departureDate) continue;
+      const days = daysFrom(g.code, p.name);
+      out.push({
+        group_id: String(g.id), product_id: String(p.id), product_name: p.name, destination: g.code || p.name,
+        start_date: g.departureDate, end_date: addDays(g.departureDate, days - 1),
+        price_adult: Number(g.price?.adult ?? 0), price_child: Number(g.price?.children ?? g.price?.adult ?? 0), price_infant: Number(g.price?.infant ?? 0),
+        available: Math.max(0, Number(g.available ?? 0)), deposit: Number(p.deposit ?? 0),
+      });
+    }
+  }
+  return out;
+}
+
+export class TravelCrmSource implements TravelBoostProvider {
+  readonly mode = "real" as const;
+  private cache: Promise<CrmPackage[]> | null = null;
+  constructor(private baseUrl: string = DEFAULT_TRAVELCRM_URL, private fetcher: typeof fetch = fetch) {}
+
+  private packages(): Promise<CrmPackage[]> {
+    this.cache ??= (async () => {
+      const res = await this.fetcher(`${(this.baseUrl || DEFAULT_TRAVELCRM_URL).replace(/\/$/, "")}/api/products`, { headers: { accept: "application/json" } });
+      if (!res.ok) throw new Error(`TravelCRM ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      const data = await res.json();
+      if (!Array.isArray(data)) throw new Error("TravelCRM returned an unexpected format");
+      return data as CrmPackage[];
+    })();
+    return this.cache;
+  }
+
+  async searchProducts(q: { destination?: string; product_ids?: string[]; month?: string; pax?: number }): Promise<SearchResult> {
+    const pax = q.pax ?? 1;
+    let rows = toProductDates(await this.packages());
+    // Agent product IDs only apply when they are TravelCRM package IDs (numbers).
+    const ids = (q.product_ids ?? []).filter((x) => /^\d+$/.test(x));
+    if (ids.length) rows = rows.filter((r) => ids.includes(r.product_id));
+    else if (q.destination) rows = rows.filter((r) => matchesDestination(q.destination!, r.product_name, r.destination));
+    if (q.month) rows = rows.filter((r) => r.start_date.startsWith(q.month!));
+    rows = rows.filter((r) => Date.parse(r.start_date) > Date.now()).sort((a, b) => a.start_date.localeCompare(b.start_date));
+    const total = rows.length;
+    const enough = rows.filter((r) => r.available >= pax);
+    const short = rows.filter((r) => r.available < pax && r.available > 0).sort((a, b) => b.available - a.available);
+    return { rows: capRows([...enough, ...short], MAX_ROWS), total, exactMatches: enough.length };
+  }
+
+  async getProduct(id: string): Promise<Product | null> {
+    const p = (await this.packages()).find((x) => String(x.id) === id);
+    if (!p) return null;
+    const g = p.groups?.[0];
+    return {
+      id: String(p.id), name: p.name, destination: g?.code || p.name, days: daysFrom(g?.code, p.name),
+      inclusions: [], exclusions: [], hotels: [], itinerary: [], itinerary_pdf_url: p.groups?.find((x) => x.itinerary)?.itinerary ?? null,
+    };
+  }
+
+  /** TravelCRM has no seat lock: the customer books through the date's own booking page. */
+  async createLockLink(i: { group_id: string }): Promise<LockLink> {
+    const g = (await this.packages()).flatMap((p) => p.groups ?? []).find((x) => String(x.id) === i.group_id);
+    if (!g?.bookingUrl) throw new Error("No booking link for this date in TravelCRM. Hand over to staff.");
+    return { url: g.bookingUrl, expires_at: new Date(Date.now() + 24 * 3600_000).toISOString(), lock_id: `crm-${i.group_id}` };
+  }
+
+  // Bookings and payments live in TravelCRM; staff update them there.
+  findCustomer(): Promise<Customer | null> { return Promise.resolve(null); }
+  getBooking(): Promise<Booking | null> { return Promise.resolve(null); }
+  getInvoice(): Promise<Invoice | null> { return Promise.resolve(null); }
+  recordPayment(): Promise<Invoice> { return Promise.reject(new Error("Record this payment in TravelCRM")); }
+  updatePassengers(_id: string, _p: Passenger[]): Promise<Booking> { return Promise.reject(new Error("Update passengers in TravelCRM")); }
+}
