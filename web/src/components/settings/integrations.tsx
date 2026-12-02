@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
 import { CopyField } from "@/components/ui/copy-field";
-import { Field, Input } from "@/components/ui/input";
+import { Field, Input, Select } from "@/components/ui/input";
 import { Badge, Card } from "@/components/ui/misc";
 import { MetaConnect } from "@/components/settings/meta-connect";
 import { FUNCTIONS_URL } from "@/lib/env";
@@ -74,7 +74,10 @@ function IntegrationCard({ def, row, verifyToken, onChange }: { def: Integration
     setMsg(null);
     try {
       const config: Record<string, any> = { ...(row?.config ?? {}) };
-      for (const f of def.fields.filter((x) => !x.secret)) config[f.name] = f.type === "number" && vals[f.name] !== "" ? Number(vals[f.name]) : vals[f.name];
+      for (const f of def.fields.filter((x) => !x.secret)) {
+        const v = vals[f.name] || (f.options ? f.options[0].value : vals[f.name]);
+        config[f.name] = f.type === "number" && v !== "" ? Number(v) : v;
+      }
       const { error } = await sb.rpc("set_integration_config", { p_key: def.key, p_config: config });
       if (error) throw new Error(error.message);
       for (const f of def.fields.filter((x) => x.secret)) {
@@ -141,9 +144,16 @@ function IntegrationCard({ def, row, verifyToken, onChange }: { def: Integration
             {def.fields.map((f) => (
               <Field key={f.name} label={f.label} htmlFor={`${def.key}-${f.name}`}
                 hint={f.secret && row?.secret_refs?.[f.name] ? <>Saved ••••{row.secret_refs[f.name].last4}. Type to replace.{f.hint ? ` ${f.hint}` : ""}</> : f.hint}>
+                {f.options ? (
+                  <Select id={`${def.key}-${f.name}`} value={values[f.name] || f.options[0].value} disabled={!owner}
+                    onChange={(e) => setValues({ ...values, [f.name]: e.target.value })}>
+                    {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </Select>
+                ) : (
                 <Input id={`${def.key}-${f.name}`} type={f.secret ? "password" : f.type === "number" ? "number" : "text"} autoComplete="off"
                   placeholder={f.secret && row?.secret_refs?.[f.name] ? `••••${row.secret_refs[f.name].last4}` : f.placeholder}
                   value={values[f.name] ?? ""} disabled={!owner} onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} />
+                )}
               </Field>
             ))}
             {def.key === "sleekflow" ? <Link href="/contacts" className="font-semibold">Go to Contacts › Import CSV</Link> : null}
