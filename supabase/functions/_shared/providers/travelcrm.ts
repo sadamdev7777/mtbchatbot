@@ -97,7 +97,7 @@ export class TravelCrmSource implements TravelBoostProvider {
   async createLockLink(i: { group_id: string }): Promise<LockLink> {
     const g = (await this.packages()).flatMap((p) => p.groups ?? []).find((x) => String(x.id) === i.group_id);
     if (!g?.bookingUrl) throw new Error("No booking link for this date in TravelCRM. Hand over to staff.");
-    return { url: g.bookingUrl, expires_at: new Date(Date.now() + 24 * 3600_000).toISOString(), lock_id: `crm-${i.group_id}` };
+    return { url: g.bookingUrl, expires_at: new Date(Date.now() + 24 * 3600_000).toISOString(), lock_id: `crm-${i.group_id}`, kind: "booking_page" };
   }
 
   // Bookings and payments live in TravelCRM; staff update them there.
