@@ -5,7 +5,7 @@ name: Deploy Edge Functions
 on:
   push:
     branches: [main]
-    paths: ["supabase/functions/**", "supabase/config.toml"]
+    paths: ["supabase/functions/**", "supabase/config.toml", ".github/workflows/deploy-functions.yml"]
   workflow_dispatch:
 
 jobs:
@@ -20,4 +20,4 @@ jobs:
         with:
           version: latest
       - name: Deploy all functions
-        run: supabase functions deploy --remote "$PROJECT_REF" --use-api --yes
+        run: supabase functions deploy --remote="$PROJECT_REF" --use-api --yes
