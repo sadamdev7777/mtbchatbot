@@ -15,6 +15,17 @@ export async function scenariosFor(companyId: string, agentId: string): Promise<
   return (data ?? []) as Scenario[];
 }
 
+/** Everyday phrases that contain a banned word without meaning it ("nama penuh" = full name, "dibayar penuh" = paid in full). */
+const INNOCENT_PHRASES = [/nama\s+penuh/gi, /(di)?bayar\s+(secara\s+)?penuh/gi, /bayaran\s+penuh/gi, /full\s+name/gi, /full\s+payment/gi, /paid\s+in\s+full/gi];
+
+/** Whole-word match, ignoring the innocent phrases above. */
+export function hasBannedPhrase(text: string, phrase: string): boolean {
+  let t = text;
+  for (const re of INNOCENT_PHRASES) t = t.replace(re, " ");
+  const esc = phrase.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+  return new RegExp(`(^|[^\\p{L}])${esc}($|[^\\p{L}])`, "iu").test(t);
+}
+
 /** Deterministic checks; returns the failures. */
 export function checkTurns(s: Scenario, turns: SandboxResult[]): string[] {
   const c = s.checks ?? {};
@@ -29,7 +40,7 @@ export function checkTurns(s: Scenario, turns: SandboxResult[]): string[] {
       if (months.size > 1) f.push("Searched more than one month in one reply");
     }
   }
-  for (const p of c.banned_phrases ?? []) if (text.toLowerCase().includes(String(p).toLowerCase())) f.push(`Used banned phrase "${p}"`);
+  for (const p of c.banned_phrases ?? []) if (hasBannedPhrase(text, String(p))) f.push(`Used banned phrase "${p}"`);
   const banned = findBannedWords(text, c.banned_words ?? INDONESIAN_WORDS);
   if (banned.length) f.push(`Used banned words: ${banned.join(", ")}`);
   const weather = findBannedWords(text, WEATHER_WORDS);
@@ -62,7 +73,9 @@ export async function runScenario(companyId: string, agentId: string, s: Scenari
   const turns: SandboxResult[] = [];
   for (const msg of s.customer_messages) {
     transcript.push({ role: "customer", text: msg });
-    const r = await sandboxTurn(companyId, { ...base, agent_id: agentId, messages: [...transcript] });
+    // Scenarios are written for the fixed test catalogue (e.g. a March 2027 date with exactly 8 seats),
+    // so they never depend on what live dates happen to have this week.
+    const r = await sandboxTurn(companyId, { ...base, fixture: true, agent_id: agentId, messages: [...transcript] });
     turns.push(r);
     for (const rep of r.replies) transcript.push({ role: "bot", text: rep });
     if (r.handover) break;
