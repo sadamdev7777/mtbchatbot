@@ -22,3 +22,11 @@
 - Meta sends are limited per number (`WA_MAX_SENDS_PER_SECOND`, default 20/s, shared across function instances through Postgres) and retried with backoff on Meta throughput errors (130429, 131056).
 - Broadcasts go out in batches (`BROADCAST_BATCH_SIZE`, default 50 per minute) to protect number quality.
 - Claude spend is capped per month (Settings › Integrations › Claude).
+
+## Merging changes (auto-merge)
+
+Pull requests from `claude/*` branches merge themselves when the "Check and auto-merge Claude PRs"
+workflow passes: Edge Function type-check, unit tests that need no database, and web type-check
+and tests. After the merge the workflow deploys the Edge Functions and brings `main` into the
+Netlify branch (`claude/fervent-lamport-beuozk`) so the website updates too. A failing check
+leaves the PR open. Database migrations are still applied separately.
