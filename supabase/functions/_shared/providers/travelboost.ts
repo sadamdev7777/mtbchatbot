@@ -3,6 +3,7 @@ import { capRows, MAX_ROWS } from "../core/rules.ts";
 import { db } from "../db.ts";
 import { FUNCTIONS_PUBLIC_URL } from "../env.ts";
 import { getIntegration, getSecret, useReal } from "../integrations.ts";
+import { DEFAULT_TRAVELCRM_URL, TravelCrmSource } from "./travelcrm.ts";
 
 export interface ProductDate {
   group_id: string; product_id: string; product_name: string; destination: string;
@@ -266,7 +267,11 @@ export class MockTravelBoost implements TravelBoostProvider {
 }
 
 export async function travelBoostFor(companyId: string): Promise<TravelBoostProvider> {
-  if (await useReal(companyId, "travelboost")) return realTravelBoostFor(companyId);
+  if (await useReal(companyId, "travelboost")) {
+    const integ = await getIntegration(companyId, "travelboost");
+    if (integ.config.source === "travelcrm") return new TravelCrmSource(integ.config.base_url || DEFAULT_TRAVELCRM_URL);
+    return realTravelBoostFor(companyId);
+  }
   return new MockTravelBoost(companyId);
 }
 
