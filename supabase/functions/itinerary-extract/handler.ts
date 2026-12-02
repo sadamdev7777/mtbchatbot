@@ -12,15 +12,20 @@ import { travelBoostFor } from "../_shared/providers/travelboost.ts";
 export interface Extracted {
   days: { day: number; route: string; activities: string[]; meals: string[]; hotel: string | null }[];
   included: string[]; not_included: string[]; free_and_easy: string[];
+  /** Flight numbers, routes and times as printed (missing on itineraries extracted before this field existed). */
+  flights?: string[];
+  /** Prices of optional activities and paid extras as printed (not the package price). */
+  extras?: string[];
   questions: { question: string; why: string; options: string[] }[];
 }
 
 const SCHEMA = {
-  type: "object", additionalProperties: false, required: ["days", "included", "not_included", "free_and_easy", "questions"],
+  type: "object", additionalProperties: false, required: ["days", "included", "not_included", "free_and_easy", "flights", "extras", "questions"],
   properties: {
     days: { type: "array", items: { type: "object", additionalProperties: false, required: ["day", "route", "activities", "meals", "hotel"], properties: {
       day: { type: "integer" }, route: { type: "string" }, activities: { type: "array", items: { type: "string" } }, meals: { type: "array", items: { type: "string" } }, hotel: { type: ["string", "null"] } } } },
     included: { type: "array", items: { type: "string" } }, not_included: { type: "array", items: { type: "string" } }, free_and_easy: { type: "array", items: { type: "string" } },
+    flights: { type: "array", items: { type: "string" } }, extras: { type: "array", items: { type: "string" } },
     questions: { type: "array", items: { type: "object", additionalProperties: false, required: ["question", "why", "options"], properties: {
       question: { type: "string" }, why: { type: "string" }, options: { type: "array", items: { type: "string" } } } } },
   },
@@ -43,7 +48,7 @@ async function mockExtract(companyId: string, productId: string): Promise<Extrac
   const p = await (await travelBoostFor(companyId)).getProduct(productId);
   return {
     days: (p?.itinerary ?? [{ day: 1, title: "Hari 1", activities: [] }]).map((d) => ({ day: d.day, route: d.title, activities: d.activities, meals: ["Sarapan", "Makan tengah hari", "Makan malam"], hotel: p?.hotels[Math.min(d.day - 1, (p?.hotels.length ?? 1) - 1)] ?? null })),
-    included: p?.inclusions ?? [], not_included: p?.exclusions ?? [], free_and_easy: [],
+    included: p?.inclusions ?? [], not_included: p?.exclusions ?? [], free_and_easy: [], flights: [], extras: [],
     questions: [
       { question: "Is breakfast included on the last day?", why: "Day 4 lists check-out at 10:00 but no meals.", options: ["Yes, hotel breakfast", "No meals on the last day"] },
       { question: "Is the Desa Dairy Farm entrance ticket included for children under 3?", why: "The file says 'tickets included' without age rules.", options: ["Included for all ages", "Free under 3", "Paid separately"] },
@@ -71,7 +76,7 @@ async function extract(itineraryId: string): Promise<void> {
       else if (mime.startsWith("image/")) content.push({ type: "image", source: { type: "base64", media_type: mime, data: b64(bytes) } });
       else if (name.endsWith(".docx")) content.push({ type: "text", text: `ITINERARY FILE (Word):\n${await docxText(bytes)}` });
       else content.push({ type: "text", text: new TextDecoder().decode(bytes) });
-      content.push({ type: "text", text: `Extract this travel itinerary for "${it.agent?.name}" (TravelBoost product ${it.travelboost_product_id}) into the JSON schema. Keep place names as written; write activities in Malay as in the file. Do NOT include prices, seat counts or departure dates. Departure dates, prices and seats always come live from the tour-date system (TravelCRM/TravelBoost), so NEVER ask about departure dates, available dates, date QR codes, prices, deposits or seats, and ignore date lists or QR codes in the file. List every other ambiguity staff must confirm in "questions" (e.g. unclear meals, optional activities, age rules, hotel "or similar"), each with why it was flagged and 2–4 short answer options.` });
+      content.push({ type: "text", text: `Extract this travel itinerary for "${it.agent?.name}" (TravelBoost product ${it.travelboost_product_id}) into the JSON schema. Keep place names as written; write activities in Malay as in the file. Put every flight in "flights" exactly as printed (airline, flight number, route, departure and arrival time), and every optional activity or paid extra with its printed price in "extras". Do NOT include package prices, deposits, seat counts or departure dates. Departure dates, prices and seats always come live from the tour-date system (TravelCRM/TravelBoost), so NEVER ask about departure dates, available dates, date QR codes, prices, deposits or seats, and ignore date lists or QR codes in the file. List every other ambiguity staff must confirm in "questions" (e.g. unclear meals, optional activities, age rules, hotel "or similar"), each with why it was flagged and 2–4 short answer options.` });
       const call: ModelCall = { purpose: "itinerary", model: modelName(it.company.settings, "chat"), maxTokens: 16000, effort: "medium",
         system: [{ type: "text", text: "You turn tour itineraries into structured data for a travel agency's AI assistant." }], messages: [{ role: "user", content }], jsonSchema: SCHEMA as unknown as Record<string, unknown> };
       const res = await model.call(call);
@@ -97,6 +102,8 @@ export function itineraryMarkdown(ex: Extracted, answers: { question: string; an
     ex.included.length ? `## Included\n- ${ex.included.join("\n- ")}` : "",
     ex.not_included.length ? `## Not included\n- ${ex.not_included.join("\n- ")}` : "",
     ex.free_and_easy.length ? `## Free & easy\n- ${ex.free_and_easy.join("\n- ")}` : "",
+    ex.flights?.length ? `## Flights (subject to airline changes)\n- ${ex.flights.join("\n- ")}` : "",
+    ex.extras?.length ? `## Optional activities and paid extras\n- ${ex.extras.join("\n- ")}` : "",
     answers.length ? `## Clarifications confirmed by staff\n${answers.map((a) => `- ${a.question} → ${a.answer}`).join("\n")}` : "",
   ].filter(Boolean).join("\n\n");
 }
