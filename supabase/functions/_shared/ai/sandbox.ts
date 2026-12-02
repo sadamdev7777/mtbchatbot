@@ -2,7 +2,7 @@
 // Nothing is sent to WhatsApp and nothing is written to TravelBoost (seat locks are faked).
 import { db } from "../db.ts";
 import type { TravelBoostProvider } from "../providers/travelboost.ts";
-import { travelBoostFor } from "../providers/travelboost.ts";
+import { MockTravelBoost, travelBoostFor } from "../providers/travelboost.ts";
 import { activeKnowledge, type AgentRow, runAgentTurn, type TurnResult } from "./agent.ts";
 import { modelFor } from "./model.ts";
 import { modelName } from "./orchestrator.ts";
@@ -16,6 +16,8 @@ export interface SandboxInput {
   stage?: string;
   /** Override knowledge (e.g. a proposed change from the night job). */
   knowledge_override?: { scope: "company" | "agent"; section: string; content: string }[];
+  /** Use the fixed test catalogue (known seat counts) instead of live TravelCRM/TravelBoost data. */
+  fixture?: boolean;
 }
 
 export interface SandboxResult {
@@ -78,7 +80,7 @@ export async function sandboxTurn(companyId: string, input: SandboxInput): Promi
   }));
   const started = Date.now();
   const turn: TurnResult = await runAgentTurn({
-    model, modelName: modelName(company?.settings ?? {}, "chat", agent.model_chat), tb: readOnly(await travelBoostFor(companyId)), agent,
+    model, modelName: modelName(company?.settings ?? {}, "chat", agent.model_chat), tb: readOnly(input.fixture ? new MockTravelBoost(companyId) : await travelBoostFor(companyId)), agent,
     conversation: { id: "00000000-0000-0000-0000-000000000000", company_id: companyId, stage: input.stage ?? "lead", booking_ref: null, trip_date: null, ai_summary: null, key_details: {} },
     contact: { wa_id: "60100000000", name: "Pelanggan Ujian" }, transcript, labels: [], staffName: "Staf MTB", knowledge,
   });
