@@ -24,8 +24,12 @@ export function capRows<T>(rows: T[], max = MAX_ROWS): T[] {
 export const INDONESIAN_WORDS = ["silakan", "bisa", "dapat", "sangat", "bapak", "ibu"];
 export const WEATHER_WORDS = ["musim hujan", "hujan", "monsun", "musim tengkujuh", "cuaca buruk", "rainy season"];
 
+/** Normal Malaysian Malay that contains a banned word ("tak dapat" = cannot). */
+const MALAY_OK = [/(^|[^\p{L}])(tak|tidak|x)\s+dapat(?=$|[^\p{L}])/gu];
+
 export function findBannedWords(text: string, words: string[]): string[] {
-  const lower = text.toLowerCase();
+  let lower = text.toLowerCase();
+  for (const re of MALAY_OK) lower = lower.replace(re, "$1 ");
   return words.filter((w) => new RegExp(`(^|[^\\p{L}])${escapeRegex(w.toLowerCase())}([^\\p{L}]|$)`, "u").test(lower));
 }
 
