@@ -38,7 +38,7 @@ jobs:
           deno test -A
           _shared/ai/banned_phrase_test.ts _shared/ai/meta_note_test.ts _shared/core/core_test.ts
           _shared/http_test.ts _shared/integrations_test.ts _shared/providers/meta-signup_test.ts
-          _shared/providers/travelcrm_test.ts itinerary-extract/markdown_test.ts
+          _shared/providers/travelcrm_test.ts itinerary-extract/markdown_test.ts _shared/ai/feedback_test.ts
       - uses: actions/setup-node@v4
         with:
           node-version: 20

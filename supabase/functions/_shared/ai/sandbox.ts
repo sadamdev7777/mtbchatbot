@@ -3,6 +3,7 @@
 import { db } from "../db.ts";
 import type { TravelBoostProvider } from "../providers/travelboost.ts";
 import { MockTravelBoost, travelBoostFor } from "../providers/travelboost.ts";
+import { TravelCrmSource } from "../providers/travelcrm.ts";
 import { activeKnowledge, type AgentRow, runAgentTurn, type TurnResult } from "./agent.ts";
 import { modelFor } from "./model.ts";
 import { modelName } from "./orchestrator.ts";
@@ -39,7 +40,10 @@ function readOnly(tb: TravelBoostProvider): TravelBoostProvider {
     findCustomer: (p) => tb.findCustomer(p),
     getBooking: (id) => tb.getBooking(id),
     getInvoice: (id) => tb.getInvoice(id),
-    createLockLink: (i) => Promise.resolve({ url: `https://travelboost.test/lock/SANDBOX-${i.group_id}`, expires_at: new Date(Date.now() + 86400000).toISOString(), lock_id: "SANDBOX" }),
+    // TravelCRM's link is only a booking form (reading it changes nothing), so show the real one;
+    // TravelBoost locks seats, so that one is faked.
+    createLockLink: (i) => tb instanceof TravelCrmSource ? tb.createLockLink(i)
+      : Promise.resolve({ url: `https://travelboost.test/lock/SANDBOX-${i.group_id}`, expires_at: new Date(Date.now() + 86400000).toISOString(), lock_id: "SANDBOX", kind: "hold" as const }),
     recordPayment: () => Promise.reject(new Error("sandbox: payments are disabled")),
     updatePassengers: () => Promise.reject(new Error("sandbox: updates are disabled")),
   };

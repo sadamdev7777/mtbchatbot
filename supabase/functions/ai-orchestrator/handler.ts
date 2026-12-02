@@ -4,6 +4,7 @@ import { background, getCaller, handle, HttpError, json } from "../_shared/http.
 import { handleInbound, processConversation, rewriteDraft, sweep } from "../_shared/ai/orchestrator.ts";
 import { sandboxTurn } from "../_shared/ai/sandbox.ts";
 import { runAllScenarios } from "../_shared/ai/scenarios.ts";
+import { applyFeedback, learnFromFeedback } from "../_shared/ai/feedback.ts";
 
 export const handler = handle(async (req) => {
   const caller = await getCaller(req);
@@ -39,6 +40,19 @@ export const handler = handle(async (req) => {
       if (caller.kind === "user" && !["owner", "admin", "team_lead"].includes(caller.me.role)) throw new HttpError(403, "forbidden");
       const companyId = caller.kind === "user" ? caller.me.company_id : body.company_id;
       return json({ ok: true, ...(await runAllScenarios(companyId, body.agent_id, { knowledge: body.knowledge ?? "live", context: body.context ?? "manual", scenarioIds: body.scenario_ids })) });
+    }
+    case "test_feedback": {
+      // Owner/admin feedback on a test chat → lessons (pending) + regression scenarios (off until applied).
+      if (caller.kind !== "user" || !["owner", "admin"].includes(caller.me.role)) throw new HttpError(403, "forbidden");
+      if (!body.agent_id || !Array.isArray(body.transcript) || !body.transcript.length) throw new HttpError(400, "bad_request", "agent_id and transcript are required");
+      return json({ ok: true, ...(await learnFromFeedback(caller.me.company_id, caller.me.member_id, body)) });
+    }
+    case "apply_feedback": {
+      if (caller.kind !== "user" || !["owner", "admin"].includes(caller.me.role)) throw new HttpError(403, "forbidden");
+      const { data: fb } = await db().from("test_feedback").select("id").eq("id", body.feedback_id).eq("company_id", caller.me.company_id).maybeSingle();
+      if (!fb) throw new HttpError(404, "not_found");
+      background(applyFeedback(caller.me.company_id, caller.me.member_id, fb.id, body.suggestion_ids ?? []).catch(() => {}));
+      return json({ ok: true, queued: true });
     }
     case "activate_knowledge": {
       // Saved scenarios run before any knowledge version is activated.
