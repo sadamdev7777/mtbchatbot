@@ -1,5 +1,5 @@
 # Claude's PRs (branches claude/*) merge themselves once every check below passes, then the
-# Edge Functions deploy. Uses pull_request_target so only the copy of this file on main runs:
+# Edge Functions deploy and the website branch is updated. Uses pull_request_target so only the copy of this file on main runs:
 # a PR cannot change its own merge rules. Same-repo branches only, never forks.
 name: Check and auto-merge Claude PRs
 
@@ -64,6 +64,9 @@ jobs:
     steps:
       - name: Merge
         run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --merge
+      - name: Update the website branch
+        # Netlify builds the website from claude/fervent-lamport-beuozk, so bring main into it.
+        run: gh api "repos/$GITHUB_REPOSITORY/merges" -f base=claude/fervent-lamport-beuozk -f head=main -f commit_message="Sync main into the Netlify branch" || true
       - name: Deploy Edge Functions
         # A merge made with GITHUB_TOKEN does not start push workflows, so start the deploy here.
         run: gh workflow run deploy-functions.yml --repo "$GITHUB_REPOSITORY" --ref main
