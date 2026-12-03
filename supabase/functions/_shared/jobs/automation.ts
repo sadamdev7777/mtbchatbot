@@ -106,3 +106,34 @@ export async function runTemperatureDecay(now = new Date()) {
   }
   return { decayed };
 }
+
+/** Staff took a chat but the customer has waited N minutes (default 15) with no staff reply:
+ *  give it back to the chat's AI agent, which answers the waiting message. */
+export async function runBotTakeback(now = new Date()) {
+  let returned = 0;
+  const { data: companies } = await db().from("companies").select("id");
+  for (const co of companies ?? []) {
+    const r = (await rules(co.id)).get("bot_takeback");
+    if (!r?.enabled) continue;
+    const mins = Math.max(1, Number(r.config?.minutes ?? 15));
+    const cutoff = new Date(now.getTime() - mins * 60000).toISOString();
+    const { data: convs } = await db().from("conversations")
+      .select("id, last_inbound_at, last_staff_reply_at, staff_typing_until")
+      .eq("company_id", co.id).eq("holder_type", "staff").neq("status", "closed").not("agent_id", "is", null)
+      .lt("last_inbound_at", cutoff);
+    for (const c of convs ?? []) {
+      if (c.last_staff_reply_at && c.last_staff_reply_at >= c.last_inbound_at) continue;
+      if (c.staff_typing_until && c.staff_typing_until > now.toISOString()) continue;
+      const { data: waiting } = await db().rpc("customer_waiting", { p_conv: c.id });
+      if (!waiting) continue;
+      const { data: done } = await db().from("conversations")
+        .update({ holder_type: "ai", holder_member_id: null, holder_since: now.toISOString(), ai_pending_since: new Date(now.getTime() - 60000).toISOString() })
+        .eq("id", c.id).eq("holder_type", "staff").select("id");
+      if (!done?.length) continue;
+      await db().rpc("add_system_event", { p_conv: c.id, p_body: `No staff reply for ${mins} min: returned to the bot`, p_meta: { kind: "holder", holder_type: "ai", auto: true } });
+      await db().rpc("bump_automation", { p_company: co.id, p_key: "bot_takeback" });
+      returned++;
+    }
+  }
+  return { returned };
+}
