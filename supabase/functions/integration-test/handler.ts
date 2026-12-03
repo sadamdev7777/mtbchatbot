@@ -24,7 +24,7 @@ async function runTest(companyId: string, key: IntegrationKey): Promise<string> 
       const notes: string[] = [];
       if (!numeric(c.waba_id) || !numeric(c.phone_number_id)) {
         // Fill the IDs from what the token can reach, so nobody has to copy them from Meta.
-        const d = await discoverWhatsApp(token, version, String(c.display_phone ?? ""));
+        const d = await discoverWhatsApp(token, version, String(c.display_phone ?? ""), fetch, String(c.waba_id ?? ""));
         if (!d.found) {
           const list = d.choices.map((x) => `${x.displayPhone} (Phone number ID ${x.phoneNumberId}, WABA ${x.wabaId})`).join("; ");
           throw new Error(d.choices.length
