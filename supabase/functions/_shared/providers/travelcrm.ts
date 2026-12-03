@@ -45,6 +45,8 @@ export function toProductDates(pkgs: CrmPackage[]): ProductDate[] {
         group_id: String(g.id), product_id: String(p.id), product_name: p.name, destination: g.code || p.name,
         start_date: g.departureDate, end_date: addDays(g.departureDate, days - 1),
         price_adult: Number(g.price?.adult ?? 0), price_child: Number(g.price?.children ?? g.price?.adult ?? 0), price_infant: Number(g.price?.infant ?? 0),
+        ...(Number(g.price?.childrenNoBed) > 0 ? { price_child_no_bed: Number(g.price!.childrenNoBed) } : {}),
+        ...(Number(g.price?.single) > 0 ? { price_single: Number(g.price!.single) } : {}),
         available: Math.max(0, Number(g.available ?? 0)), deposit: Number(p.deposit ?? 0),
       });
     }

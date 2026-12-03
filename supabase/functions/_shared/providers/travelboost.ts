@@ -19,6 +19,8 @@ const crmCacheStore: CrmCacheStore = {
 export interface ProductDate {
   group_id: string; product_id: string; product_name: string; destination: string;
   start_date: string; end_date: string; price_adult: number; price_child: number; price_infant: number;
+  /** Child sharing the parents' bed, and one person in a room alone. Absent when the price table has no such price. */
+  price_child_no_bed?: number; price_single?: number;
   available: number; deposit: number;
 }
 export interface Product {
@@ -149,7 +151,7 @@ export function mockDates(): (Omit<ProductDate, "available"> & { base: number })
       if (ds === "2027-03-11") base = 8; // the "9 pax but 8 seats" scenario date
       if (ds === "2027-03-04") base = 14;
       out.push({ group_id: `kk-${ds}`, product_id: "tb-kk-kundasang", product_name: "KK Kundasang 4H3M", destination: "KK Kundasang",
-        start_date: ds, end_date: iso(addDays(d, 3)), price_adult: price, price_child: price - 200, price_infant: 250, deposit: 300, base });
+        start_date: ds, end_date: iso(addDays(d, 3)), price_adult: price, price_child: price - 200, price_child_no_bed: price - 400, price_single: price + 200, price_infant: 250, deposit: 300, base });
     }
     if (dow === 5) { // Semporna: Fridays
       out.push({ group_id: `sp-${ds}`, product_id: "tb-semporna", product_name: "Semporna Island Hopping 3H2M", destination: "Semporna",

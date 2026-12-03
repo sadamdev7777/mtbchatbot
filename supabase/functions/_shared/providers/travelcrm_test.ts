@@ -1,5 +1,5 @@
 import { assertEquals, assertRejects } from "@std/assert";
-import { daysFrom, matchesDestination, TravelCrmSource } from "./travelcrm.ts";
+import { daysFrom, matchesDestination, toProductDates, TravelCrmSource } from "./travelcrm.ts";
 
 const nextYear = new Date().getUTCFullYear() + 1;
 const feed = [
@@ -58,4 +58,13 @@ Deno.test("TravelCRM: rate-limited fetch falls back to the stored list; a fresh 
   const crm2 = new TravelCrmSource("https://fresh.cache", (() => { fetched++; return Promise.resolve(new Response("[]")); }) as unknown as typeof fetch, fresh);
   await crm2.searchProducts({ destination: "zzz" });
   if (fetched !== 0) throw new Error("fresh stored list should skip the fetch");
+});
+
+Deno.test("travelcrm: the full price table comes through; missing prices stay absent", () => {
+  const rows = toProductDates([{ id: 7, name: "KK & KUNDASANG", code: "JHWIH", deposit: 300, groups: [
+    { id: 1, code: "4H3M KK & KUNDASANG", departureDate: "2027-01-08", price: { adult: 1499, children: 1499, childrenNoBed: 1199, infant: 150, single: 1699 }, capacity: 20, available: 12 },
+    { id: 2, code: "4H3M KK & KUNDASANG", departureDate: "2027-01-15", price: { adult: 1499 }, capacity: 20, available: 13 },
+  ] }]);
+  assertEquals([rows[0].price_adult, rows[0].price_child, rows[0].price_child_no_bed, rows[0].price_single, rows[0].price_infant], [1499, 1499, 1199, 1699, 150]);
+  assertEquals([rows[1].price_child_no_bed, rows[1].price_single], [undefined, undefined]);
 });

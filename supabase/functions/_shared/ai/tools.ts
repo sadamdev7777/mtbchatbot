@@ -11,7 +11,7 @@ const nullable = (type: string, description: string) => ({ type: [type, "null"],
 export const TOOL_DEFS: ToolDef[] = [
   {
     name: "search_products", strict: true,
-    description: "Live departure dates, prices and seats from TravelBoost. The ONLY source for dates, prices and seat counts. Returns at most 8 dates: dates with available >= pax first, then the nearest alternatives. `available` means seats still free. Search one month at a time.",
+    description: "Live departure dates, prices and seats from TravelBoost. The ONLY source for dates, prices and seat counts. Returns at most 8 dates: dates with available >= pax first, then the nearest alternatives. `available` means seats still free. Search one month at a time. Each date carries the MTB price table per person: price_adult, price_child_with_bed, price_child_no_bed, price_single_room (one person alone in a room) and price_infant; null means the table has no such price.",
     input_schema: { type: "object", additionalProperties: false, required: ["destination", "month", "pax"], properties: {
       destination: { type: "string", description: "Destination or package keyword, e.g. 'Kundasang'" },
       month: { type: "string", description: "Month as YYYY-MM" },
@@ -124,7 +124,8 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       const r = await ctx.tb.searchProducts({ destination: input.destination || ctx.agent.destination, product_ids: ctx.agent.travelboost_product_ids, month: input.month, pax });
       const rows = capRows(r.rows, MAX_ROWS).map((x) => ({
         group_id: x.group_id, product_id: x.product_id, start_date: x.start_date, end_date: x.end_date,
-        price_adult: x.price_adult, price_child: x.price_child, price_infant: x.price_infant, available: x.available, deposit: x.deposit,
+        price_adult: x.price_adult, price_child_with_bed: x.price_child, price_child_no_bed: x.price_child_no_bed ?? null, price_single_room: x.price_single ?? null,
+        price_infant: x.price_infant, available: x.available, deposit: x.deposit,
       }));
       out = { month: input.month, pax, total_dates_in_month: r.total, exact_matches: r.exactMatches, rows };
       summary = `search_products · ${input.destination || ctx.agent.destination} · ${input.month ? monthLabelMs(input.month) : "any"} · ${rows.length} results`;
