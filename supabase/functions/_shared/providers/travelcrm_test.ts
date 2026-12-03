@@ -41,3 +41,21 @@ Deno.test("travelcrm: lock link is the date's booking page; payments stay in Tra
   await assertRejects(() => crm.recordPayment());
   assertEquals(await crm.getBooking(), null);
 });
+
+Deno.test("TravelCRM: rate-limited fetch falls back to the stored list; a fresh stored list skips the fetch", async () => {
+  const list = [{ id: 1, name: "Test", groups: [] }];
+  const stored = { data: list, fetched_at: new Date(Date.now() - 60 * 60_000).toISOString() };
+  const store = { get: () => Promise.resolve(stored), set: () => Promise.resolve() };
+  let calls = 0;
+  const limited = (() => { calls++; return Promise.resolve(new Response("Too Many Attempts.", { status: 429 })); }) as unknown as typeof fetch;
+  const crm = new TravelCrmSource("https://rate.limited", limited, store);
+  const r = await crm.searchProducts({ destination: "zzz" });
+  if (calls !== 2) throw new Error(`expected one retry, got ${calls} calls`);
+  if (!Array.isArray(r.rows)) throw new Error("no rows array");
+
+  let fetched = 0;
+  const fresh = { get: () => Promise.resolve({ data: list, fetched_at: new Date().toISOString() }), set: () => Promise.resolve() };
+  const crm2 = new TravelCrmSource("https://fresh.cache", (() => { fetched++; return Promise.resolve(new Response("[]")); }) as unknown as typeof fetch, fresh);
+  await crm2.searchProducts({ destination: "zzz" });
+  if (fetched !== 0) throw new Error("fresh stored list should skip the fetch");
+});
