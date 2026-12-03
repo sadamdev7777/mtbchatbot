@@ -43,7 +43,14 @@ async function runTest(companyId: string, key: IntegrationKey): Promise<string> 
         try { return await fn(); } catch (e) { throw new Error(`${label}: ${(e as Error).message}`); }
       };
       const q = await step(`Reading number ${c.phone_number_id}`, () => meta.phoneQuality());
-      const t = await step(`Reading templates of WhatsApp account ${c.waba_id}`, () => meta.listTemplates()).catch((e) => { notes.push(`${(e as Error).message}.`); return []; });
+      const t = await step(`Reading templates of WhatsApp account ${c.waba_id}`, () => meta.listTemplates()).catch(async (e) => {
+        // Show which WhatsApp accounts each permission of this token covers (no token content).
+        const dbg = await fetch(`https://graph.facebook.com/${version}/debug_token?input_token=${encodeURIComponent(token)}`, { headers: { authorization: `Bearer ${token}` } }).then((r) => r.json()).catch(() => ({}));
+        const scopes = (dbg?.data?.granular_scopes ?? []).filter((g: any) => String(g.scope).startsWith("whatsapp") || g.scope === "business_management")
+          .map((g: any) => `${g.scope} → ${(g.target_ids ?? ["all"]).join("/")}`).join("; ");
+        notes.push(`${(e as Error).message}. Token covers: ${scopes || "?"} (app ${dbg?.data?.app_id ?? "?"}, user ${dbg?.data?.user_id ?? "?"}).`);
+        return [];
+      });
       // Receive this WhatsApp account's webhooks in our Meta app (idempotent).
       await fetch(`https://graph.facebook.com/${version}/${c.waba_id}/subscribed_apps`, { method: "POST", headers: { authorization: `Bearer ${token}` } })
         .then(async (r) => { if (!r.ok) notes.push(`Could not subscribe the app to webhooks: ${(await r.json().catch(() => ({})))?.error?.message ?? r.status}.`); });
