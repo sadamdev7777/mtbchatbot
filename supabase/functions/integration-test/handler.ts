@@ -38,8 +38,12 @@ async function runTest(companyId: string, key: IntegrationKey): Promise<string> 
         notes.push(`Found ${d.found.verifiedName ?? ""} ${d.found.displayPhone ?? ""} and saved its IDs.`.replace(/\s+/g, " "));
       }
       const meta = new RealMeta({ phoneNumberId: c.phone_number_id, wabaId: c.waba_id, token }, version);
-      const q = await meta.phoneQuality();
-      const t = await meta.listTemplates();
+      // Label each Graph call so a failure says which step broke.
+      const step = async <T>(label: string, fn: () => Promise<T>): Promise<T> => {
+        try { return await fn(); } catch (e) { throw new Error(`${label}: ${(e as Error).message}`); }
+      };
+      const q = await step(`Reading number ${c.phone_number_id}`, () => meta.phoneQuality());
+      const t = await step(`Reading templates of WhatsApp account ${c.waba_id}`, () => meta.listTemplates()).catch((e) => { notes.push(`${(e as Error).message}.`); return []; });
       // Receive this WhatsApp account's webhooks in our Meta app (idempotent).
       await fetch(`https://graph.facebook.com/${version}/${c.waba_id}/subscribed_apps`, { method: "POST", headers: { authorization: `Bearer ${token}` } })
         .then(async (r) => { if (!r.ok) notes.push(`Could not subscribe the app to webhooks: ${(await r.json().catch(() => ({})))?.error?.message ?? r.status}.`); });
