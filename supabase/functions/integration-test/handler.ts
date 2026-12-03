@@ -155,6 +155,23 @@ export const handler = handle(async (req) => {
     await db().from("integrations").update({ status: "not_connected", config: { ...i.config, waba_id: "", phone_number_id: "" } }).eq("company_id", companyId).eq("key", "meta_whatsapp");
     return json({ ok: true, message: `Deregistered ${phone} from Cloud API` });
   }
+  if (body.action === "meta_unsubscribe_waba") {
+    // Stop receiving webhooks from a WhatsApp account we no longer serve. Removes only OUR app's
+    // subscription; other apps (e.g. another provider on that account) keep theirs.
+    requireRole(caller, ["owner"]);
+    const i = await getIntegration(companyId, "meta_whatsapp");
+    const token = await getSecret(companyId, "meta_whatsapp", "token");
+    const waba = String(body.waba_id ?? "");
+    if (!token || !/^\d{6,20}$/.test(waba)) throw new HttpError(400, "bad_request", "waba_id required");
+    if (waba === String(i.config.waba_id ?? "")) throw new HttpError(400, "bad_request", "That is the account in use");
+    const gv = `https://graph.facebook.com/${i.config.graph_version || META_GRAPH_VERSION()}`;
+    const r = await fetch(`${gv}/${waba}/subscribed_apps`, { method: "DELETE", headers: { authorization: `Bearer ${token}` } });
+    const j = await r.json().catch(() => ({}));
+    const result = { ok: r.ok, message: r.ok ? `Unsubscribed our app from WhatsApp account ${waba}` : (j?.error?.message ?? `HTTP ${r.status}`) };
+    await db().from("audit_log").insert({ company_id: companyId, action: "meta_unsubscribe_waba", detail: { waba, ...result } }).then(() => {}, () => {});
+    console.log("meta_unsubscribe_waba", JSON.stringify(result));
+    return json(result, r.ok ? 200 : 400);
+  }
   if (body.action === "list_ads") {
     return json({ ok: true, ads: await listAds(companyId) });
   }
