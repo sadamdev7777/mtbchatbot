@@ -142,6 +142,19 @@ export const handler = handle(async (req) => {
     await db().rpc("service_set_integration_secret", { p_company: companyId, p_key: "web_push", p_field: "private_key", p_value: keys.privateKey });
     return json({ ok: true, public_key: keys.publicKey });
   }
+  if (body.action === "meta_deregister") {
+    // Take the configured number off Cloud API so it can be deleted or moved in WhatsApp Manager.
+    requireRole(caller, ["owner"]);
+    const i = await getIntegration(companyId, "meta_whatsapp");
+    const token = await getSecret(companyId, "meta_whatsapp", "token");
+    const phone = String(i.config.phone_number_id ?? "");
+    if (!token || !/^\d{6,20}$/.test(phone)) throw new HttpError(400, "not_configured", "No WhatsApp number configured");
+    const r = await fetch(`https://graph.facebook.com/${i.config.graph_version || META_GRAPH_VERSION()}/${phone}/deregister`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new HttpError(400, "meta_error", j?.error?.error_user_msg ?? j?.error?.message ?? `HTTP ${r.status}`);
+    await db().from("integrations").update({ status: "not_connected", config: { ...i.config, waba_id: "", phone_number_id: "" } }).eq("company_id", companyId).eq("key", "meta_whatsapp");
+    return json({ ok: true, message: `Deregistered ${phone} from Cloud API` });
+  }
   if (body.action === "list_ads") {
     return json({ ok: true, ads: await listAds(companyId) });
   }
