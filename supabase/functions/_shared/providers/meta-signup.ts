@@ -80,17 +80,24 @@ export interface FoundNumber { wabaId: string; phoneNumberId: string; displayPho
  * have to copy the numeric IDs from Meta. Uses the token's own scopes (debug_token), then falls back to
  * the businesses the token can see. Prefers the number whose display phone matches `preferPhone`.
  */
-export async function discoverWhatsApp(token: string, version: string, preferPhone = "", f: Fetch = fetch): Promise<{ found: FoundNumber | null; choices: FoundNumber[] }> {
+export interface TokenInfo { valid: boolean; appId: string | null; userId: string | null; type: string | null; scopes: string[]; expires: string | null; error: string | null }
+
+export async function discoverWhatsApp(token: string, version: string, preferPhone = "", f: Fetch = fetch): Promise<{ found: FoundNumber | null; choices: FoundNumber[]; token: TokenInfo }> {
   const base = `https://graph.facebook.com/${version}`;
   const auth = { authorization: `Bearer ${token}` };
   const wabas = new Set<string>();
+  const info: TokenInfo = { valid: false, appId: null, userId: null, type: null, scopes: [], expires: null, error: null };
 
   try {
     const dbg = await graph(f, `${base}/debug_token?input_token=${encodeURIComponent(token)}`, { headers: auth });
-    for (const s of dbg?.data?.granular_scopes ?? []) {
+    const d = dbg?.data ?? {};
+    Object.assign(info, { valid: !!d.is_valid, appId: d.app_id ? String(d.app_id) : null, userId: d.user_id ? String(d.user_id) : null, type: d.type ?? null,
+      scopes: (d.scopes ?? []).map(String), expires: d.expires_at ? (d.expires_at === 0 ? "never" : new Date(d.expires_at * 1000).toISOString().slice(0, 10)) : "never",
+      error: d.error?.message ?? null });
+    for (const s of d.granular_scopes ?? []) {
       if (String(s.scope).startsWith("whatsapp_business")) for (const id of s.target_ids ?? []) wabas.add(String(id));
     }
-  } catch { /* fall through to businesses */ }
+  } catch (e) { info.error = (e as Error).message; /* fall through to businesses */ }
 
   if (!wabas.size) {
     const biz = await graph(f, `${base}/me/businesses?fields=id&limit=50`, { headers: auth }).catch(() => ({ data: [] }));
@@ -112,5 +119,5 @@ export async function discoverWhatsApp(token: string, version: string, preferPho
   const digits = (s: string | null) => String(s ?? "").replace(/\D/g, "");
   const want = digits(preferPhone);
   const match = want ? choices.find((c) => digits(c.displayPhone).endsWith(want.slice(-9))) : undefined;
-  return { found: match ?? (choices.length === 1 ? choices[0] : null), choices };
+  return { found: match ?? (choices.length === 1 ? choices[0] : null), choices, token: info };
 }
