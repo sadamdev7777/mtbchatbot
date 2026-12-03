@@ -135,8 +135,13 @@ export function stripMetaNotes(text: string): string {
   return text.split(/\n\s*\n/).filter((p) => !META_NOTE.test(p)).join("\n\n");
 }
 
+/** Indonesian "silakan" slips in despite the language rule; the Malaysian form is "sila". */
+export function malaysianWords(text: string): string {
+  return text.replace(/\b([Ss])ilakan\b/g, "$1ila").replace(/\bSILAKAN\b/g, "SILA");
+}
+
 export function splitReplies(text: string, max = 4): string[] {
-  const parts = stripMetaNotes(text).split(/\n\s*-{3,}\s*\n/).map((s) => s.trim()).filter(Boolean);
+  const parts = malaysianWords(stripMetaNotes(text)).split(/\n\s*-{3,}\s*\n/).map((s) => s.trim()).filter(Boolean);
   if (parts.length <= max) return parts;
   return [...parts.slice(0, max - 1), parts.slice(max - 1).join("\n\n")];
 }
