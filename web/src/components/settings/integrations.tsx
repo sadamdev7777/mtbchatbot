@@ -140,7 +140,8 @@ function IntegrationCard({ def, row, verifyToken, onChange }: { def: Integration
           <div className="flex flex-col gap-3 text-sm">
             <p><span className="font-semibold">Without it:</span> {def.without}</p>
             <p><span className="font-semibold">Once connected:</span> {def.with}</p>
-            {def.key === "meta_whatsapp" && owner ? <MetaConnect onDone={onChange} /> : null}
+            {/* Embedded Signup needs Meta Tech Provider status; switch it on with NEXT_PUBLIC_EMBEDDED_SIGNUP=1 once MTB has it. */}
+            {def.key === "meta_whatsapp" && owner && process.env.NEXT_PUBLIC_EMBEDDED_SIGNUP === "1" ? <MetaConnect onDone={onChange} /> : null}
             {def.fields.map((f) => (
               <Field key={f.name} label={f.label} htmlFor={`${def.key}-${f.name}`}
                 hint={f.secret && row?.secret_refs?.[f.name] ? <>Saved ••••{row.secret_refs[f.name].last4}. Type to replace.{f.hint ? ` ${f.hint}` : ""}</> : f.hint}>
