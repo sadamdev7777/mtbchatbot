@@ -108,6 +108,17 @@ function IntegrationCard({ def, row, verifyToken, onChange }: { def: Integration
     setBusy("");
     onChange();
   }
+  const [confirmDereg, setConfirmDereg] = useState(false);
+  async function deregister() {
+    if (!confirmDereg) { setConfirmDereg(true); return; }
+    setBusy("dereg"); setConfirmDereg(false);
+    try {
+      const r = await callFunction<{ message: string }>("integration-test", { action: "meta_deregister" });
+      setMsg({ ok: true, text: `${r.message}. You can now delete or move the number in WhatsApp Manager.` });
+    } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+    setBusy("");
+    onChange();
+  }
   async function generate() {
     setBusy("gen");
     try {
@@ -163,6 +174,11 @@ function IntegrationCard({ def, row, verifyToken, onChange }: { def: Integration
               {owner && def.fields.length ? <Button onClick={save} disabled={busy !== ""}>{busy === "save" ? "Saving…" : "Save"}</Button> : null}
               {def.key === "web_push" && owner ? <Button variant="secondary" onClick={generate} disabled={busy !== ""}>{row?.config?.public_key ? "Regenerate keys" : "Generate keys"}</Button> : null}
               {def.testable ? <Button variant="secondary" onClick={test} disabled={busy !== ""}>{busy === "test" ? "Testing…" : "Test connection"}</Button> : null}
+              {def.key === "meta_whatsapp" && owner && row?.config?.phone_number_id ? (
+                <Button variant={confirmDereg ? "danger" : "secondary"} onClick={deregister} disabled={busy !== ""} onBlur={() => setConfirmDereg(false)}>
+                  {busy === "dereg" ? "Deregistering…" : confirmDereg ? "Click again to deregister" : "Deregister number"}
+                </Button>
+              ) : null}
             </div>
             {msg ? <p role="status" className={msg.ok ? "text-success" : "text-danger"}>{msg.text}</p>
               : row?.last_test_result ? <p className={row.last_test_result.ok ? "text-success" : "text-danger"}>Last test: {row.last_test_result.message}</p> : null}
