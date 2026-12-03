@@ -38,7 +38,10 @@ export const handler = handle(async (req) => {
     return json({ error: "bad_json" }, 400);
   }
   const secret = await appSecretFor(payload);
-  if (!secret || !(await verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), secret))) {
+  // A number we don't serve (e.g. another number in a WhatsApp account our app is subscribed to):
+  // acknowledge and drop it, so Meta doesn't keep retrying and slow down delivery for our own number.
+  if (!secret) return json({ ok: true, ignored: "unknown_number" });
+  if (!(await verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), secret))) {
     return json({ error: "bad_signature" }, 401);
   }
   const result = await processPayload(payload);
