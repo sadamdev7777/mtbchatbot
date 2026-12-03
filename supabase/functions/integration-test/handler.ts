@@ -29,7 +29,9 @@ async function runTest(companyId: string, key: IntegrationKey): Promise<string> 
           const list = d.choices.map((x) => `${x.displayPhone} (Phone number ID ${x.phoneNumberId}, WABA ${x.wabaId})`).join("; ");
           throw new Error(d.choices.length
             ? `This token reaches several numbers. Put the one to use in Display phone or Phone number ID: ${list}`
-            : "Could not find a WhatsApp number with this token. Give the system user Full control of the WhatsApp account and the permissions whatsapp_business_messaging and whatsapp_business_management, then generate the token again");
+            : "Could not find a WhatsApp number with this token. Give the system user Full control of the WhatsApp account and the permissions whatsapp_business_messaging and whatsapp_business_management, then generate the token again. " +
+              `Token check: ${d.token.valid ? "valid" : "NOT valid"}${d.token.error ? ` (${d.token.error})` : ""}; app ${d.token.appId ?? "?"}; user ${d.token.userId ?? "?"}; type ${d.token.type ?? "?"}; ` +
+              `permissions ${d.token.scopes.filter((x) => x.startsWith("whatsapp") || x === "business_management").join(", ") || "none for WhatsApp"}; expires ${d.token.expires ?? "?"}.`);
         }
         Object.assign(c, { waba_id: d.found.wabaId, phone_number_id: d.found.phoneNumberId, display_phone: d.found.displayPhone ?? c.display_phone, verified_name: d.found.verifiedName });
         await db().from("integrations").update({ config: c }).eq("company_id", companyId).eq("key", "meta_whatsapp");
