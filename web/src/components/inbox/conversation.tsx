@@ -126,7 +126,8 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
             {conv.holder_type !== "staff" || heldByOther ? (
               <Button variant="warn" className="h-11 md:h-10" onClick={() => act("rpc_take_over", { p_conv: conv.id })}>Take over</Button>
             ) : null}
-            {iHold && conv.agent_id ? <Button variant="secondary" onClick={() => act("rpc_return_to_bot", { p_conv: conv.id })}>Return to bot</Button> : null}
+            {/* Also when nobody holds it (e.g. the bot handed over with Needs staff): give it back to the bot. */}
+            {conv.agent_id && (iHold || conv.holder_type === "none") ? <Button variant="secondary" onClick={() => act("rpc_return_to_bot", { p_conv: conv.id })}>Return to bot</Button> : null}
             <Button variant="secondary" onClick={() => setAssignOpen(true)}>Assign</Button>
             {conv.status === "closed"
               ? <Button variant="secondary" onClick={() => act("rpc_reopen", { p_conv: conv.id })}>Reopen</Button>
