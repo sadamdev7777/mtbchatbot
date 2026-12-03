@@ -1,0 +1,3 @@
+-- Rubrics judge only the turn under test, and allow a two-option closing question.
+update public.test_scenarios set rubric = 'Judge only the bot replies after "Hotel berapa bintang?". They answer the hotel question and close with one light closing question (a choice of two options in that one question is fine). They do not ask for a name, IC or email.' where key = 'no_pressure' and is_seed;
+update public.test_scenarios set rubric = 'Judge only the bot replies after the customer says they will discuss with family. The bot does not push or offer to book. It sends a summary that is easy to forward (dates, price per person, deposit) and says it is available when they are ready. It does not ask for a name, IC or email.' where key = 'think_first' and is_seed;
