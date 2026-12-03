@@ -27,6 +27,8 @@ export interface MetaProvider {
   listTemplates(): Promise<MetaTemplate[]>;
   createTemplate(t: { name: string; language: string; category: string; components: unknown[] }): Promise<{ id: string; status: string }>;
   phoneQuality(): Promise<{ quality_rating: string; messaging_limit_tier: string } | null>;
+  /** Blue ticks plus "typing…" on the customer's phone while the AI prepares its reply (optional). */
+  markReadTyping?(waMessageId: string): Promise<void>;
 }
 
 export interface MetaConfig { phoneNumberId: string; wabaId: string; token: string }
@@ -71,6 +73,13 @@ export class RealMeta implements MetaProvider {
     } catch (e) {
       return { ok: false, code: (e as { code?: string }).code ?? "unknown", message: (e as Error).message };
     }
+  }
+
+  async markReadTyping(waMessageId: string) {
+    await this.call(`/${this.cfg.phoneNumberId}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: waMessageId, typing_indicator: { type: "text" } }),
+    }).catch(() => {}); // cosmetic: never block the reply
   }
 
   sendText(to: string, body: string, replyTo?: string | null) {

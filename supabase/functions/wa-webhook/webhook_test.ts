@@ -93,3 +93,11 @@ Deno.test("'Hantar itinerary' on the final-itinerary template sends the PDF", te
     await db().from("itineraries").delete().eq("id", it!.id);
   }
 });
+
+Deno.test("webhook acknowledges (and ignores) messages for a number we don't serve", testOpts, async () => {
+  const payload = inboundPayload({ from: randomWaId() });
+  payload.entry[0].changes[0].value.metadata.phone_number_id = "999000111222";
+  const res = await handler(await signedRequest(URL_, payload, "wrong-secret"));
+  assertEquals(res.status, 200);
+  assertEquals((await res.json()).ignored, "unknown_number");
+});
