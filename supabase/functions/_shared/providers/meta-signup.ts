@@ -82,7 +82,7 @@ export interface FoundNumber { wabaId: string; phoneNumberId: string; displayPho
  */
 export interface TokenInfo { valid: boolean; appId: string | null; userId: string | null; type: string | null; scopes: string[]; expires: string | null; error: string | null }
 
-export async function discoverWhatsApp(token: string, version: string, preferPhone = "", f: Fetch = fetch): Promise<{ found: FoundNumber | null; choices: FoundNumber[]; token: TokenInfo }> {
+export async function discoverWhatsApp(token: string, version: string, preferPhone = "", f: Fetch = fetch, knownWaba = ""): Promise<{ found: FoundNumber | null; choices: FoundNumber[]; token: TokenInfo }> {
   const base = `https://graph.facebook.com/${version}`;
   const auth = { authorization: `Bearer ${token}` };
   const wabas = new Set<string>();
@@ -99,6 +99,8 @@ export async function discoverWhatsApp(token: string, version: string, preferPho
     }
   } catch (e) { info.error = (e as Error).message; /* fall through to businesses */ }
 
+  // A WABA ID already saved in Settings is checked first (tokens with "all" scope list no targets).
+  if (/^\d{6,20}$/.test(knownWaba)) wabas.add(knownWaba);
   if (!wabas.size) {
     const biz = await graph(f, `${base}/me/businesses?fields=id&limit=50`, { headers: auth }).catch(() => ({ data: [] }));
     for (const b of biz.data ?? []) {
