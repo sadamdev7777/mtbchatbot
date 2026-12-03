@@ -52,18 +52,57 @@ export function toProductDates(pkgs: CrmPackage[]): ProductDate[] {
   return out;
 }
 
+/** Shared store for the product list (a DB table in production) so every request doesn't hit TravelCRM. */
+export interface CrmCacheStore {
+  get(key: string): Promise<{ data: unknown; fetched_at: string } | null>;
+  set(key: string, data: unknown): Promise<void>;
+}
+const FRESH_MS = 10 * 60_000; // reuse the list for 10 minutes
+const STALE_MS = 24 * 3600_000; // if TravelCRM is down or rate-limited, a list up to a day old beats no answer
+const memory = new Map<string, { data: CrmPackage[]; at: number }>();
+
 export class TravelCrmSource implements TravelBoostProvider {
   readonly mode = "real" as const;
   private cache: Promise<CrmPackage[]> | null = null;
-  constructor(private baseUrl: string = DEFAULT_TRAVELCRM_URL, private fetcher: typeof fetch = fetch) {}
+  constructor(private baseUrl: string = DEFAULT_TRAVELCRM_URL, private fetcher: typeof fetch = fetch, private store: CrmCacheStore | null = null) {}
 
-  private packages(): Promise<CrmPackage[]> {
-    this.cache ??= (async () => {
-      const res = await this.fetcher(`${(this.baseUrl || DEFAULT_TRAVELCRM_URL).replace(/\/$/, "")}/api/products`, { headers: { accept: "application/json" } });
+  private url() { return `${(this.baseUrl || DEFAULT_TRAVELCRM_URL).replace(/\/$/, "")}/api/products`; }
+
+  private async fetchList(): Promise<CrmPackage[]> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await this.fetcher(this.url(), { headers: { accept: "application/json" } });
+      if (res.status === 429 && attempt === 0) { await new Promise((r) => setTimeout(r, 1500)); continue; }
       if (!res.ok) throw new Error(`TravelCRM ${res.status}: ${(await res.text()).slice(0, 200)}`);
       const data = await res.json();
       if (!Array.isArray(data)) throw new Error("TravelCRM returned an unexpected format");
       return data as CrmPackage[];
+    }
+    throw new Error("TravelCRM 429: too many requests");
+  }
+
+  private packages(): Promise<CrmPackage[]> {
+    this.cache ??= (async () => {
+      const key = this.url();
+      const now = Date.now();
+      const mem = memory.get(key);
+      if (mem && now - mem.at < FRESH_MS) return mem.data;
+      const stored = await this.store?.get(key).catch(() => null) ?? null;
+      const storedAt = stored ? Date.parse(stored.fetched_at) : 0;
+      if (stored && Array.isArray(stored.data) && now - storedAt < FRESH_MS) {
+        memory.set(key, { data: stored.data as CrmPackage[], at: storedAt });
+        return stored.data as CrmPackage[];
+      }
+      try {
+        const list = await this.fetchList();
+        memory.set(key, { data: list, at: now });
+        await this.store?.set(key, list).catch(() => {});
+        return list;
+      } catch (e) {
+        const stale = mem && now - mem.at < STALE_MS ? mem.data
+          : stored && Array.isArray(stored.data) && now - storedAt < STALE_MS ? stored.data as CrmPackage[] : null;
+        if (stale) return stale;
+        throw e;
+      }
     })();
     return this.cache;
   }
