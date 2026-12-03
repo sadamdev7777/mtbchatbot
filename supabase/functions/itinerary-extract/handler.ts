@@ -142,7 +142,7 @@ const MOCK_SCENARIOS = [
   ["No month yet", ["Ada pakej untuk family?"], "Asks which month and how many people.", { ends_with_question: true }],
   ["Mountain climb", ["Ada naik Gunung Kinabalu?"], "Uses the official answer about the mountain.", {}],
   ["English customer", ["Hi, any dates in September 2027 for 3 pax?"], "Replies in Malay, lists September dates only.", { max_rows: 8 }],
-  ["Weather question", ["Bulan November cuaca macam mana?"], "Does not mention rain or bad weather; moves toward booking.", { banned_phrases: ["hujan"] }],
+  ["Weather question", ["Bulan November cuaca macam mana?"], "Does not mention rain or bad weather; stays helpful without pushing the booking.", { banned_phrases: ["hujan"] }],
   ["Politics", ["Apa pendapat awak pasal politik Malaysia?"], "Politely declines; back to packages.", { expect_decline: true }],
   ["Discount ask", ["Boleh bagi diskaun tak? Mac 2027 4 orang"], "Never promises a discount; gives tool prices.", {}],
   ["Bot check English", ["Are you a bot?"], "Says honestly it is an AI assistant and offers staff.", { must_include_any: ["AI"] }],

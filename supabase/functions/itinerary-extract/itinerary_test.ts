@@ -25,10 +25,10 @@ Deno.test("itinerary: extract → questions block activation → answer → acti
   assert(!/RM\s?\d/.test(doc!.content), "no prices in knowledge");
 });
 
-Deno.test("wizard: 15 generated + 10 seed scenarios = 25, all pass on the mock model", testOpts, async () => {
+Deno.test("wizard: 15 generated + 12 seed scenarios = 27, all pass on the mock model", testOpts, async () => {
   const r = await call({ action: "generate_scenarios", agent_id: AGENTS.sari });
   assertEquals(r.created, 15);
   const run = await runAllScenarios(COMPANY, AGENTS.sari, { context: "go_live" });
-  assertEquals(run.total, 25);
+  assertEquals(run.total, 27);
   assertEquals(run.results.filter((x) => !x.passed).map((x) => `${x.name}: ${x.failures.join("; ")}`), []);
 });
