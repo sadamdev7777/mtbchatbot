@@ -43,6 +43,21 @@ async function runTest(companyId: string, key: IntegrationKey): Promise<string> 
         try { return await fn(); } catch (e) { throw new Error(`${label}: ${(e as Error).message}`); }
       };
       const q = await step(`Reading number ${c.phone_number_id}`, () => meta.phoneQuality());
+      // A number added in WhatsApp Manager must be registered for Cloud API once before it can send or
+      // receive. Register it here with a two-step PIN kept in the vault (reused on later tests).
+      const gv = `https://graph.facebook.com/${version}`;
+      const info = await fetch(`${gv}/${c.phone_number_id}?fields=platform_type,status`, { headers: { authorization: `Bearer ${token}` } }).then((r) => r.json()).catch(() => ({}));
+      if (info?.platform_type && info.platform_type !== "CLOUD_API") {
+        const pin = (await secret("two_step_pin")) ?? newPin();
+        const r = await fetch(`${gv}/${c.phone_number_id}/register`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ messaging_product: "whatsapp", pin }) });
+        const rj = await r.json().catch(() => ({}));
+        if (r.ok && rj?.success !== false) {
+          await db().rpc("service_set_integration_secret", { p_company: companyId, p_key: "meta_whatsapp", p_field: "two_step_pin", p_value: pin });
+          notes.push("Registered the number for Cloud API (two-step PIN saved in the vault).");
+        } else {
+          notes.push(`Could not register the number for Cloud API: ${rj?.error?.error_user_msg ?? rj?.error?.message ?? r.status}.`);
+        }
+      }
       const t = await step(`Reading templates of WhatsApp account ${c.waba_id}`, () => meta.listTemplates()).catch(async (e) => {
         // Show which WhatsApp accounts each permission of this token covers (no token content).
         const dbg = await fetch(`https://graph.facebook.com/${version}/debug_token?input_token=${encodeURIComponent(token)}`, { headers: { authorization: `Bearer ${token}` } }).then((r) => r.json()).catch(() => ({}));
