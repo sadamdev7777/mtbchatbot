@@ -1,10 +1,11 @@
 # Claude's PRs (branches claude/*) merge themselves once every check below passes, then the
-# Edge Functions deploy and the website branch is updated. Uses pull_request_target so only the copy of this file on main runs:
-# a PR cannot change its own merge rules. Same-repo branches only, never forks.
+# Edge Functions deploy and the website branch is updated. Same-repo branches only, never forks.
+# GitHub blocks pull_request_target on public repos by default, so this uses pull_request; to keep a
+# PR from loosening its own merge rules, a PR that touches .github/ is checked but never auto-merged.
 name: Check and auto-merge Claude PRs
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
 
@@ -21,11 +22,23 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      touches_ci: ${{ steps.guard.outputs.touches_ci }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+          fetch-depth: 0
+      - name: Workflow changes need a human merge
+        id: guard
+        run: |
+          if git diff --name-only "${{ github.event.pull_request.base.sha }}" HEAD | grep -q '^\.github/'; then
+            echo "touches_ci=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::This PR changes .github/, so it will not be auto-merged. Merge it by hand."
+          else
+            echo "touches_ci=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
@@ -53,6 +66,7 @@ jobs:
 
   merge:
     needs: check
+    if: needs.check.outputs.touches_ci == 'false'
     runs-on: ubuntu-latest
     permissions:
       contents: write
