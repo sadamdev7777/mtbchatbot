@@ -74,6 +74,11 @@ async function runTest(companyId: string, key: IntegrationKey): Promise<string> 
       if (appSecret === token || /^EAA/.test(appSecret) || !/^[0-9a-f]{32}$/.test(appSecret)) {
         throw new Error(`${notes.join(" ")} The number works, but the App Secret field holds the access token or another value. Paste the 32-character App Secret from App settings › Basic`.trim());
       }
+      // Which WhatsApp accounts each WhatsApp permission of this token covers (never the token itself).
+      const dbg = await fetch(`https://graph.facebook.com/${version}/debug_token?input_token=${encodeURIComponent(token)}`, { headers: { authorization: `Bearer ${token}` } }).then((r) => r.json()).catch(() => ({}));
+      const cover = (dbg?.data?.granular_scopes ?? []).filter((g: any) => String(g.scope).startsWith("whatsapp_business_m"))
+        .map((g: any) => `${g.scope} → ${(g.target_ids ?? ["all"]).join("/")}`).join("; ");
+      if (cover) notes.push(`Token covers: ${cover}.`);
       return [...notes, `Number quality ${q?.quality_rating}, tier ${q?.messaging_limit_tier}; ${t.length} templates found`].join(" ");
     }
     case "smtp":
