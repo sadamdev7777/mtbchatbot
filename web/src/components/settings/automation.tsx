@@ -10,9 +10,10 @@ const RULES: Record<string, { name: string; when: string; then: string }> = {
   leave: { name: "Staff on leave (HRBoost or manual)", when: "staff member has approved leave today", then: "remove from round-robin; move their open chats to others in the team" },
   out_of_hours: { name: "Outside office hours (destinations without an AI agent)", when: "message arrives outside office hours for a destination with no agent", then: "send the message below, set the Needs staff flag" },
   staff_reminder: { name: "Staff not replying reminder", when: "staff owns a chat and hasn't replied for N minutes during office hours", then: "notify that staff member, then the team lead" },
+  bot_takeback: { name: "Give chats back to the bot", when: "staff took over a chat but the customer has waited N minutes with no staff reply", then: "return the chat to its AI agent, which answers the waiting message" },
   auto_close: { name: "Close old chats", when: "no messages for N days and no Needs staff flag", then: "close the chat; reopen when the customer messages" },
 };
-const ORDER = ["round_robin", "leave", "out_of_hours", "staff_reminder", "auto_close"];
+const ORDER = ["round_robin", "leave", "out_of_hours", "staff_reminder", "bot_takeback", "auto_close"];
 
 interface Rule { id: string; key: string; enabled: boolean; config: Record<string, any>; runs_count: number }
 
@@ -51,6 +52,7 @@ export function AutomationSettings() {
                 <Field label="Tell team lead after (min)" htmlFor="sr2"><Input id="sr2" type="number" defaultValue={r.config.lead_after_minutes} onBlur={(e) => patch(r, { config: { ...r.config, lead_after_minutes: Number(e.target.value) } })} /></Field>
               </div>
             ) : null}
+            {r.key === "bot_takeback" ? <Field label="Minutes without a staff reply" htmlFor="bt"><Input id="bt" type="number" min={1} className="max-w-32" defaultValue={r.config.minutes} onBlur={(e) => patch(r, { config: { ...r.config, minutes: Number(e.target.value) } })} /></Field> : null}
             {r.key === "auto_close" ? <Field label="Days without messages" htmlFor="ac"><Input id="ac" type="number" className="max-w-32" defaultValue={r.config.days} onBlur={(e) => patch(r, { config: { ...r.config, days: Number(e.target.value) } })} /></Field> : null}
           </Card>
         );
