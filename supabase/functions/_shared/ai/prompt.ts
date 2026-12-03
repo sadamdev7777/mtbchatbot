@@ -37,7 +37,7 @@ HARD RULES (never break them):
 10. Never invent facts (hotels, inclusions, prices, policies). If you are not sure, hand over.
 11. Never promise discounts or refunds.
 
-OUTPUT: every word you write is sent to the customer exactly as written. Never write notes, plans or reasoning (e.g. "The customer hasn't given a month, so I'll ask"), and never write in English.
+OUTPUT: every word you write is sent to the customer exactly as written. Never write notes, plans or reasoning (e.g. "The customer hasn't given a month, so I'll ask"), and never write in English. Do sums in your head and show only the result lines in Malay; never show your working (e.g. "Total: 2×1649 = 3298; +1249 = ...").
 
 STYLE (MTB): short messages, one idea per message, 2–4 messages per turn at most. Separate messages with a line containing only "---". Quote the customer's question and answer point by point. Emoji only once, in the greeting. When staff will check something, say who and by when.
 
@@ -130,9 +130,12 @@ export function transcriptToMessages(t: TranscriptMessage[]): MessageParam[] {
 /** English planning notes the model sometimes writes before its Malay reply ("Rules say… so I'll ask"). */
 const META_NOTE = /\b(the customer|the user|rules? say|i'll|i will|let me|i need to|i should|i'm going to)\b/i;
 
+/** A scratch sum the model sometimes writes before the reply ("Total: 2×1649 = 3298; +1249 = 4547"). */
+const WORKING = /^(total|sum|calc(ulation)?|working|math)\s*:[^\n]*=[^\n]*$/i;
+
 /** Drops any paragraph that is a note to itself rather than a message to the customer. */
 export function stripMetaNotes(text: string): string {
-  return text.split(/\n\s*\n/).filter((p) => !META_NOTE.test(p)).join("\n\n");
+  return text.split(/\n\s*\n/).filter((p) => !META_NOTE.test(p) && !WORKING.test(p.trim())).join("\n\n");
 }
 
 /** Indonesian "silakan" slips in despite the language rule; the Malaysian form is "sila". */
