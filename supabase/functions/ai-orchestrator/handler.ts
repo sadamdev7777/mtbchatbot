@@ -59,7 +59,8 @@ export const handler = handle(async (req) => {
       // Owner/admin changes how an agent closes a sale: tested first, live only when the scenarios pass.
       if (caller.kind !== "user" || !["owner", "admin"].includes(caller.me.role)) throw new HttpError(403, "forbidden");
       if (!body.agent_id || !body.flow) throw new HttpError(400, "bad_request", "agent_id and flow are required");
-      const started = await startCloseFlow(caller.me.company_id, caller.me.member_id, body.agent_id, body.flow).catch((e) => { throw new HttpError(404, "not_found", e.message); });
+      const started = await startCloseFlow(caller.me.company_id, caller.me.member_id, body.agent_id, body.flow)
+        .catch((e) => { throw e.message === "agent_not_found" ? new HttpError(404, "not_found", e.message) : new HttpError(409, "conflict", e.message); });
       background(applyCloseFlow(caller.me.company_id, started.version_id).catch(() => {}));
       return json({ ok: true, queued: true, ...started });
     }
