@@ -185,6 +185,10 @@ export class MockTravelBoost implements TravelBoostProvider {
   readonly mode = "mock" as const;
   constructor(private companyId: string) {}
 
+  listPackages(): Promise<PackageSummary[]> {
+    return Promise.resolve(summarisePackages(mockDates().map((d) => ({ ...d, available: d.base }))));
+  }
+
   private async state(kind: string): Promise<{ ref: string; data: any }[]> {
     const { data } = await db().from("mock_state").select("ref, data").eq("company_id", this.companyId).eq("kind", kind);
     return data ?? [];
