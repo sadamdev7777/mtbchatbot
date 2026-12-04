@@ -61,7 +61,7 @@ export function DashboardOverview() {
             <Card>
               <CardHeader title="Funnel" description="From incoming chat to deposit" />
               <div className="p-5"><HBars label="Funnel" data={d.funnel} />
-                {d.priced_no_link ? <p className="mt-3 text-sm text-muted">{d.priced_no_link} chats got a price but never reached the booking link. The night audit will review them.</p> : null}</div>
+                {d.priced_no_link ? <p className="mt-3 text-sm text-muted">{d.priced_no_link} {d.priced_no_link === 1 ? "chat" : "chats"} got a price but never reached the booking link. The night audit will review them.</p> : null}</div>
             </Card>
             <Card>
               <CardHeader title="Bot vs staff" description="Who handled the chats in this period" />

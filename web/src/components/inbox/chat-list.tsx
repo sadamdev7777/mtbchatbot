@@ -8,12 +8,12 @@ import { STAGES, type Conversation } from "@/lib/types";
 import { labelStyle, cn, timeAgo } from "@/lib/utils";
 
 export type InboxTab = "mine" | "team" | "needs" | "bot" | "unassigned" | "all";
+// Four tabs in one row; "My team" and "Unassigned" are narrower views under Filters.
 const TABS: { key: InboxTab; label: string }[] = [
-  { key: "mine", label: "Mine" }, { key: "team", label: "Team" }, { key: "needs", label: "Needs staff" },
-  { key: "bot", label: "Bot" }, { key: "unassigned", label: "Unassigned" }, { key: "all", label: "All" },
+  { key: "mine", label: "Mine" }, { key: "needs", label: "Needs staff" }, { key: "bot", label: "Bot" }, { key: "all", label: "All" },
 ];
 
-export interface ListFilters { channel: string; label: string; stage: string; agent: string; q: string; showClosed: boolean }
+export interface ListFilters { channel: string; label: string; stage: string; agent: string; q: string; showClosed: boolean; scope: "" | "team" | "unassigned" }
 
 type Row = Conversation & { contact: NonNullable<Conversation["contact"]>; conversation_labels: { label_id: string }[] };
 
@@ -34,7 +34,7 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
   const me = useMe();
   const [rows, setRows] = useState<Row[]>([]);
   const [counts, setCounts] = useState<Partial<Record<InboxTab, number>>>({});
-  const [f, setF] = useState<ListFilters>({ channel: "", label: "", stage: "", agent: "", q: "", showClosed: false });
+  const [f, setF] = useState<ListFilters>({ channel: "", label: "", stage: "", agent: "", q: "", showClosed: false, scope: "" });
   const [now, setNow] = useState(() => Date.now());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -47,7 +47,10 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
       .limit(200);
     // A search looks through every chat, closed ones too: the tab only narrows the list while browsing.
     const searching = !!f.q.trim();
-    if (!searching) q = applyTab(q, tab, me);
+    // A link to an old tab (?tab=team) still works: it is treated as that scope.
+    const scope = f.scope || (tab === "team" || tab === "unassigned" ? tab : "");
+    if (!searching) q = applyTab(q, TABS.some((t) => t.key === tab) ? tab : "all", me);
+    if (!searching && scope) q = applyTab(q, scope, me);
     if (!f.showClosed && !searching) q = q.neq("status", "closed");
     if (f.channel) q = q.eq("channel_id", f.channel);
     if (f.stage) q = q.eq("stage", f.stage);
@@ -122,7 +125,7 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
           })}
         </div>
         <details className="text-[13px]">
-          <summary className="cursor-pointer font-semibold text-muted">Filters</summary>
+          <summary className="cursor-pointer font-semibold text-muted">Filters{[f.label, f.stage, f.agent, f.scope, f.showClosed ? "1" : ""].filter(Boolean).length ? ` (${[f.label, f.stage, f.agent, f.scope, f.showClosed ? "1" : ""].filter(Boolean).length} on)` : ""}</summary>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <select aria-label="Label" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} className="h-9 rounded-lg border border-input px-2">
               <option value="">Any label</option>
@@ -135,6 +138,9 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
             <select aria-label="Agent" value={f.agent} onChange={(e) => setF({ ...f, agent: e.target.value })} className="h-9 rounded-lg border border-input px-2">
               <option value="">Any agent</option>
               {dir.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+            <select aria-label="Team or unassigned" value={f.scope} onChange={(e) => setF({ ...f, scope: e.target.value as ListFilters["scope"] })} className="h-9 rounded-lg border border-input px-2">
+              <option value="">Any team</option><option value="team">My team only</option><option value="unassigned">Unassigned only</option>
             </select>
             <label className="flex items-center gap-2"><input type="checkbox" checked={f.showClosed} onChange={(e) => setF({ ...f, showClosed: e.target.checked })} /> Show closed</label>
           </div>
