@@ -68,5 +68,11 @@ body {
 a { color: var(--color-brand-dark); text-decoration: underline; text-underline-offset: 2px; }
 a:hover { color: var(--color-brand-dark); }
 :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+/* Phones: the page never slides sideways or bounces, and inputs are 16px so iOS does not zoom in when one is tapped. */
+@media (max-width: 767px) {
+  html, body { overflow-x: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+  input, textarea, select { font-size: 16px !important; }
+  button, a, label, summary { touch-action: manipulation; }
+}
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
 }

@@ -57,12 +57,17 @@ export function AppShell({ me, children }: { me: Me; children: React.ReactNode }
     router.replace("/login");
   }
 
-  const mobileNav = [
-    { key: "inbox", label: "Inbox", href: "/inbox" },
-    { key: "contacts", label: "Contacts", href: "/contacts" },
-    { key: "dashboard", label: "Dashboard", href: "/dashboard" },
-    { key: "notifications", label: "Notifications", href: "/notifications" },
-  ].filter((i) => me.role !== "accounts" || i.key === "notifications");
+  // Phone: three tabs. Everything not listed here is a desktop screen.
+  const mobileNav = (me.role === "accounts"
+    ? [{ key: "payments", label: "Payments", href: "/payments" }]
+    : [{ key: "inbox", label: "Chats", href: "/inbox" }]
+  ).concat([{ key: "notifications", label: "Notifications", href: "/notifications" }, { key: "more", label: "More", href: "/more" }]);
+  const PHONE_OK = ["/inbox", "/notifications", "/more", "/payments", "/settings/notifications"];
+  const desktopOnly = !PHONE_OK.some((p) => pathname === p || pathname.startsWith(p + "/"));
+  // On a phone the home screen is the chat list (or payments for accounts), never the dashboard.
+  useEffect(() => {
+    if (pathname.startsWith("/dashboard") && window.matchMedia("(max-width: 767px)").matches) router.replace(me.role === "accounts" ? "/payments" : "/inbox");
+  }, [pathname, router, me.role]);
 
   return (
     <MeProvider me={me}>
@@ -111,8 +116,19 @@ export function AppShell({ me, children }: { me: Me; children: React.ReactNode }
             </div>
           </div>
         </nav>
-        <main className="min-w-0 flex-1 pb-16 md:pb-0">{children}</main>
-        <nav aria-label="Mobile menu" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-white md:hidden">
+        <main className="min-w-0 flex-1 pb-[calc(3.5rem+env(safe-area-inset-bottom))] pt-[env(safe-area-inset-top)] md:pb-0 md:pt-0">
+          {desktopOnly ? (
+            <>
+              <div className="flex min-h-[60dvh] flex-col items-center justify-center gap-3 p-8 text-center md:hidden">
+                <p className="text-lg font-bold">This screen is for a computer</p>
+                <p className="max-w-xs text-sm text-muted">It has too much on it for a phone. Open MTB Inbox on a computer to use it.</p>
+                <Link href={me.role === "accounts" ? "/payments" : "/inbox"} className="inline-flex h-12 items-center rounded-lg bg-brand px-5 text-[15px] font-semibold text-white no-underline hover:text-white">{me.role === "accounts" ? "Go to payments" : "Go to chats"}</Link>
+              </div>
+              <div className="hidden md:block">{children}</div>
+            </>
+          ) : children}
+        </main>
+        <nav aria-label="Mobile menu" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
           {mobileNav.map((it) => {
             const on = pathname.startsWith(it.href);
             return (
