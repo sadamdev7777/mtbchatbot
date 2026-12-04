@@ -138,7 +138,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       const pax = Math.max(1, Number(input.pax ?? 1));
       const r = await ctx.tb.searchProducts({ destination: input.destination || ctx.agent.destination, product_ids: ctx.agent.travelboost_product_ids, month: input.month, pax });
       const rows = capRows(r.rows, MAX_ROWS).map((x) => ({
-        group_id: x.group_id, product_id: x.product_id, start_date: x.start_date, end_date: x.end_date,
+        group_id: x.group_id, product_id: x.product_id, package: x.product_name, start_date: x.start_date, end_date: x.end_date,
         price_adult: x.price_adult, price_child_with_bed: x.price_child, price_child_no_bed: x.price_child_no_bed ?? null, price_single_room: x.price_single ?? null,
         price_infant: x.price_infant, available: x.available, deposit: x.deposit,
       }));
