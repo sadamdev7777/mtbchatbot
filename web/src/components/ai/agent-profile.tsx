@@ -147,19 +147,18 @@ export function AgentProfile({ id }: { id: string }) {
       {tab === "close" ? (
         <div className="grid gap-5 lg:grid-cols-2">
           <Card className="flex flex-col gap-3 p-5">
-            <h2 className="font-semibold">Close sale mode</h2>
-            <p className="text-sm text-muted">Active when the customer stage is <strong>Lead</strong> or <strong>Booking</strong>. Goal: the customer locks a seat and pays the deposit.</p>
-            <ol className="list-decimal pl-5 text-sm">
-              <li>Ask for month and number of pax</li><li>List at most 8 dates with price and seats</li><li>Answer package questions from knowledge</li>
-              <li>Ask for booking details (name, IC, email) at the moment set above</li><li>Send the booking link</li><li>Staff send the deposit details</li>
-            </ol>
+            <h2 className="font-semibold">Extra instructions for this package</h2>
+            <p className="text-sm text-muted">Free text for anything specific to this package that the settings above do not cover. Used while the customer stage is <strong>Lead</strong> or <strong>Booking</strong>.</p>
             <Field label="Extra instructions" htmlFor="ag-cs"><Textarea id="ag-cs" rows={4} defaultValue={a.close_sale_instructions} disabled={!admin} onBlur={(e) => patch({ close_sale_instructions: e.target.value })} /></Field>
           </Card>
           <Card className="flex flex-col gap-2 p-5 text-sm">
-            <h2 className="font-semibold">Must hand over to staff when</h2>
-            <p>→ Customer asks to talk to a person<br />→ Question not in knowledge or an official answer<br />→ Not enough seats and the customer insists (never says &ldquo;full&rdquo; unless 0 seats)<br />→ Payment issue or complaint<br />→ Failed to understand twice<br />→ Customer agreed and needs something the tools can&apos;t do</p>
-            <h2 className="mt-3 font-semibold">Skills</h2>
-            <p className="text-muted">Check seats & prices · Explain itinerary · Lock seat (TravelBoost link) · Official answers · Labels · Follow-ups</p>
+            <h2 className="font-semibold">Always hands over to staff when</h2>
+            <p className="text-muted">These apply to every agent and cannot be switched off.</p>
+            <ul className="list-disc pl-5">
+              <li>The customer asks to talk to a person</li><li>The question is not in knowledge or an official answer</li>
+              <li>Seats are not enough and the customer insists (never says &ldquo;full&rdquo; unless 0 seats)</li>
+              <li>There is a payment issue or a complaint</li><li>It failed to understand twice</li>
+            </ul>
           </Card>
         </div>
       ) : null}

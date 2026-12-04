@@ -137,15 +137,15 @@ export function BroadcastApp() {
               {contactIds.length ? <p className="rounded-lg bg-brand-tint px-3 py-2">{contactIds.length} contacts picked on the Contacts page. <button type="button" className="font-semibold text-brand" onClick={() => setContactIds([])}>Clear</button></p> : null}
               <fieldset><legend className="mb-2 text-[13px] font-semibold text-body">Stage</legend>
                 <div className="flex flex-wrap gap-2">{STAGES.map((s) => (
-                  <label key={s.key} className="flex items-center gap-1.5"><input type="checkbox" checked={seg.stages.includes(s.key)} onChange={() => setSeg({ ...seg, stages: toggle(seg.stages, s.key) })} />{s.label}</label>))}</div>
+                  <label key={s.key} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-input bg-white px-3 has-[:checked]:border-brand has-[:checked]:bg-brand-soft has-[:checked]:font-semibold"><input type="checkbox" className="h-4 w-4 accent-[#0E7C66]" checked={seg.stages.includes(s.key)} onChange={() => setSeg({ ...seg, stages: toggle(seg.stages, s.key) })} />{s.label}</label>))}</div>
               </fieldset>
               <fieldset><legend className="mb-2 text-[13px] font-semibold text-body">Destination</legend>
                 <div className="flex flex-wrap gap-2">{destinations.length ? destinations.map((d) => (
-                  <label key={d} className="flex items-center gap-1.5"><input type="checkbox" checked={seg.destinations.includes(d)} onChange={() => setSeg({ ...seg, destinations: toggle(seg.destinations, d) })} />{d}</label>)) : <span className="text-muted">No destinations recorded yet</span>}</div>
+                  <label key={d} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-input bg-white px-3 has-[:checked]:border-brand has-[:checked]:bg-brand-soft has-[:checked]:font-semibold"><input type="checkbox" className="h-4 w-4 accent-[#0E7C66]" checked={seg.destinations.includes(d)} onChange={() => setSeg({ ...seg, destinations: toggle(seg.destinations, d) })} />{d}</label>)) : <span className="text-muted">No destinations recorded yet</span>}</div>
               </fieldset>
               <fieldset><legend className="mb-2 text-[13px] font-semibold text-body">Labels</legend>
                 <div className="flex flex-wrap gap-2">{dir.labels.map((l) => (
-                  <label key={l.id} className="flex items-center gap-1.5"><input type="checkbox" checked={seg.label_ids.includes(l.id)} onChange={() => setSeg({ ...seg, label_ids: toggle(seg.label_ids, l.id) })} />{l.name}</label>))}</div>
+                  <label key={l.id} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-input bg-white px-3 has-[:checked]:border-brand has-[:checked]:bg-brand-soft has-[:checked]:font-semibold"><input type="checkbox" className="h-4 w-4 accent-[#0E7C66]" checked={seg.label_ids.includes(l.id)} onChange={() => setSeg({ ...seg, label_ids: toggle(seg.label_ids, l.id) })} />{l.name}</label>))}</div>
               </fieldset>
               <Field label="Last chat within (days)" htmlFor="b-days"><Input id="b-days" type="number" min={1} className="max-w-40" value={seg.last_chat_days} onChange={(e) => setSeg({ ...seg, last_chat_days: e.target.value })} placeholder="Any time" /></Field>
               <p className="font-semibold">{count ? `${count.recipients.toLocaleString()} recipients` : "Counting…"}{count ? <span className="font-normal text-muted"> · {count.not_opted_in_or_opted_out} contacts excluded (no opt-in or opted out)</span> : null}</p>
@@ -154,7 +154,7 @@ export function BroadcastApp() {
           <Card>
             <CardHeader title="2 · Template" />
             <div className="flex flex-col gap-4 p-5 text-sm">
-              <Field label="Broadcast name" htmlFor="b-name"><Input id="b-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="KK Kundasang Mac 2027 hampir penuh" /></Field>
+              <Field label="Broadcast name" htmlFor="b-name"><Input id="b-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="KK Kundasang Mac 2027: new dates" /></Field>
               <Field label="Approved template" htmlFor="b-tpl">
                 <Select id="b-tpl" value={tplName} onChange={(e) => setTplName(e.target.value)}>
                   <option value="">Choose…</option>{templates.map((t) => <option key={t.id} value={t.name}>{t.name} ({t.category})</option>)}
