@@ -5,6 +5,7 @@ import { db } from "../db.ts";
 import type { TravelBoostProvider } from "../providers/travelboost.ts";
 import { type ChatModel, type ContentBlock, type MessageParam, textOf, type ToolUseBlock, type Usage } from "./model.ts";
 import { normalizeFlow } from "./close-flow.ts";
+import { activeLessons, type Lesson, lessonsText } from "./lessons.ts";
 import { buildPrompt, splitReplies, type KnowledgeDoc, type StageMode, type TranscriptMessage } from "./prompt.ts";
 import { type Effects, executeTool, newEffects, TOOL_DEFS } from "./tools.ts";
 
@@ -26,6 +27,8 @@ export interface TurnInput {
   transcript: TranscriptMessage[];
   labels: string[];
   staffName: string;
+  /** Lessons override for "Try it" on the Train tab (live lessons plus one that is not saved yet). */
+  lessons?: Lesson[];
   /** Knowledge override for the test bot (draft versions). */
   knowledge?: { company: KnowledgeDoc[]; agent: KnowledgeDoc[] };
   extraUserInstruction?: string;
@@ -83,6 +86,7 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
     companyDocs: knowledge.company,
     agentDocs: knowledge.agent,
     itinerarySummary: await itinerarySummary(i.conversation.company_id, i.agent.id),
+    lessons: lessonsText(i.lessons ?? await activeLessons(i.agent.id)),
     officialAnswers: official,
     context: {
       now: new Date().toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur", dateStyle: "full", timeStyle: "short" }),
