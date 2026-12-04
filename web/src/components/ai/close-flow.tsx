@@ -10,6 +10,9 @@ import { cn, fmtDate } from "@/lib/utils";
 
 interface Version { id: string; flow: CloseFlow; status: "testing" | "live" | "failed"; result: { total?: number; failed?: { name: string; failures: string[] }[]; error?: string; restored_from?: string }; created_at: string }
 
+/** A test cut off by a deploy stays "testing" in the table; after 15 minutes it no longer blocks the form. */
+const isTesting = (v: Version) => v.status === "testing" && Date.now() - Date.parse(v.created_at) < 15 * 60_000;
+
 /** A short customer chat that shows the three moments the flow changes: a question, interest in a date, "let me think". */
 const SAMPLE = ["Ada tarikh Mac 2027 untuk 4 orang?", "11–14 Mac nampak ok. Hotel berapa bintang?", "Ok nanti saya bincang dengan family dulu"];
 
@@ -27,7 +30,7 @@ export function CloseFlowEditor({ agentId, agentName, stored, admin, onChanged }
     const { data } = await sb.from("close_flow_versions").select("id, flow, status, result, created_at").eq("agent_id", agentId).order("created_at", { ascending: false }).limit(6);
     const list = (data ?? []) as Version[];
     setVersions(list);
-    const testing = list.some((v) => v.status === "testing");
+    const testing = list.some(isTesting);
     if (wasTesting.current && !testing) onChanged();
     wasTesting.current = testing;
     return testing;
@@ -47,7 +50,7 @@ export function CloseFlowEditor({ agentId, agentName, stored, admin, onChanged }
   const current = (): CloseFlow => ({ ...flow, phrases: phrasesText.split("\n").map((p) => p.trim()).filter(Boolean) });
   const set = (p: Partial<CloseFlow>) => setFlow((f) => { const n = { ...f, ...p }; return { ...n, style: styleOf(n) }; });
   const setHandover = (p: Partial<CloseFlow["handover"]>) => set({ handover: { ...flow.handover, ...p } });
-  const testing = versions.some((v) => v.status === "testing");
+  const testing = versions.some(isTesting);
   const latest = versions[0];
   const dirty = JSON.stringify({ ...current(), style: undefined }) !== JSON.stringify({ ...toFlow(stored), style: undefined });
 
@@ -180,7 +183,7 @@ export function CloseFlowEditor({ agentId, agentName, stored, admin, onChanged }
               {versions.map((v, i) => (
                 <li key={v.id} className="flex flex-wrap items-center gap-2 py-2">
                   <span className="min-w-0 flex-1">{fmtDate(v.created_at)} · {toFlow(v.flow).style === "custom" ? "Custom" : STYLE_INFO[toFlow(v.flow).style as keyof typeof STYLE_INFO].label}{v.result.restored_from ? " (restored)" : ""}</span>
-                  <Badge tone={v.status === "live" ? "success" : v.status === "failed" ? "danger" : "warn"}>{v.status === "live" ? (i === versions.findIndex((x) => x.status === "live") ? "Live now" : "Was live") : v.status === "failed" ? "Failed tests" : "Testing"}</Badge>
+                  <Badge tone={v.status === "live" ? "success" : v.status === "failed" ? "danger" : "warn"}>{v.status === "live" ? (i === versions.findIndex((x) => x.status === "live") ? "Live now" : "Was live") : v.status === "failed" ? "Failed tests" : isTesting(v) ? "Testing" : "Did not finish"}</Badge>
                   {admin && v.status === "live" && i !== versions.findIndex((x) => x.status === "live") ? <Button variant="secondary" size="sm" disabled={busy !== "" || testing} onClick={() => revert(v)}>Use again</Button> : null}
                 </li>
               ))}
