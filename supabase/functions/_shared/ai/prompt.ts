@@ -139,6 +139,13 @@ export function malaysianWords(text: string): string {
   return text.replace(/\b([Ss])ilakan\b/g, "$1ila").replace(/\bSILAKAN\b/g, "SILA");
 }
 
+/** While a reply is still being written: the messages that are already complete (everything before the last "---"). */
+export function finishedParts(textSoFar: string): string[] {
+  const seps = [...textSoFar.matchAll(/\n\s*-{3,}\s*\n/g)];
+  if (!seps.length) return [];
+  return splitReplies(textSoFar.slice(0, seps[seps.length - 1].index), 99);
+}
+
 export function splitReplies(text: string, max = 4): string[] {
   const parts = malaysianWords(stripMetaNotes(text)).split(/\n\s*-{3,}\s*\n/).map((s) => s.trim()).filter(Boolean);
   if (parts.length <= max) return parts;

@@ -6,7 +6,7 @@ import type { TravelBoostProvider } from "../providers/travelboost.ts";
 import { type ChatModel, type ContentBlock, type MessageParam, textOf, type ToolUseBlock, type Usage } from "./model.ts";
 import { normalizeFlow } from "./close-flow.ts";
 import { activeLessons, type Lesson, lessonsText } from "./lessons.ts";
-import { buildPrompt, splitReplies, type KnowledgeDoc, type StageMode, type TranscriptMessage } from "./prompt.ts";
+import { buildPrompt, finishedParts, splitReplies, type KnowledgeDoc, type StageMode, type TranscriptMessage } from "./prompt.ts";
 import { type Effects, executeTool, newEffects, TOOL_DEFS } from "./tools.ts";
 
 export interface AgentRow {
@@ -31,7 +31,9 @@ export interface TurnInput {
   lessons?: Lesson[];
   /** Knowledge override for the test bot (draft versions). */
   knowledge?: { company: KnowledgeDoc[]; agent: KnowledgeDoc[] };
-  extraUserInstruction?: string;
+/** Called with each finished message while the model is still writing the rest (at most the first three). Must not throw. */
+  onPart?: (body: string) => Promise<void>;
+    extraUserInstruction?: string;
   maxToolRounds?: number;
 }
 
@@ -44,6 +46,8 @@ export interface TurnResult {
   stopReason: string | null;
   knowledgeVersions: Record<string, number>;
   officialAnswersShown: string[];
+  /** How many of `replies` were already handed to onPart. */
+  streamed: number;
 }
 
 export function agentDestination(a: AgentRow): string {
@@ -107,8 +111,20 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
     agent: { id: i.agent.id, name: i.agent.name, travelboost_product_ids: i.agent.travelboost_product_ids, destination: agentDestination(i.agent) },
   };
 
+  let streamed = 0;
   for (let round = 0; round < (i.maxToolRounds ?? 6); round++) {
-    const res = await i.model.call({ purpose: "agent", model: i.modelName, system: prompt.system, messages, tools: TOOL_DEFS, maxTokens: 8000, effort: "low" });
+    // Streaming: a message is finished once its "---" separator has arrived, so it can go out while the next one is written.
+    let buf = "", emitted = 0, chain: Promise<void> = Promise.resolve();
+    const onText = i.onPart ? (delta: string) => {
+      buf += delta;
+      const done = finishedParts(buf);
+      while (emitted < Math.min(done.length, 3)) {
+        const part = done[emitted++];
+        chain = chain.then(() => i.onPart!(part)).catch(() => {});
+      }
+    } : undefined;
+    const res = await i.model.call({ purpose: "agent", model: i.modelName, system: prompt.system, messages, tools: TOOL_DEFS, maxTokens: 8000, effort: "low", ...(onText ? { onText } : {}) });
+    await chain;
     for (const k of Object.keys(usage) as (keyof Usage)[]) usage[k] += res.usage[k];
     cost += res.costUsd;
     model = res.model;
@@ -121,6 +137,9 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
     const uses = res.content.filter((b): b is ToolUseBlock => b.type === "tool_use");
     if (!uses.length || res.stopReason !== "tool_use") {
       finalText = textOf(res.content);
+      // Only count what matches the final split, so nothing is sent twice or skipped.
+      const all = splitReplies(finalText);
+      streamed = Math.min(emitted, all.length);
       break;
     }
     messages.push({ role: "assistant", content: res.content } as unknown as MessageParam);
@@ -143,6 +162,7 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
   return {
     replies: splitReplies(finalText), effects, usage, costUsd: cost, model, stopReason, knowledgeVersions: versions,
     officialAnswersShown: official.map((o) => o.question),
+    streamed,
   };
 }
 
