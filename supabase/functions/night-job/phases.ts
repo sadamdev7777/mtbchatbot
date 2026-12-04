@@ -35,6 +35,14 @@ async function opus<T>(ctx: Ctx, system: string, user: string, schema: Record<st
 }
 
 async function suggest(ctx: Ctx, s: { kind: string; title: string; payload: Record<string, unknown>; evidence?: unknown[]; team_id?: string | null; auto_applied?: boolean; status?: string; applied_ref?: unknown }) {
+  // The same finding night after night stays ONE open suggestion (moved to tonight's report), not a new row each night.
+  const plain = !s.auto_applied && (!s.status || s.status === "pending");
+  const { data: open } = plain ? await db().from("suggestions").select("id, payload").eq("company_id", ctx.companyId).eq("kind", s.kind).eq("title", s.title).eq("status", "pending").limit(1) : { data: null };
+  if (open?.length) {
+    const nights = Number((open[0].payload as any)?.nights ?? 1) + 1;
+    await db().from("suggestions").update({ night_report_id: ctx.reportId, payload: { ...(s.payload as object), nights }, evidence: s.evidence ?? [] }).eq("id", open[0].id);
+    return open[0].id as string;
+  }
   const { data } = await db().from("suggestions").insert({ company_id: ctx.companyId, night_report_id: ctx.reportId, ...s, evidence: s.evidence ?? [] }).select("id").single();
   return data?.id as string;
 }
@@ -144,7 +152,13 @@ async function depositCompare(ctx: Ctx) {
   const lost = (convs ?? []).filter((c) => ["lead", "lost"].includes(c.stage));
   const staffTouch = (list: typeof won) => list.length ? Math.round((list.filter((c) => c.last_staff_reply_at).length / list.length) * 100) : 0;
   const insights: string[] = [];
-  const r = await opus<{ insights: string[] }>(ctx, "Compare what happened in chats that reached a deposit vs those that didn't. Give 3 concrete, actionable differences in what staff/bot did. JSON only.",
+  // With a handful of chats any "difference" is noise: say so in one line instead of asking the model.
+  const MIN_EACH = 5;
+  if (won.length < MIN_EACH || lost.length < MIN_EACH) {
+    if (won.length || lost.length) insights.push(`Not enough chats to compare yet: ${won.length} reached a deposit and ${lost.length} did not in the last 30 days. This needs at least ${MIN_EACH} of each.`);
+    return { won: won.length, not_won: lost.length, insights };
+  }
+  const r = await opus<{ insights: string[] }>(ctx, "Compare what happened in chats that reached a deposit vs those that didn't. Give at most 3 differences in what staff or the bot did. Write for a busy business owner: plain English, one sentence each, 20 words or fewer, no statistics jargon, no advice about data collection. JSON only.",
     JSON.stringify({ won: won.length, lost: lost.length, staff_touch_pct_won: staffTouch(won), staff_touch_pct_lost: staffTouch(lost) }),
     { type: "object", additionalProperties: false, required: ["insights"], properties: { insights: { type: "array", items: { type: "string" } } } });
   if (r) insights.push(...r.insights);
