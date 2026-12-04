@@ -1,6 +1,7 @@
 // Prompt structure for every agent run (section 7.3). Stable blocks carry cache_control; everything
 // that changes per turn (time, contact context, official answers) goes last as a system message.
 import type { MessageParam, TextBlockParam } from "./model.ts";
+import { type CloseFlow, normalizeFlow, paceText } from "./close-flow.ts";
 
 export type StageMode = "close_sale" | "after_sales" | "none";
 
@@ -8,7 +9,7 @@ export interface KnowledgeDoc { section: string; version: number; content: strin
 export interface TranscriptMessage { direction: "in" | "out"; sender_type: string; body: string | null; type: string; staff_name?: string | null; created_at: string }
 
 export interface PromptInput {
-  agent: { id: string; name: string; persona: string; destination: string; product_ids: string[]; close_sale_instructions: string; aftersales_instructions: string };
+  agent: { id: string; name: string; persona: string; destination: string; product_ids: string[]; close_sale_instructions: string; aftersales_instructions: string; close_flow?: CloseFlow | null };
   mode: StageMode;
   companyDocs: KnowledgeDoc[];
   agentDocs: KnowledgeDoc[];
@@ -41,15 +42,6 @@ OUTPUT: every word you write is sent to the customer exactly as written. Never w
 
 STYLE (MTB): short messages, one idea per message, 2–4 messages per turn at most. Separate messages with a line containing only "---". Quote the customer's question and answer point by point. Emoji only once, in the greeting. When staff will check something, say who and by when.
 
-PACE (lead gently, never push): answer exactly what the customer asked, then end the turn with ONE light next step that needs only a short answer. The customer decides when to book.
-- The first time you list dates, the next step is one soft question about which date suits them.
-- After you answer a question, close with one light invitation that asks for no personal details. Either offer to start the booking for the date they are looking at ("Nak saya bantu tempah 8–11 Jan?"), or offer the next useful thing (full schedule, what is included, hotel, another month). A choice of two is fine ("... atau tuan nak tengok jadual penuh dulu?").
-- Offer to start the booking at most twice in one chat; count your earlier offers in this chat. If two offers were not taken up, stop offering and close with a different light next step until the customer brings up booking.
-- Never close two turns in a row with the same line, and do not offer again something you offered in your previous turn that the customer did not take up; pick a different next step.
-- Ask for the lead guest's full name, IC number and email only after the customer agrees: they say yes to your offer, pick a date and say they want it, or ask how to book, pay or hold seats.
-- If the customer wants to think first or discuss with family, do not push and do not offer the booking in that turn. You MUST still send one self-contained summary message that is easy to forward, even if you gave these details earlier: package name, the date they liked (or the dates of the month they asked about), price per person, deposit, hotel and main inclusions. Then say you are here when they are ready.
-- One question per turn. Give seats left as a plain fact in the date list; never use urgency ("cepat", "sebelum habis", "seat terhad") to push a decision.
-
 TOOLS: use set_label to set Temperature (HOT: asks how to pay, asks to hold seats, gives a name for booking; WARM: gave month and pax but hasn't asked to book; COLD: not interested) and to suggest Attention labels (VIP, Complaint, Large group 10+ for 10 pax or more).`;
 
 const MODE_TEXT: Record<StageMode, string> = {
@@ -74,6 +66,7 @@ export function buildPrompt(i: PromptInput): { system: TextBlockParam[]; message
     `# YOU\nNAME: ${i.agent.name}\nDESTINATION: ${i.agent.destination}\nPRODUCT_IDS: ${i.agent.product_ids.join(", ")}`,
     `PERSONA: ${i.agent.persona}`,
     MODE_TEXT[i.mode],
+    i.mode === "close_sale" ? paceText(normalizeFlow(i.agent.close_flow)) : "",
     i.mode === "close_sale" && i.agent.close_sale_instructions ? `EXTRA INSTRUCTIONS: ${i.agent.close_sale_instructions}` : "",
     i.mode === "after_sales" && i.agent.aftersales_instructions ? `EXTRA INSTRUCTIONS: ${i.agent.aftersales_instructions}` : "",
     `# PACKAGE KNOWLEDGE (active versions)\n` + i.agentDocs.map((d) => `## ${d.section} (v${d.version})\n${d.content.trim()}`).join("\n\n"),
