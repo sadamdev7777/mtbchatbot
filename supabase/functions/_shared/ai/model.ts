@@ -24,6 +24,8 @@ export interface ModelCall {
   effort?: "low" | "medium" | "high" | "xhigh";
   /** JSON schema for structured output (output_config.format). */
   jsonSchema?: Record<string, unknown>;
+  /** When set, the reply is streamed and each piece of text is passed here as it arrives (the full result is still returned). */
+  onText?: (delta: string) => void;
 }
 
 export interface Usage { input: number; output: number; cacheRead: number; cacheWrite: number }
@@ -58,7 +60,23 @@ export class RealModel implements ChatModel {
       params.betas = ["server-side-fallback-2026-07-01"];
       params.fallbacks = "default";
     }
-    const res = await this.client.beta.messages.create(params as unknown as Anthropic.Beta.Messages.MessageCreateParamsNonStreaming);
+    let res: Anthropic.Beta.Messages.BetaMessage;
+    const plain = () => this.client.beta.messages.create(params as unknown as Anthropic.Beta.Messages.MessageCreateParamsNonStreaming);
+    if (c.onText) {
+      let any = false;
+      try {
+        const stream = this.client.beta.messages.stream(params as unknown as Anthropic.Beta.Messages.MessageCreateParamsStreaming);
+        stream.on("text", (delta: string) => { any = true; try { c.onText!(delta); } catch { /* a listener must never break the reply */ } });
+        res = await stream.finalMessage();
+      } catch (e) {
+        // Streaming is only a speed-up: if it fails before any text arrived, answer the ordinary way instead of staying silent.
+        if (any) throw e;
+        console.error("stream failed, falling back to a plain call", e);
+        res = await plain();
+      }
+    } else {
+      res = await plain();
+    }
     const usage: Usage = {
       input: res.usage.input_tokens ?? 0,
       output: res.usage.output_tokens ?? 0,
