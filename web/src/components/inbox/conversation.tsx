@@ -18,6 +18,10 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   const sb = supabaseBrowser();
   const [conv, setConv] = useState<Conv | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  // "Tool: search_products …" lines are for debugging; staff see them only when they ask.
+  const [showSteps, setShowSteps] = useState(false);
+  useEffect(() => { try { setShowSteps(localStorage.getItem("mtb.showBotSteps") === "1"); } catch { /* storage unavailable */ } }, []);
+  const toggleSteps = (v: boolean) => { setShowSteps(v); try { localStorage.setItem("mtb.showBotSteps", v ? "1" : "0"); } catch { /* storage unavailable */ } };
   const [labels, setLabels] = useState<ConversationLabel[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [viewers, setViewers] = useState<{ member_id: string; name: string }[]>([]);
@@ -106,7 +110,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
           {conv.holder_type !== "staff" || heldByOther ? (
             <div className="flex items-center gap-2 border-t border-warn-line bg-warn-soft px-3 py-2">
               <p className="min-w-0 flex-1 text-[13px] text-warn-ink">{conv.needs_staff ? <><strong>Needs staff:</strong> {conv.needs_staff_reason}</> : heldByOther ? `${holderName} owns this chat` : "The bot is handling this chat"}</p>
-              <Button variant="warn" className="h-12 px-5 text-base" onClick={() => act("rpc_take_over", { p_conv: conv.id })}>Take over</Button>
+              <Button variant={conv.needs_staff ? "warn" : "secondary"} className="h-12 px-5 text-base" onClick={() => act("rpc_take_over", { p_conv: conv.id })}>Take over</Button>
             </div>
           ) : agent ? <p className="border-t border-[#A6D8CB] bg-brand-soft px-3 py-2 text-[13px] text-brand-darker">You own this chat. {agent.name} prepares drafts.</p> : null}
         </header>
@@ -124,7 +128,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {conv.holder_type !== "staff" || heldByOther ? (
-              <Button variant="warn" className="h-11 md:h-10" onClick={() => act("rpc_take_over", { p_conv: conv.id })}>Take over</Button>
+              <Button variant={conv.needs_staff ? "warn" : "secondary"} className="h-11 md:h-10" onClick={() => act("rpc_take_over", { p_conv: conv.id })}>Take over</Button>
             ) : null}
             {/* Also when nobody holds it (e.g. the bot handed over with Needs staff): give it back to the bot. */}
             {conv.agent_id && (iHold || conv.holder_type === "none") ? <Button variant="secondary" onClick={() => act("rpc_return_to_bot", { p_conv: conv.id })}>Return to bot</Button> : null}
@@ -153,10 +157,15 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
         {error ? <p role="alert" className="bg-danger-soft px-5 py-2 text-sm text-danger">{error}</p> : null}
 
         <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-4 md:p-5" aria-live="polite">
+          {messages.some((m) => m.type === "tool") ? (
+            <label className="flex items-center gap-1.5 self-end text-[11px] text-muted">
+              <input type="checkbox" checked={showSteps} onChange={(e) => toggleSteps(e.target.checked)} /> Show bot steps
+            </label>
+          ) : null}
           {withDays.map(({ m, day, sep }) => (
             <div key={m.id} className="contents">
               {sep ? <div className="self-center rounded-md bg-white px-2.5 py-1 text-xs text-muted">{day}</div> : null}
-              <MessageBubble m={m} dir={dir} />
+              {m.type === "tool" && !showSteps ? null : <MessageBubble m={m} dir={dir} />}
             </div>
           ))}
           <div ref={bottom} />
