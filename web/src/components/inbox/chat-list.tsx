@@ -54,7 +54,10 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
     if (f.agent) q = q.eq("agent_id", f.agent);
     if (f.q.trim()) {
       const s = f.q.trim().replace(/[%,()]/g, "");
-      q = q.or(`name.ilike.%${s}%,wa_id.ilike.%${s}%`, { referencedTable: "contacts" });
+      // Numbers are stored as 60198100010: accept "019-810 0010", "+60 19 810 0010" or just the last digits.
+      const digits = s.replace(/\D/g, "").replace(/^0+/, "");
+      const number = digits.length >= 3 && /^[\d\s+\-]+$/.test(s) ? digits : s;
+      q = q.or(`name.ilike.%${s}%,wa_id.ilike.%${number}%`, { referencedTable: "contacts" });
     }
     const { data } = await q;
     let list = (data ?? []) as Row[];
