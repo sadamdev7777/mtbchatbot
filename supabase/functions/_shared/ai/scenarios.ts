@@ -14,9 +14,10 @@ export interface ScenarioResult { scenario_id: string; name: string; passed: boo
 export async function scenariosFor(companyId: string, agentId: string, flowOverride?: unknown): Promise<Scenario[]> {
   const { data } = await db().from("test_scenarios").select("id, key, name, customer_messages, rubric, checks")
     .eq("company_id", companyId).eq("enabled", true).or(`agent_id.is.null,agent_id.eq.${agentId}`).order("created_at");
-  let flow = flowOverride;
-  if (flow === undefined) flow = (await db().from("agents").select("close_flow").eq("id", agentId).maybeSingle()).data?.close_flow;
-  const style = normalizeFlow(flow).style;
+  const { data: agent } = await db().from("agents").select("close_flow, is_general").eq("id", agentId).maybeSingle();
+  // The general assistant owns no package: it only runs scenarios written for it or marked as applying to every assistant.
+  if (agent?.is_general) return ((data ?? []) as (Scenario & { agent_id?: string })[]).filter((s) => s.checks?.general === true);
+  const style = normalizeFlow(flowOverride === undefined ? agent?.close_flow : flowOverride).style;
   return ((data ?? []) as Scenario[]).filter((s) => !s.checks?.style || s.checks.style === style);
 }
 

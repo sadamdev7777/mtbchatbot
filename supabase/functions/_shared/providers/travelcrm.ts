@@ -2,7 +2,7 @@
 // Uses TravelCRM's public package list (GET {base}/api/products), the same feed its own website uses.
 // Bookings, invoices and payments stay in TravelCRM: staff handle them there.
 import { capRows, MAX_ROWS } from "../core/rules.ts";
-import type { Booking, Customer, Invoice, LockLink, Passenger, Product, ProductDate, SearchResult, TravelBoostProvider } from "./travelboost.ts";
+import { type Booking, type Customer, type Invoice, type LockLink, type PackageSummary, type Passenger, type Product, type ProductDate, type SearchResult, summarisePackages, type TravelBoostProvider } from "./travelboost.ts";
 
 interface CrmGroup {
   id: number; code: string; departureDate: string; travelDate?: string; flight?: string | null;
@@ -122,6 +122,10 @@ export class TravelCrmSource implements TravelBoostProvider {
     const enough = rows.filter((r) => r.available >= pax);
     const short = rows.filter((r) => r.available < pax && r.available > 0).sort((a, b) => b.available - a.available);
     return { rows: capRows([...enough, ...short], MAX_ROWS), total, exactMatches: enough.length };
+  }
+
+  async listPackages(): Promise<PackageSummary[]> {
+    return summarisePackages(toProductDates(await this.packages()));
   }
 
   async getProduct(id: string): Promise<Product | null> {

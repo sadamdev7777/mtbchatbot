@@ -51,6 +51,26 @@ export interface TravelBoostProvider {
   createLockLink(i: { group_id: string; pax: number; lead_name: string; lead_phone: string; lead_email?: string | null }): Promise<LockLink>;
   recordPayment(invoiceId: string, p: { amount: number; paid_at: string; reference: string; method: string }): Promise<Invoice>;
   updatePassengers(bookingId: string, passengers: Passenger[]): Promise<Booking>;
+  /** Every package that has future dates (for the general assistant). */
+  listPackages?(): Promise<PackageSummary[]>;
+}
+export interface PackageSummary { product_id: string; name: string; upcoming_dates: number; first_date: string; last_date: string; price_adult_from: number }
+
+/** Groups dated rows into one line per package. */
+export function summarisePackages(rows: ProductDate[], now = Date.now()): PackageSummary[] {
+  const by = new Map<string, PackageSummary>();
+  for (const r of rows) {
+    if (Date.parse(r.start_date) <= now) continue;
+    const cur = by.get(r.product_id);
+    if (!cur) by.set(r.product_id, { product_id: r.product_id, name: r.product_name, upcoming_dates: 1, first_date: r.start_date, last_date: r.start_date, price_adult_from: r.price_adult });
+    else {
+      cur.upcoming_dates++;
+      if (r.start_date < cur.first_date) cur.first_date = r.start_date;
+      if (r.start_date > cur.last_date) cur.last_date = r.start_date;
+      if (r.price_adult > 0 && (cur.price_adult_from === 0 || r.price_adult < cur.price_adult_from)) cur.price_adult_from = r.price_adult;
+    }
+  }
+  return [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // ---------------------------------------------------------------------------

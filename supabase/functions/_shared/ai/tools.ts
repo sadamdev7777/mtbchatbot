@@ -51,9 +51,22 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "handover_to_staff", strict: true,
     description: "Hand the chat to a human. Use when: the customer asks for a person; the question is not covered by knowledge or an official answer; seats are not enough and the customer insists; a payment issue or complaint; you failed to understand twice; or the customer needs something the tools can't do.",
-    input_schema: { type: "object", additionalProperties: false, required: ["reason", "summary"], properties: {
+    input_schema: { type: "object", additionalProperties: false, required: ["reason", "summary", "team"], properties: {
       reason: { type: "string", description: "Short reason staff will see, in English" },
       summary: { type: "string", description: "2–3 sentence summary of the chat for staff, in English" },
+      team: nullable("string", "Staff team that should take it, by name from STAFF TEAMS in the context; null for your own team"),
+    } },
+  },
+  {
+    name: "list_packages", strict: true,
+    description: "Every MTB package that has future dates in the CRM: name, how many dates, first and last date, lowest adult price. Use it when the customer has not named a destination, asks what is available, or names a place you need to match to a package. Then use search_products with a word from the package name for dates and seats.",
+    input_schema: { type: "object", additionalProperties: false, required: [], properties: {} },
+  },
+  {
+    name: "transfer_to_agent", strict: true,
+    description: "Pass this chat to the AI assistant that looks after a destination (see OTHER ASSISTANTS in the context). Call it as soon as the customer asks about that destination, and write no reply: the other assistant answers the customer.",
+    input_schema: { type: "object", additionalProperties: false, required: ["agent_id", "reason"], properties: {
+      agent_id: { type: "string", description: "id from OTHER ASSISTANTS" }, reason: { type: "string", description: "Short reason, in English" },
     } },
   },
   {
@@ -79,7 +92,9 @@ export const TOOL_DEFS: ToolDef[] = [
 ];
 
 export interface Effects {
-  handover?: { reason: string; summary: string };
+  handover?: { reason: string; summary: string; team?: string | null };
+  /** Pass the chat to another assistant (it answers instead of this one). */
+  transfer?: { agent_id: string; reason: string };
   labels: { group: string; name: string; reason: string }[];
   followups: string[];
   lockLink?: { url: string; expires_at: string; group_id: string };
@@ -180,8 +195,19 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       summary = `${name} · ${booking.id}`;
       break;
     }
+    case "list_packages": {
+      const list = ctx.tb.listPackages ? await ctx.tb.listPackages() : [];
+      out = { packages: list.slice(0, 60), note: list.length ? "Prices are the lowest adult price; dates and seats come from search_products." : "No package list is available. Ask the customer which destination they want." };
+      summary = `list_packages · ${list.length} packages`;
+      break;
+    }
+    case "transfer_to_agent":
+      e.transfer = { agent_id: String(input.agent_id), reason: String(input.reason) };
+      out = { ok: true, note: "The other assistant will answer. Do not write a reply." };
+      summary = `transfer_to_agent · ${input.reason}`;
+      break;
     case "handover_to_staff":
-      e.handover = { reason: String(input.reason), summary: String(input.summary) };
+      e.handover = { reason: String(input.reason), summary: String(input.summary), team: input.team ? String(input.team) : null };
       out = { ok: true, note: "Staff will be notified. Tell the customer politely in Malay that a staff member will continue and roughly when." };
       summary = `handover_to_staff · ${input.reason}`;
       break;
