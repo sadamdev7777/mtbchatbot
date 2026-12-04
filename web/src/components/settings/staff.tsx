@@ -30,7 +30,7 @@ export function StaffSettings() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [tm, setTm] = useState<{ team_id: string; member_id: string }[]>([]);
   const [invite, setInvite] = useState(false);
-  const [confirm, setConfirm] = useState<{ m: Member; action: "deactivate" | "remove_invite"; chats: number } | null>(null);
+  const [confirm, setConfirm] = useState<{ m: Member; action: "deactivate" | "remove_invite" | "delete"; chats: number } | null>(null);
   const [link, setLink] = useState<{ name: string; phone: string | null; link: string } | null>(null);
   const [showOff, setShowOff] = useState(false);
   const [teamEdit, setTeamEdit] = useState<Team | "new" | null>(null);
@@ -53,17 +53,18 @@ export function StaffSettings() {
     load();
   }
 
-  async function setStatus(m: Member, action: "deactivate" | "reactivate" | "remove_invite", release = true) {
+  async function setStatus(m: Member, action: "deactivate" | "reactivate" | "remove_invite" | "delete", release = true) {
     const r = await fetch("/api/staff/status", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ member_id: m.id, action, release_chats: release }) });
     const j = await r.json();
     setMsg(!r.ok ? j.error : action === "deactivate" ? `${m.display_name} is deactivated and can no longer sign in.${j.released ? ` ${j.released} open ${j.released === 1 ? "chat was" : "chats were"} moved to Needs staff.` : ""}`
+      : action === "delete" ? `${m.display_name} was deleted.${j.released ? ` ${j.released} open ${j.released === 1 ? "chat was" : "chats were"} moved to Needs staff.` : ""}`
       : action === "reactivate" ? `${m.display_name} can sign in again.` : `${m.display_name} was removed.`);
     setConfirm(null);
     load();
   }
-  async function askDeactivate(m: Member) {
+  async function ask(m: Member, action: "deactivate" | "delete") {
     const { count } = await sb.from("conversations").select("id", { count: "exact", head: true }).eq("holder_member_id", m.id).neq("status", "closed");
-    setConfirm({ m, action: "deactivate", chats: count ?? 0 });
+    setConfirm({ m, action, chats: count ?? 0 });
   }
   async function newLink(m: Member & { phone: string | null }) {
     const r = await fetch("/api/staff/invite", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ member_id: m.id }) });
@@ -83,7 +84,7 @@ export function StaffSettings() {
         <CardHeader title={`Staff (${members.length - off})`} action={<div className="flex items-center gap-3">
           {off ? <label className="inline-flex items-center gap-1.5 text-sm text-muted"><input type="checkbox" checked={showOff} onChange={() => setShowOff(!showOff)} />Show deactivated ({off})</label> : null}
           {["owner", "admin"].includes(me.role) ? <Button onClick={() => setInvite(true)}>Add staff</Button> : null}</div>} />
-        <table className="w-full min-w-[1020px] text-left text-sm">
+        <table className="w-full min-w-[1100px] text-left text-sm">
           <thead className="border-b border-line bg-panel text-xs font-semibold text-muted">
             <tr><th className="px-4 py-3">Name</th><th className="px-3 py-3">Role</th><th className="px-3 py-3">Teams</th><th className="px-3 py-3">WhatsApp (for tests)</th><th className="px-3 py-3">On leave until</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Last seen</th><th className="px-3 py-3"><span className="sr-only">Actions</span></th></tr>
           </thead>
@@ -109,12 +110,14 @@ export function StaffSettings() {
                 <td className="px-3 py-3 text-muted">{m.last_seen_at ? `${timeAgo(m.last_seen_at)} ago` : "Never"}</td>
                 <td className="px-3 py-3 text-right">
                   {m.id === me.member_id || !["owner", "admin"].includes(me.role) || !canChangeRole(m.role as Role) ? null : m.status === "active" ? (
-                    <Button size="sm" variant="secondary" className="text-danger" onClick={() => askDeactivate(m)}>Deactivate</Button>
+                    <span className="inline-flex gap-2"><Button size="sm" variant="secondary" onClick={() => ask(m, "deactivate")}>Deactivate</Button>
+                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => ask(m, "delete")}>Delete</Button></span>
                   ) : m.status === "disabled" ? (
-                    <Button size="sm" variant="secondary" onClick={() => setStatus(m, "reactivate")}>Reactivate</Button>
+                    <span className="inline-flex gap-2"><Button size="sm" variant="secondary" onClick={() => setStatus(m, "reactivate")}>Reactivate</Button>
+                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => ask(m, "delete")}>Delete</Button></span>
                   ) : (
                     <span className="inline-flex gap-2"><Button size="sm" variant="secondary" onClick={() => newLink(m)}>Get link</Button>
-                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirm({ m, action: "remove_invite", chats: 0 })}>Remove</Button></span>
+                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirm({ m, action: "remove_invite", chats: 0 })}>Delete</Button></span>
                   )}
                 </td>
               </tr>
@@ -171,13 +174,28 @@ function SetupLink({ name, phone, link }: { name: string; phone: string | null; 
   );
 }
 
-function ConfirmDialog({ m, action, chats, onClose, onConfirm }: { m: Member; action: "deactivate" | "remove_invite"; chats: number; onClose: () => void; onConfirm: (release: boolean) => void }) {
+function ConfirmDialog({ m, action, chats, onClose, onConfirm }: { m: Member; action: "deactivate" | "remove_invite" | "delete"; chats: number; onClose: () => void; onConfirm: (release: boolean) => void }) {
   const [release, setRelease] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [typed, setTyped] = useState("");
   const go = () => { setBusy(true); onConfirm(release); };
+  if (action === "delete") return (
+    <Dialog open onClose={onClose} title={`Delete ${m.display_name} for good?`} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="danger" disabled={busy || typed.trim().toLowerCase() !== "delete"} onClick={go}>Delete permanently</Button></>}>
+      <div className="flex flex-col gap-3 text-sm">
+        <p>This erases {m.display_name}&apos;s account ({m.email}) and <b>cannot be undone</b>.</p>
+        <ul className="list-disc pl-5 text-muted">
+          <li>Their chats and messages stay, but no longer show who sent them.</li>
+          <li>Reports lose their name on past work.</li>
+          {chats ? <li>Their {chats} open {chats === 1 ? "chat goes" : "chats go"} back to the team.</li> : null}
+        </ul>
+        {m.status === "active" ? <p className="rounded-lg bg-panel p-3">If they have only left the company, <b>Deactivate</b> is usually enough: it blocks sign-in and keeps their name on past chats.</p> : null}
+        <Field label='Type "delete" to confirm' htmlFor="del-confirm"><Input id="del-confirm" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} /></Field>
+      </div>
+    </Dialog>
+  );
   if (action === "remove_invite") return (
-    <Dialog open onClose={onClose} title={`Remove ${m.display_name}?`} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="danger" disabled={busy} onClick={go}>Remove</Button></>}>
-      <p className="text-sm">{m.display_name} ({m.email}) has not joined yet. Removing deletes this entry and their setup link stops working. This cannot be undone, but you can add them again.</p>
+    <Dialog open onClose={onClose} title={`Delete ${m.display_name}?`} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="danger" disabled={busy} onClick={go}>Delete</Button></>}>
+      <p className="text-sm">{m.display_name} ({m.email}) has not joined yet. Deleting removes this entry and their setup link stops working. This cannot be undone, but you can add them again.</p>
     </Dialog>
   );
   return (
