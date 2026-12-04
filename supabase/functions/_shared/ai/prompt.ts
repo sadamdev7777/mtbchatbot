@@ -10,6 +10,8 @@ export interface TranscriptMessage { direction: "in" | "out"; sender_type: strin
 
 export interface PromptInput {
   agent: { id: string; name: string; persona: string; destination: string; product_ids: string[]; close_sale_instructions: string; aftersales_instructions: string; close_flow?: CloseFlow | null };
+  /** The "taught by the owner" block (see lessons.ts); empty when the agent has no live lessons. */
+  lessons?: string;
   mode: StageMode;
   companyDocs: KnowledgeDoc[];
   agentDocs: KnowledgeDoc[];
@@ -71,6 +73,7 @@ export function buildPrompt(i: PromptInput): { system: TextBlockParam[]; message
     i.mode === "after_sales" && i.agent.aftersales_instructions ? `EXTRA INSTRUCTIONS: ${i.agent.aftersales_instructions}` : "",
     `# PACKAGE KNOWLEDGE (active versions)\n` + i.agentDocs.map((d) => `## ${d.section} (v${d.version})\n${d.content.trim()}`).join("\n\n"),
     i.itinerarySummary ? `# ITINERARY BY DAY\n${i.itinerarySummary}` : "",
+    i.lessons ?? "",
   ].filter(Boolean).join("\n\n");
 
   const system: TextBlockParam[] = [

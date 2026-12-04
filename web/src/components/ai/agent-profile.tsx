@@ -13,13 +13,14 @@ import { AgentAvatar, StatusPill } from "./common";
 import { CloseFlowEditor } from "./close-flow";
 import { KnowledgeEditor } from "./knowledge-editor";
 import { OfficialAnswers } from "./official-answers";
+import { TrainTab } from "./train";
 
 interface Agent {
   id: string; name: string; avatar_color: string; description: string | null; destination: string | null; persona: string; team_id: string | null;
   default_staff_member_id: string | null; mode: string; schedule: any; status: string; travelboost_product_ids: string[]; destination_keywords: string[];
   model_chat: string | null; close_sale_instructions: string; aftersales_instructions: string; approved_at: string | null; close_flow: unknown;
 }
-const TABS = [["profile", "Profile"], ["knowledge", "Knowledge"], ["close", "Close sale"], ["after", "After-sales"], ["follow", "Follow-up"], ["perf", "Performance"]] as const;
+const TABS = [["profile", "Profile"], ["knowledge", "Knowledge"], ["close", "Close sale"], ["train", "Train"], ["after", "After-sales"], ["follow", "Follow-up"], ["perf", "Performance"]] as const;
 const MODES = [
   ["follow_schedule", "Follow schedule", "Assist in office hours (Mon–Fri 9–18, Sat 9–13), Auto otherwise"],
   ["auto", "Auto", "AI replies to customers"],
@@ -34,6 +35,11 @@ export function AgentProfile({ id }: { id: string }) {
   const sb = supabaseBrowser();
   const [a, setA] = useState<Agent | null>(null);
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("profile");
+  // A link can open a tab directly (/ai/agents/<id>?tab=train).
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t && TABS.some(([k]) => k === t)) setTab(t as (typeof TABS)[number][0]);
+  }, []);
   const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
@@ -141,6 +147,8 @@ export function AgentProfile({ id }: { id: string }) {
           <Card className="p-5"><h2 className="font-semibold">Live data from TravelBoost</h2><p className="mt-1 text-sm text-muted">Dates, prices and seats are not stored here. {a.name} pulls them every time a customer asks.</p></Card>
         </div>
       ) : null}
+
+      {tab === "train" ? <TrainTab agentId={a.id} agentName={a.name} admin={admin} canTeach={admin || me.role === "team_lead"} /> : null}
 
       {tab === "close" ? <CloseFlowEditor key={a.id} agentId={a.id} agentName={a.name} stored={a.close_flow} admin={admin} onChanged={load} /> : null}
 

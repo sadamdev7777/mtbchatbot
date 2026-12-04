@@ -42,7 +42,7 @@ function Media({ m }: { m: Message }) {
   return <a href={url} target="_blank" rel="noreferrer" className="text-sm font-semibold">📄 {m.media_filename ?? "Document"}</a>;
 }
 
-export function MessageBubble({ m, dir }: { m: Message; dir: Directory }) {
+export function MessageBubble({ m, dir, onTeach }: { m: Message; dir: Directory; onTeach?: (m: Message) => void }) {
   if (m.type === "event") {
     const handover = m.meta?.kind === "needs_staff" || m.meta?.kind === "handover";
     return (
@@ -84,6 +84,10 @@ export function MessageBubble({ m, dir }: { m: Message; dir: Directory }) {
         ) : null}
         <p className="mt-1 text-right text-[11px] text-muted">{fmtTime(m.created_at)}{!inbound ? <> · <Ticks status={m.status} /></> : null}</p>
       </div>
+      {/* Turn a real reply into a lesson: a bot reply that should have been different, or a staff reply worth copying. */}
+      {onTeach && !inbound && m.type === "text" && (m.sender_type === "ai" || m.sender_type === "staff") && m.status !== "failed" ? (
+        <button type="button" onClick={() => onTeach(m)} className="text-[11px] font-semibold text-ai underline-offset-2 hover:underline">{m.sender_type === "ai" ? "Teach a better reply" : "Teach the bot this reply"}</button>
+      ) : null}
       {m.status === "failed" ? (
         <p role="alert" className="text-xs font-semibold text-danger">
           Failed to send{m.error_code ? ` (${m.error_code})` : ""}{m.error_text ? `: ${m.error_text}` : ""}{m.error_code === "131047" ? " · Use a template." : ""}

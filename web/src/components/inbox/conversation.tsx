@@ -11,6 +11,7 @@ import { AssignDialog } from "./assign-dialog";
 import { Composer } from "./composer";
 import { CustomerPanel } from "./customer-panel";
 import { MessageBubble } from "./message-bubble";
+import { TeachDialog } from "./teach-dialog";
 import { TemplatePicker } from "./template-picker";
 
 export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: Directory; onBack?: () => void; flags: Record<string, string> }) {
@@ -29,6 +30,9 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   const [tplOpen, setTplOpen] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
+  // "Teach" on a reply: the lesson form opens with the customer's message and that reply filled in.
+  const [teach, setTeach] = useState<Message | null>(null);
+  const canTeach = ["owner", "admin", "team_lead"].includes(me.role) && dir.agents.length > 0;
   const menuRef = useRef<HTMLDetailsElement>(null);
   const menuDo = (fn: () => void) => { if (menuRef.current) menuRef.current.open = false; fn(); };
   const [error, setError] = useState("");
@@ -180,7 +184,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
           {withDays.map(({ m, day, sep }) => (
             <div key={m.id} className="contents">
               {sep ? <div className="self-center rounded-md bg-white px-2.5 py-1 text-xs text-muted">{day}</div> : null}
-              {m.type === "tool" && !showSteps ? null : <MessageBubble m={m} dir={dir} />}
+              {m.type === "tool" && !showSteps ? null : <MessageBubble m={m} dir={dir} onTeach={canTeach ? setTeach : undefined} />}
             </div>
           ))}
           <div ref={bottom} />
@@ -190,6 +194,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
           draft={draft} onOpenTemplates={() => setTplOpen(true)} onSent={() => { loadConv(); loadDraft(); }} />
       </section>
 
+      {teach ? <TeachDialog m={teach} messages={messages} dir={dir} agentId={conv?.agent_id ?? null} onClose={() => setTeach(null)} /> : null}
       <div className={cn("w-80 shrink-0", panelOpen ? "fixed inset-0 z-40 w-full bg-white xl:static xl:w-80" : "hidden xl:block")}>
         {panelOpen ? <div className="flex justify-end border-b border-line p-2 xl:hidden"><Button variant="ghost" onClick={() => setPanelOpen(false)}>Close</Button></div> : null}
         <CustomerPanel conv={conv} dir={dir} labels={labels} stageEditable={flags.travelboost !== "connected"} />

@@ -5,6 +5,7 @@ import { handleInbound, processConversation, rewriteDraft, sweep } from "../_sha
 import { sandboxTurn } from "../_shared/ai/sandbox.ts";
 import { runAllScenarios } from "../_shared/ai/scenarios.ts";
 import { applyFeedback, learnFromFeedback } from "../_shared/ai/feedback.ts";
+import { saveLesson } from "../_shared/ai/lessons.ts";
 import { applyCloseFlow, revertCloseFlow, startCloseFlow } from "../_shared/ai/close-flow-apply.ts";
 
 export const handler = handle(async (req) => {
@@ -54,6 +55,14 @@ export const handler = handle(async (req) => {
       if (!fb) throw new HttpError(404, "not_found");
       background(applyFeedback(caller.me.company_id, caller.me.member_id, fb.id, body.suggestion_ids ?? []).catch(() => {}));
       return json({ ok: true, queued: true });
+    }
+    case "save_lesson": {
+      // Teach an agent a reply or a rule (Train tab, or "Teach" on a message in the Inbox). Checked against the fixed rules first.
+      if (caller.kind !== "user" || !["owner", "admin", "team_lead"].includes(caller.me.role)) throw new HttpError(403, "forbidden");
+      if (!body.agent_id || !body.lesson) throw new HttpError(400, "bad_request", "agent_id and lesson are required");
+      const r = await saveLesson(caller.me.company_id, caller.me.member_id, body.agent_id, body.lesson, { kind: body.message_id ? "inbox" : "manual", message_id: body.message_id ?? null })
+        .catch((e) => { throw new HttpError(e.message === "agent_not_found" ? 404 : 400, "bad_request", e.message); });
+      return json({ ok: true, ...r });
     }
     case "save_close_flow": {
       // Owner/admin changes how an agent closes a sale: tested first, live only when the scenarios pass.
