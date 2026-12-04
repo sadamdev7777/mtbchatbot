@@ -15,6 +15,8 @@ export interface AgentRow {
   model_chat: string | null; close_sale_instructions: string; aftersales_instructions: string; destination: string | null;
   /** Close-sale flow settings (see close-flow.ts); empty means the balanced preset. */
   close_flow?: unknown;
+  /** The general assistant: takes enquiries no destination assistant was matched to. */
+  is_general?: boolean;
 }
 
 export interface TurnInput {
@@ -75,12 +77,25 @@ export async function itinerarySummary(companyId: string, agentId: string): Prom
   }).join("\n\n");
 }
 
+/** Who a chat can be passed to: other live assistants (not the general one) and the staff teams. */
+export async function handoffTargets(companyId: string, agentId: string): Promise<{ others: { id: string; name: string; destination: string }[]; teams: string[] }> {
+  const [{ data: agents }, { data: teams }] = await Promise.all([
+    db().from("agents").select("id, name, destination, destination_keywords, is_general").eq("company_id", companyId).eq("status", "live").neq("id", agentId),
+    db().from("teams").select("name").eq("company_id", companyId).order("name"),
+  ]);
+  return {
+    others: (agents ?? []).filter((a: any) => !a.is_general).map((a: any) => ({ id: a.id, name: a.name, destination: a.destination || (a.destination_keywords ?? []).join(", ") || a.name })),
+    teams: (teams ?? []).map((t: any) => t.name),
+  };
+}
+
 export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
   const mode: StageMode = stageMode(i.conversation.stage) as StageMode;
   const knowledge = i.knowledge ?? await activeKnowledge(i.conversation.company_id, i.agent.id);
   const lastCustomer = [...i.transcript].reverse().filter((m) => m.direction === "in").slice(0, 3).map((m) => m.body ?? "").join(" ");
   const { data: oa } = await db().rpc("top_official_answers", { p_company: i.conversation.company_id, p_agent: i.agent.id, p_question: lastCustomer || "-", p_limit: 5 });
   const official = (oa ?? []) as { id: string; question: string; answer: string }[];
+  const handoff = await handoffTargets(i.conversation.company_id, i.agent.id);
   const prompt = buildPrompt({
     agent: {
       id: i.agent.id, name: i.agent.name, persona: i.agent.persona, destination: agentDestination(i.agent), product_ids: i.agent.travelboost_product_ids,
@@ -91,6 +106,9 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
     agentDocs: knowledge.agent,
     itinerarySummary: await itinerarySummary(i.conversation.company_id, i.agent.id),
     lessons: lessonsText(i.lessons ?? await activeLessons(i.agent.id)),
+    general: !!i.agent.is_general,
+    others: handoff.others,
+    teams: handoff.teams,
     officialAnswers: official,
     context: {
       now: new Date().toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur", dateStyle: "full", timeStyle: "short" }),

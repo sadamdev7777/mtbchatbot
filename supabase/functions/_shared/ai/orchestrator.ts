@@ -131,13 +131,20 @@ async function route(conv: any, company: any, model: ChatModel | null): Promise<
     }
   }
 
+  // Nothing matched: the general assistant takes it (when one is on duty) instead of the destination buttons or a staff queue.
+  let viaGeneral = false;
+  if (d.kind === "ask" || (d.kind === "team" && d.via === "fallback") || d.kind === "none") {
+    const { data: general } = await db().from("agents").select("id").eq("company_id", conv.company_id).eq("is_general", true).eq("status", "live").limit(1);
+    if (general?.length && model) { d = { kind: "agent", agentId: general[0].id, ruleId: "general", via: "classifier" }; viaGeneral = true; }
+  }
+
   if (d.kind === "agent") {
     const { data: agent } = await db().from("agents").select("id, name, team_id").eq("id", d.agentId).single();
     await db().from("conversations").update({
       agent_id: agent!.id, team_id: conv.team_id ?? agent!.team_id, routing_state: "routed",
       ...(conv.holder_type === "staff" ? {} : { holder_type: "ai", holder_member_id: null, holder_since: new Date().toISOString() }),
     }).eq("id", conv.id);
-    await db().rpc("add_system_event", { p_conv: conv.id, p_body: `Routed to ${agent!.name} (${d.via === "ad" ? "ad referral" : d.via})`, p_meta: { kind: "route", agent_id: agent!.id, via: d.via } });
+    await db().rpc("add_system_event", { p_conv: conv.id, p_body: `Routed to ${agent!.name} (${viaGeneral ? "general enquiry" : d.via === "ad" ? "ad referral" : d.via})`, p_meta: { kind: "route", agent_id: agent!.id, via: d.via } });
     return "routed_agent";
   }
   if (d.kind === "team") {
@@ -223,6 +230,17 @@ export async function processConversation(conversationId: string, opts: { claim?
     return { decision, reason, run_id: runId };
   };
   if (early.ids.length) await db().from("messages").update({ ai_run_id: runId }).in("id", early.ids);
+  // The assistant passed the chat to another one: that assistant answers instead (once; no ping-pong).
+  const tr = turn.effects.transfer;
+  if (tr && tr.agent_id !== agent.id && depth < 2 && !early.ids.length) {
+    const { data: target } = await db().from("agents").select("id, name, team_id").eq("id", tr.agent_id).eq("company_id", conv.company_id).eq("status", "live").maybeSingle();
+    if (target) {
+      await db().from("conversations").update({ agent_id: target.id, team_id: target.team_id ?? conv.team_id, holder_type: "ai", holder_member_id: null, holder_since: new Date().toISOString(), routing_state: "routed" }).eq("id", conv.id);
+      await db().rpc("add_system_event", { p_conv: conv.id, p_body: `${agent.name} passed the chat to ${target.name}: ${tr.reason}`, p_meta: { kind: "route", agent_id: target.id, via: "transfer" } });
+      await finish("rerun", `transferred_to_${target.name}: ${tr.reason}`.slice(0, 200));
+      return processConversation(conversationId, { depth: depth + 1 });
+    }
+  }
   if (!turn.replies.length && !turn.effects.handover) return finish("none", "empty_reply");
 
   // --- assist: draft only -----------------------------------------------------
@@ -332,14 +350,17 @@ async function applyEffects(conv: any, agent: AgentRow, turn: TurnResult, o: { s
 }
 
 /** Handover (7.2): Needs staff with reason, team round-robin, AI summary note. The polite Malay reply was already sent. */
-export async function applyHandover(conv: any, agent: AgentRow, h: { reason: string; summary: string }) {
+export async function applyHandover(conv: any, agent: AgentRow, h: { reason: string; summary: string; team?: string | null }) {
   await db().rpc("set_needs_staff", { p_conv: conv.id, p_reason: h.reason });
   await db().from("messages").insert({
     company_id: conv.company_id, conversation_id: conv.id, direction: "out", sender_type: "ai", sender_agent_id: agent.id,
     type: "note", is_internal_note: true, status: "sent", body: `AI summary: ${h.summary}`,
   });
   await db().from("conversations").update({ ai_summary: h.summary, holder_type: "none", holder_member_id: null }).eq("id", conv.id);
-  const team = agent.team_id ?? conv.team_id ?? (await db().from("teams").select("id").eq("company_id", conv.company_id).eq("is_general", true).limit(1).maybeSingle()).data?.id;
+  // The assistant may name the staff team (the general one does, e.g. Overseas); otherwise its own team.
+  const named = h.team ? (await db().from("teams").select("id").eq("company_id", conv.company_id).ilike("name", h.team.trim()).limit(1).maybeSingle()).data?.id : null;
+  const team = named ?? agent.team_id ?? conv.team_id ?? (await db().from("teams").select("id").eq("company_id", conv.company_id).eq("is_general", true).limit(1).maybeSingle()).data?.id;
+  if (named) await db().from("conversations").update({ team_id: named }).eq("id", conv.id);
   if (team) await db().rpc("assign_round_robin", { p_conv: conv.id, p_team: team });
 }
 

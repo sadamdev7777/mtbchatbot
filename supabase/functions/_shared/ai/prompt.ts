@@ -10,6 +10,11 @@ export interface TranscriptMessage { direction: "in" | "out"; sender_type: strin
 
 export interface PromptInput {
   agent: { id: string; name: string; persona: string; destination: string; product_ids: string[]; close_sale_instructions: string; aftersales_instructions: string; close_flow?: CloseFlow | null };
+  /** Set for the general assistant: it takes any enquiry no specialist was matched to. */
+  general?: boolean;
+  /** Other live assistants a chat can be passed to, and the staff teams a chat can be handed to. */
+  others?: { id: string; name: string; destination: string }[];
+  teams?: string[];
   /** The "taught by the owner" block (see lessons.ts); empty when the agent has no live lessons. */
   lessons?: string;
   mode: StageMode;
@@ -61,14 +66,24 @@ The customer has paid a deposit or the full amount. Help with their booking: pay
 The trip is finished or the lead is lost. Be helpful and brief; offer staff help for anything about a new booking.`,
 };
 
+const GENERAL_TEXT = `MODE: general enquiries
+You are the first contact for any customer who was not matched to a destination assistant. You do not own a package.
+1. Understand what they want: destination, month, number of travellers. Ask only for what is missing, one question at a time. If they already named a destination, do not ask "which destination".
+2. If the destination belongs to one of the OTHER ASSISTANTS, call transfer_to_agent at once and write nothing.
+3. Otherwise look it up: list_packages to find the matching package, then search_products (with a word from the package name, the month and the travellers) for dates, prices and seats. Give at most 8 dates.
+4. General questions (who MTB is, payment, instalments, cancellation, documents) are answered from COMPANY KNOWLEDGE and official answers.
+5. You have no itinerary, hotel or inclusion details for these packages. When the customer asks for those, wants to book, or asks anything the tools and knowledge do not cover, call handover_to_staff with the right team and a summary (destination, month, travellers, what they asked), and tell the customer a staff member will continue.
+6. If MTB has no package for what they want, say so plainly, offer the list of what is available, and do not invent one.
+Never ask for a name, IC or email: staff take the booking. Be brief and warm; one question per turn; no urgency.`;
+
 export function buildPrompt(i: PromptInput): { system: TextBlockParam[]; messages: MessageParam[] } {
   const companyBlock = `# COMPANY KNOWLEDGE (active versions)\n` +
     i.companyDocs.map((d) => `## ${d.section} (v${d.version})\n${d.content.trim()}`).join("\n\n");
   const agentBlock = [
     `# YOU\nNAME: ${i.agent.name}\nDESTINATION: ${i.agent.destination}\nPRODUCT_IDS: ${i.agent.product_ids.join(", ")}`,
     `PERSONA: ${i.agent.persona}`,
-    MODE_TEXT[i.mode],
-    i.mode === "close_sale" ? paceText(normalizeFlow(i.agent.close_flow)) : "",
+    i.general ? GENERAL_TEXT : MODE_TEXT[i.mode],
+    !i.general && i.mode === "close_sale" ? paceText(normalizeFlow(i.agent.close_flow)) : "",
     i.mode === "close_sale" && i.agent.close_sale_instructions ? `EXTRA INSTRUCTIONS: ${i.agent.close_sale_instructions}` : "",
     i.mode === "after_sales" && i.agent.aftersales_instructions ? `EXTRA INSTRUCTIONS: ${i.agent.aftersales_instructions}` : "",
     `# PACKAGE KNOWLEDGE (active versions)\n` + i.agentDocs.map((d) => `## ${d.section} (v${d.version})\n${d.content.trim()}`).join("\n\n"),
@@ -96,6 +111,8 @@ export function buildPrompt(i: PromptInput): { system: TextBlockParam[]; message
     c.labels.length ? `Labels: ${c.labels.join(", ")}` : "",
     Object.keys(c.keyDetails).length ? `Known details: ${JSON.stringify(c.keyDetails)}` : "",
     c.previousSummary ? `Previous summary: ${c.previousSummary}` : "",
+    i.others?.length ? `OTHER ASSISTANTS (pass the chat with transfer_to_agent when the customer asks about their destination):\n${i.others.map((o) => `- ${o.id}: ${o.name}, ${o.destination}`).join("\n")}` : "",
+    i.teams?.length ? `STAFF TEAMS (for handover_to_staff): ${i.teams.join(", ")}` : "",
     `Your messages are shown to the customer as "Pembantu AI · ${i.agent.name}". ${c.staffName} is the staff member responsible for this chat.`,
     i.officialAnswers.length ? `OFFICIAL ANSWERS that may apply (they override knowledge):\n${i.officialAnswers.map((a) => `- Q: ${a.question}\n  A: ${a.answer}`).join("\n")}` : "No official answer matched this turn; use get_official_answer if the customer asks a policy question.",
   ].filter(Boolean).join("\n");
