@@ -2,7 +2,9 @@
 import { asksForHuman, effectiveMode, routeFirstMessage, type RoutingRule } from "../core/rules.ts";
 import { isWithinOfficeHours, type OfficeHours } from "../core/time.ts";
 import { db } from "../db.ts";
-import { sendViaGateway } from "../functions.ts";
+import { type SendRequest, sendViaGateway } from "../functions.ts";
+import { HttpError } from "../http.ts";
+import { gatewaySend } from "../../wa-send/send.ts";
 import { travelBoostFor } from "../providers/travelboost.ts";
 import { type AgentRow, runAgentTurn, type TurnResult } from "./agent.ts";
 import { scheduleCloseSaleFollowups } from "./lifecycle.ts";
@@ -197,9 +199,20 @@ export async function processConversation(conversationId: string, opts: { claim?
   // --- run ------------------------------------------------------------------
   const { data: labelRows } = await db().from("conversation_labels").select("label:labels(name)").eq("conversation_id", conv.id);
   const tb = await travelBoostFor(conv.company_id);
+  // Auto mode: each finished message is sent while the model is still writing the next one.
+  const early: { ids: string[]; stopped: string | null } = { ids: [], stopped: null };
+  const onPart = mode !== "auto" ? undefined : async (body: string) => {
+    if (early.stopped) return;
+    const check = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: runStartedAt, p_agent: agent.id })).data as string;
+    if (check !== "ok") { early.stopped = check; return; }
+    const r = await sendReply({ conversation_id: conv.id, kind: "text", body, sender_type: "ai", agent_id: agent.id, purpose: "reply" });
+    if (!r.ok) early.stopped = `send_failed:${r.error}`;
+    else if (r.message_id) early.ids.push(r.message_id);
+  };
   const turn = await runAgentTurn({
     model, modelName: modelName(company.settings, "chat", agent.model_chat), tb, agent, conversation: conv, contact: conv.contact,
     transcript: await transcriptFor(conv.id), labels: (labelRows ?? []).map((l: any) => l.label.name), staffName: await staffNameFor(conv, agent),
+    onPart,
   });
   const runId = await logRun(conv.company_id, conv.id, agent.id, mode === "auto" ? "reply" : "draft", turn, {
     mode, tool_calls: turn.effects.toolCalls, knowledge_versions: turn.knowledgeVersions, official_answer_id: turn.effects.officialAnswerId ?? null,
@@ -209,6 +222,7 @@ export async function processConversation(conversationId: string, opts: { claim?
     await db().from("ai_runs").update({ decision, discard_reason: reason ?? null }).eq("id", runId);
     return { decision, reason, run_id: runId };
   };
+  if (early.ids.length) await db().from("messages").update({ ai_run_id: runId }).in("id", early.ids);
   if (!turn.replies.length && !turn.effects.handover) return finish("none", "empty_reply");
 
   // --- assist: draft only -----------------------------------------------------
@@ -223,22 +237,30 @@ export async function processConversation(conversationId: string, opts: { claim?
   }
 
   // --- auto: rule 4 re-check right before sending ---------------------------
-  const check = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: runStartedAt, p_agent: agent.id })).data as string;
-  if (check === "newer_inbound" && depth < 2) {
-    await finish("rerun", check);
-    return processConversation(conversationId, { depth: depth + 1 });
-  }
-  if (check !== "ok") return finish("discarded", check);
-
-  await applyEffects(conv, agent, turn, { sent: true });
-  for (const [idx, body] of turn.replies.entries()) {
-    if (idx > 0) {
-      const again = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: runStartedAt, p_agent: agent.id })).data as string;
-      if (again !== "ok") return finish("discarded", `stopped_after_${idx}_messages:${again}`);
+  // Something stopped the early sends (staff took over, a newer customer message, a failed send).
+  if (early.stopped) {
+    if (early.stopped === "newer_inbound" && !early.ids.length && depth < 2) {
+      await finish("rerun", early.stopped);
+      return processConversation(conversationId, { depth: depth + 1 });
     }
-    const r = await sendViaGateway({ conversation_id: conv.id, kind: "text", body, sender_type: "ai", agent_id: agent.id, ai_run_id: runId, purpose: "reply" });
-    if (!r.data.ok) return finish("discarded", `send_failed:${r.data.error}`);
+    return finish("discarded", early.ids.length ? `stopped_after_${early.ids.length}_messages:${early.stopped}` : early.stopped);
   }
+  // Messages already sent while the model was writing are not sent again.
+  const rest = turn.replies.slice(early.ids.length ? turn.streamed : 0);
+  let sentCount = early.ids.length;
+  for (const body of rest) {
+    const check = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: runStartedAt, p_agent: agent.id })).data as string;
+    if (check === "newer_inbound" && !sentCount && depth < 2) {
+      await finish("rerun", check);
+      return processConversation(conversationId, { depth: depth + 1 });
+    }
+    if (check !== "ok") return finish("discarded", sentCount ? `stopped_after_${sentCount}_messages:${check}` : check);
+    const r = await sendReply({ conversation_id: conv.id, kind: "text", body, sender_type: "ai", agent_id: agent.id, ai_run_id: runId, purpose: "reply" });
+    if (!r.ok) return finish("discarded", `send_failed:${r.error}`);
+    sentCount++;
+  }
+  // Labels, key details and follow-ups are recorded after the customer has their answer, not before.
+  await applyEffects(conv, agent, turn, { sent: true });
   for (const a of turn.effects.attachments) {
     await sendViaGateway({ conversation_id: conv.id, kind: "media", sender_type: "ai", agent_id: agent.id, ai_run_id: runId, media: { path: a.path, mime: a.mime, filename: a.filename } });
   }
@@ -248,6 +270,15 @@ export async function processConversation(conversationId: string, opts: { claim?
     await refreshSummary(conv, model).catch((e) => console.error("summary refresh failed", conv.id, e));
   }
   return finish(turn.effects.handover ? "handover" : "sent");
+}
+
+/** The bot's own replies skip the extra hop to the wa-send function (about a second each) and go through the same gateway code directly. */
+async function sendReply(req: SendRequest): Promise<{ ok: boolean; message_id?: string; error?: string }> {
+  try {
+    return await gatewaySend(req, { kind: "service" });
+  } catch (e) {
+    return { ok: false, error: e instanceof HttpError ? e.code : String((e as Error).message ?? e) };
+  }
 }
 
 /** Keeps the staff-facing chat summary current after each bot reply (small model, two sentences). */

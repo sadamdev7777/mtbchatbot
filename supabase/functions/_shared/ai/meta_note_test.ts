@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { malaysianWords, splitReplies } from "./prompt.ts";
+import { finishedParts, malaysianWords, splitReplies } from "./prompt.ts";
 
 Deno.test("drops an English planning note before the Malay reply", () => {
   const r = splitReplies("Rules say one month at a time. The customer hasn't given a specific month, so I'll ask for it.\n\nSalam, saya Nura 😊\n---\nBulan apa yang cik berminat?");
@@ -19,4 +19,14 @@ Deno.test("silakan becomes sila before a reply is sent", () => {
 Deno.test("a scratch sum before the reply is dropped, the Malay total stays", () => {
   const out = splitReplies("Total: 2×1649 = 3298; +1249 = 4547; +250 = 4797.\n\nHarga 11–14 Mac:\n- 2 dewasa: RM3,298\n---\nJumlah keseluruhan: RM4,797.");
   assertEquals(out, ["Harga 11–14 Mac:\n- 2 dewasa: RM3,298", "Jumlah keseluruhan: RM4,797."]);
+});
+
+Deno.test("streaming: a message counts as finished only once its separator has arrived", () => {
+  assertEquals(finishedParts("Ada tuan."), []);
+  assertEquals(finishedParts("Ada tuan.\n---"), []);
+  assertEquals(finishedParts("Ada tuan.\n---\nHarga RM1,4"), ["Ada tuan."]);
+  assertEquals(finishedParts("Ada tuan.\n---\nHarga RM1,499.\n---\nTarikh ma"), ["Ada tuan.", "Harga RM1,499."]);
+  // An English planning note is dropped here exactly as it is in the final split, so the counts stay aligned.
+  assertEquals(finishedParts("The customer asked for March, so I will list dates.\n\nAda tuan.\n---\nHarga"), ["Ada tuan."]);
+  assertEquals(splitReplies("Ada tuan.\n---\nHarga RM1,499.\n---\nTarikh mana?").slice(2), ["Tarikh mana?"]);
 });
