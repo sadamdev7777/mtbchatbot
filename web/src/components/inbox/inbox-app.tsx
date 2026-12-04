@@ -41,11 +41,11 @@ export function InboxApp() {
   if (!dir) return <div className="p-8 text-sm text-muted">Loading inbox…</div>;
   return (
     <div className="flex h-[calc(100dvh-3.5rem-env(safe-area-inset-bottom)-env(safe-area-inset-top))] min-h-0 md:h-dvh">
-      <div className={cn("w-full md:w-[340px] md:shrink-0", selected ? "hidden md:block" : "block")}>
+      <div className={cn("w-full min-w-0 md:w-[340px] md:shrink-0", selected ? "hidden md:block" : "block")}>
         <ChatList dir={dir} selected={selected} onSelect={select} tab={tab} setTab={setTab} />
       </div>
       {/* Phone: an open chat covers the whole screen (menu included), like a messaging app. */}
-      <div className={cn("min-w-0 flex-1", selected ? "fixed inset-0 z-50 flex bg-white pt-[env(safe-area-inset-top)] md:static md:z-auto md:pt-0" : "hidden md:flex")}>
+      <div className={cn("min-w-0 flex-1", selected ? "fixed inset-0 z-50 flex overflow-hidden bg-white pt-[env(safe-area-inset-top)] md:static md:z-auto md:overflow-visible md:pt-0" : "hidden md:flex")}>
         {selected ? <ConversationView key={selected} id={selected} dir={dir} flags={flags} onBack={() => select(null)} />
           : <div className="flex flex-1 items-center justify-center bg-canvas text-sm text-muted">Choose a chat on the left.</div>}
       </div>

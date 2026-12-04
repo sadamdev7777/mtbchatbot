@@ -67,7 +67,7 @@ export function MessageBubble({ m, dir }: { m: Message; dir: Directory }) {
   }
   const inbound = m.direction === "in";
   const label = m.sender_type === "ai"
-    ? `${dir.agent(m.sender_agent_id)?.name ?? "AI"} (AI) · sent as "${(m.body ?? "").match(/^\*([^*\n]+)\*/)?.[1] ?? "Pembantu AI"}"`
+    ? `${dir.agent(m.sender_agent_id)?.name ?? "AI"} (AI)`
     : m.sender_type === "staff" ? dir.member(m.sender_member_id)?.display_name ?? "Staff"
     : m.sender_type === "system" && !inbound ? "System" : null;
   const isMedia = ["image", "video", "audio", "document", "sticker"].includes(m.type);
@@ -77,7 +77,7 @@ export function MessageBubble({ m, dir }: { m: Message; dir: Directory }) {
       <div className={cn("rounded-[10px] px-3 py-2.5 text-sm leading-normal", inbound ? "bg-white" : "bg-bubble-out", m.status === "failed" && "border border-danger")}>
         {m.type === "template" ? <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Template · {m.template_name}</p> : null}
         {isMedia ? <Media m={m} /> : null}
-        {m.body ? <p className="whitespace-pre-wrap break-words">{inbound ? m.body : stripPrefix(m.body)}</p> : null}
+        {m.body ? <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{inbound ? m.body : stripPrefix(m.body)}</p> : null}
         {m.type === "interactive" && m.meta?.button_id ? <p className="mt-1 text-[11px] text-muted">Button reply</p> : null}
         {m.direction === "out" && m.type === "interactive" && m.interactive?.buttons ? (
           <div className="mt-2 flex flex-wrap gap-1">{m.interactive.buttons.map((b: any) => <span key={b.id} className="rounded-md border border-line bg-white px-2 py-1 text-xs font-semibold text-info">{b.title}</span>)}</div>

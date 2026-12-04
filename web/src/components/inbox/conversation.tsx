@@ -98,7 +98,8 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
 
   const withDays = messages.map((m, i) => ({ m, day: fmtDate(m.created_at), sep: i === 0 || fmtDate(messages[i - 1].created_at) !== fmtDate(m.created_at) }));
   return (
-    <div className="flex h-full min-h-0 flex-1">
+    // min-w-0: without it the one-line (truncated) header text sets a minimum width wider than a phone screen.
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-1">
       <section aria-label="Conversation" className="flex min-w-0 flex-1 flex-col bg-chat-bg">
         <header className="border-b border-line bg-white md:hidden">
           <div className="flex items-center gap-1 px-1 py-1">
@@ -111,6 +112,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
             <details className="relative" ref={menuRef}>
               <summary aria-label="More actions" className="flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-lg text-xl hover:bg-chip [&::-webkit-details-marker]:hidden">⋯</summary>
               <div className="absolute right-1 top-12 z-10 flex w-52 flex-col rounded-lg border border-line bg-white py-1 shadow-lg">
+                {conv.holder_type !== "staff" || heldByOther ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_take_over", { p_conv: conv.id }))}>Take over</button> : null}
                 {conv.agent_id && (iHold || conv.holder_type === "none") ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_return_to_bot", { p_conv: conv.id }))}>Return to bot</button> : null}
                 <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => setAssignOpen(true))}>Assign</button>
                 {conv.status === "closed"
@@ -119,12 +121,13 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
               </div>
             </details>
           </div>
-          {conv.holder_type !== "staff" || heldByOther ? (
-            <div className="flex items-center gap-2 border-t border-warn-line bg-warn-soft px-3 py-2">
-              <p className="min-w-0 flex-1 text-[13px] text-warn-ink">{conv.needs_staff ? <><strong>Needs staff:</strong> {conv.needs_staff_reason}</> : heldByOther ? `${holderName} owns this chat` : "The bot is handling this chat"}</p>
-              <Button variant={conv.needs_staff ? "warn" : "secondary"} className="h-12 px-5 text-base" onClick={() => act("rpc_take_over", { p_conv: conv.id })}>Take over</Button>
+          {/* Phone: a banner only when someone must act. While the bot is simply handling the chat, typing takes over (and ⋯ has Take over). */}
+          {conv.needs_staff || heldByOther ? (
+            <div className="flex items-center gap-2 border-t border-warn-line bg-warn-soft px-3 py-1.5">
+              <p className="min-w-0 flex-1 text-[13px] leading-snug text-warn-ink">{conv.needs_staff ? <><strong>Needs staff:</strong> {conv.needs_staff_reason}</> : `${holderName} owns this chat`}</p>
+              <Button variant={conv.needs_staff ? "warn" : "secondary"} size="sm" className="h-9 shrink-0 px-3 text-sm" onClick={() => act("rpc_take_over", { p_conv: conv.id })}>Take over</Button>
             </div>
-          ) : agent ? <p className="border-t border-[#A6D8CB] bg-brand-soft px-3 py-2 text-[13px] text-brand-darker">You own this chat. {agent.name} prepares drafts.</p> : null}
+          ) : conv.holder_type === "staff" && agent ? <p className="border-t border-[#A6D8CB] bg-brand-soft px-3 py-2 text-[13px] text-brand-darker">You own this chat. {agent.name} prepares drafts.</p> : null}
         </header>
         <header className="hidden flex-wrap items-center justify-between gap-3 border-b border-line bg-white px-4 py-3 md:flex md:px-5">
           <div className="flex min-w-0 items-center gap-2">
