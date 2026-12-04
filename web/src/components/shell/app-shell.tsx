@@ -36,8 +36,10 @@ function useBadges(me: Me) {
       .on("postgres_changes", { event: "*", schema: "public", table: "conversations" }, load)
       .on("postgres_changes", { event: "*", schema: "public", table: "payment_verifications" }, load)
       .subscribe();
-    const t = setInterval(() => sb.rpc("rpc_touch_presence"), 60_000);
-    sb.rpc("rpc_touch_presence");
+    // A Supabase call is only sent once it is awaited or given .then(); without it the staff member never showed as online.
+    const touch = () => { sb.rpc("rpc_touch_presence").then(() => {}); };
+    const t = setInterval(touch, 60_000);
+    touch();
     return () => { alive = false; clearInterval(t); sb.removeChannel(ch); };
   }, [me.role]);
   return badges;

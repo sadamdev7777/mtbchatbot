@@ -105,7 +105,7 @@ export function TemplatesApp() {
               <Field label="Category" htmlFor="t2"><Select id="t2" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}><option>MARKETING</option><option>UTILITY</option></Select></Field>
               <Field label="Language" htmlFor="t3"><Select id="t3" value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value })}><option value="ms">Malay (ms)</option><option value="en">English (en)</option></Select></Field>
             </div>
-            <Field label="Message" htmlFor="t4"><Textarea id="t4" rows={5} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} placeholder="Salam [nama], tarikh pakej [destinasi] yang cik tanya hampir penuh. Nak kami hold seat?" /></Field>
+            <Field label="Message" htmlFor="t4"><Textarea id="t4" rows={5} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} placeholder="Salam [nama], ada tarikh baharu untuk pakej [destinasi] yang cik tanya. Nak saya kongsikan?" /></Field>
             {vars.map((v) => (
               <Field key={v} label={`Example for [${v}] (Meta needs one)`} htmlFor={`ex-${v}`}>
                 <Input id={`ex-${v}`} value={form.examples[v] ?? ""} onChange={(e) => setForm({ ...form, examples: { ...form.examples, [v]: e.target.value } })} />

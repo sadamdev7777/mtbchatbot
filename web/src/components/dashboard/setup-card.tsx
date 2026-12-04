@@ -12,22 +12,14 @@ export function SetupCard() {
   if (!flags) return null;
   const items = INTEGRATIONS.filter((i) => i.group !== "optional" || flags[i.key] === "connected");
   const done = items.filter((i) => flags[i.key] === "connected").length;
+  const missing = items.filter((i) => flags[i.key] !== "connected");
+  // Everything connected: nothing to show. Otherwise one line naming what is missing.
+  if (!missing.length) return null;
   return (
-    <Card className="p-5">
-      <div className="flex items-center justify-between gap-3">
-        <p className="font-semibold">System setup</p>
-        <Link href="/settings/integrations" className="text-sm font-semibold">Integrations</Link>
-      </div>
-      <p className="mt-1 text-sm text-muted">{done} of {items.length} connected</p>
-      <div className="mt-2 h-2 rounded-full bg-chip"><div className="h-2 rounded-full bg-brand" style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }} /></div>
-      <ul className="mt-3 grid gap-1 text-sm sm:grid-cols-2">
-        {items.map((i) => (
-          <li key={i.key} className="flex items-center gap-2">
-            <span aria-hidden className={flags[i.key] === "connected" ? "text-success" : flags[i.key] === "error" ? "text-danger" : "text-faint"}>{flags[i.key] === "connected" ? "●" : "○"}</span>
-            {i.name}<span className="sr-only">: {flags[i.key] ?? "not connected"}</span>
-          </li>
-        ))}
-      </ul>
+    <Card className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 text-sm">
+      <span className="font-semibold">System setup: {done} of {items.length} connected</span>
+      <span className="text-muted">Still to connect: {missing.map((i) => i.name).join(", ")}</span>
+      <Link href="/settings/integrations" className="ml-auto font-semibold">Integrations</Link>
     </Card>
   );
 }
