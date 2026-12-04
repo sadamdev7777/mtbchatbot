@@ -17,6 +17,8 @@ export interface SandboxInput {
   stage?: string;
   /** Override knowledge (e.g. a proposed change from the night job). */
   knowledge_override?: { scope: "company" | "agent"; section: string; content: string }[];
+  /** Try a close-sale flow that is not saved yet (AI Team → Close sale → Try it). */
+  close_flow_override?: unknown;
   /** Use the fixed test catalogue (known seat counts) instead of live TravelCRM/TravelBoost data. */
   fixture?: boolean;
 }
@@ -67,6 +69,7 @@ async function draftKnowledge(companyId: string, agentId: string): Promise<{ com
 export async function sandboxTurn(companyId: string, input: SandboxInput): Promise<SandboxResult> {
   const { data: agent } = await db().from("agents").select("*").eq("id", input.agent_id).eq("company_id", companyId).single() as { data: AgentRow | null };
   if (!agent) throw new Error("agent_not_found");
+  if (input.close_flow_override !== undefined) agent.close_flow = input.close_flow_override;
   const model = await modelFor(companyId);
   if (!model) throw new Error("Claude is not connected: the test bot needs the Claude API (or MOCK_PROVIDERS in development).");
   const { data: company } = await db().from("companies").select("settings").eq("id", companyId).single();

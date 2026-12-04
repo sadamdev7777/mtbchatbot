@@ -2,6 +2,7 @@
 // proposed knowledge change) and grades them with deterministic checks plus a Claude judge.
 import { findBannedWords, INDONESIAN_WORDS, MAX_ROWS, WEATHER_WORDS } from "../core/rules.ts";
 import { db } from "../db.ts";
+import { normalizeFlow } from "./close-flow.ts";
 import { jsonOf, modelFor } from "./model.ts";
 import { modelName } from "./orchestrator.ts";
 import { sandboxTurn, type SandboxInput, type SandboxResult } from "./sandbox.ts";
@@ -9,10 +10,14 @@ import { sandboxTurn, type SandboxInput, type SandboxResult } from "./sandbox.ts
 export interface Scenario { id: string; key: string | null; name: string; customer_messages: string[]; rubric: string; checks: Record<string, any> }
 export interface ScenarioResult { scenario_id: string; name: string; passed: boolean; failures: string[]; transcript: { role: string; text: string }[]; judge?: { pass: boolean; reason: string } }
 
-export async function scenariosFor(companyId: string, agentId: string): Promise<Scenario[]> {
+/** Scenarios for an agent. Those written for one close-sale style (checks.style) only run when the agent uses that style. */
+export async function scenariosFor(companyId: string, agentId: string, flowOverride?: unknown): Promise<Scenario[]> {
   const { data } = await db().from("test_scenarios").select("id, key, name, customer_messages, rubric, checks")
     .eq("company_id", companyId).eq("enabled", true).or(`agent_id.is.null,agent_id.eq.${agentId}`).order("created_at");
-  return (data ?? []) as Scenario[];
+  let flow = flowOverride;
+  if (flow === undefined) flow = (await db().from("agents").select("close_flow").eq("id", agentId).maybeSingle()).data?.close_flow;
+  const style = normalizeFlow(flow).style;
+  return ((data ?? []) as Scenario[]).filter((s) => !s.checks?.style || s.checks.style === style);
 }
 
 /** Everyday phrases that contain a banned word without meaning it ("nama penuh" = full name, "jadual penuh" = full schedule, "dibayar penuh" = paid in full). */
@@ -89,13 +94,13 @@ export async function runScenario(companyId: string, agentId: string, s: Scenari
 /** Runs every scenario for an agent; stores test_runs under one batch id. */
 export async function runAllScenarios(companyId: string, agentId: string, opts: Omit<SandboxInput, "agent_id" | "messages"> & { context?: string; scenarioIds?: string[] } = {}) {
   const batch = crypto.randomUUID();
-  let scenarios = await scenariosFor(companyId, agentId);
+  let scenarios = await scenariosFor(companyId, agentId, opts.close_flow_override);
   if (opts.scenarioIds?.length) scenarios = scenarios.filter((s) => opts.scenarioIds!.includes(s.id));
   const results: ScenarioResult[] = [];
   for (const s of scenarios) {
     let r: ScenarioResult;
     try {
-      r = await runScenario(companyId, agentId, s, { knowledge: opts.knowledge, knowledge_override: opts.knowledge_override, stage: opts.stage });
+      r = await runScenario(companyId, agentId, s, { knowledge: opts.knowledge, knowledge_override: opts.knowledge_override, stage: opts.stage, close_flow_override: opts.close_flow_override });
     } catch (e) {
       r = { scenario_id: s.id, name: s.name, passed: false, failures: [`Error: ${(e as Error).message}`], transcript: [] };
     }

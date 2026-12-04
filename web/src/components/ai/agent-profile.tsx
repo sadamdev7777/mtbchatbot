@@ -10,13 +10,14 @@ import { isAdmin } from "@/lib/roles";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn, fmtDate, rm } from "@/lib/utils";
 import { AgentAvatar, StatusPill } from "./common";
+import { CloseFlowEditor } from "./close-flow";
 import { KnowledgeEditor } from "./knowledge-editor";
 import { OfficialAnswers } from "./official-answers";
 
 interface Agent {
   id: string; name: string; avatar_color: string; description: string | null; destination: string | null; persona: string; team_id: string | null;
   default_staff_member_id: string | null; mode: string; schedule: any; status: string; travelboost_product_ids: string[]; destination_keywords: string[];
-  model_chat: string | null; close_sale_instructions: string; aftersales_instructions: string; approved_at: string | null;
+  model_chat: string | null; close_sale_instructions: string; aftersales_instructions: string; approved_at: string | null; close_flow: unknown;
 }
 const TABS = [["profile", "Profile"], ["knowledge", "Knowledge"], ["close", "Close sale"], ["after", "After-sales"], ["follow", "Follow-up"], ["perf", "Performance"]] as const;
 const MODES = [
@@ -141,6 +142,8 @@ export function AgentProfile({ id }: { id: string }) {
         </div>
       ) : null}
 
+      {tab === "close" ? <CloseFlowEditor key={a.id} agentId={a.id} agentName={a.name} stored={a.close_flow} admin={admin} onChanged={load} /> : null}
+
       {tab === "close" ? (
         <div className="grid gap-5 lg:grid-cols-2">
           <Card className="flex flex-col gap-3 p-5">
@@ -148,7 +151,7 @@ export function AgentProfile({ id }: { id: string }) {
             <p className="text-sm text-muted">Active when the customer stage is <strong>Lead</strong> or <strong>Booking</strong>. Goal: the customer locks a seat and pays the deposit.</p>
             <ol className="list-decimal pl-5 text-sm">
               <li>Ask for month and number of pax</li><li>List at most 8 dates with price and seats</li><li>Answer package questions from knowledge</li>
-              <li>Ask for booking details: lead guest&apos;s name, IC, email</li><li>Send the TravelBoost seat-lock link (24-hour hold)</li><li>Seat locked: hand over to staff to send the payment link</li>
+              <li>Ask for booking details (name, IC, email) at the moment set above</li><li>Send the booking link</li><li>Staff send the deposit details</li>
             </ol>
             <Field label="Extra instructions" htmlFor="ag-cs"><Textarea id="ag-cs" rows={4} defaultValue={a.close_sale_instructions} disabled={!admin} onBlur={(e) => patch({ close_sale_instructions: e.target.value })} /></Field>
           </Card>
