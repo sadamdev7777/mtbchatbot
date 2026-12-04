@@ -4,6 +4,7 @@ import { stageMode } from "../core/rules.ts";
 import { db } from "../db.ts";
 import type { TravelBoostProvider } from "../providers/travelboost.ts";
 import { type ChatModel, type ContentBlock, type MessageParam, textOf, type ToolUseBlock, type Usage } from "./model.ts";
+import { normalizeFlow } from "./close-flow.ts";
 import { buildPrompt, splitReplies, type KnowledgeDoc, type StageMode, type TranscriptMessage } from "./prompt.ts";
 import { type Effects, executeTool, newEffects, TOOL_DEFS } from "./tools.ts";
 
@@ -11,6 +12,8 @@ export interface AgentRow {
   id: string; company_id: string; name: string; persona: string; team_id: string | null; mode: string; status: string;
   travelboost_product_ids: string[]; destination_keywords: string[]; description: string | null; default_staff_member_id: string | null;
   model_chat: string | null; close_sale_instructions: string; aftersales_instructions: string; destination: string | null;
+  /** Close-sale flow settings (see close-flow.ts); empty means the balanced preset. */
+  close_flow?: unknown;
 }
 
 export interface TurnInput {
@@ -74,7 +77,7 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
   const prompt = buildPrompt({
     agent: {
       id: i.agent.id, name: i.agent.name, persona: i.agent.persona, destination: agentDestination(i.agent), product_ids: i.agent.travelboost_product_ids,
-      close_sale_instructions: i.agent.close_sale_instructions, aftersales_instructions: i.agent.aftersales_instructions,
+      close_sale_instructions: i.agent.close_sale_instructions, aftersales_instructions: i.agent.aftersales_instructions, close_flow: normalizeFlow(i.agent.close_flow),
     },
     mode,
     companyDocs: knowledge.company,

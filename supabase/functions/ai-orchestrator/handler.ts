@@ -5,6 +5,7 @@ import { handleInbound, processConversation, rewriteDraft, sweep } from "../_sha
 import { sandboxTurn } from "../_shared/ai/sandbox.ts";
 import { runAllScenarios } from "../_shared/ai/scenarios.ts";
 import { applyFeedback, learnFromFeedback } from "../_shared/ai/feedback.ts";
+import { applyCloseFlow, revertCloseFlow, startCloseFlow } from "../_shared/ai/close-flow-apply.ts";
 
 export const handler = handle(async (req) => {
   const caller = await getCaller(req);
@@ -53,6 +54,19 @@ export const handler = handle(async (req) => {
       if (!fb) throw new HttpError(404, "not_found");
       background(applyFeedback(caller.me.company_id, caller.me.member_id, fb.id, body.suggestion_ids ?? []).catch(() => {}));
       return json({ ok: true, queued: true });
+    }
+    case "save_close_flow": {
+      // Owner/admin changes how an agent closes a sale: tested first, live only when the scenarios pass.
+      if (caller.kind !== "user" || !["owner", "admin"].includes(caller.me.role)) throw new HttpError(403, "forbidden");
+      if (!body.agent_id || !body.flow) throw new HttpError(400, "bad_request", "agent_id and flow are required");
+      const started = await startCloseFlow(caller.me.company_id, caller.me.member_id, body.agent_id, body.flow).catch((e) => { throw new HttpError(404, "not_found", e.message); });
+      background(applyCloseFlow(caller.me.company_id, started.version_id).catch(() => {}));
+      return json({ ok: true, queued: true, ...started });
+    }
+    case "revert_close_flow": {
+      if (caller.kind !== "user" || !["owner", "admin"].includes(caller.me.role)) throw new HttpError(403, "forbidden");
+      const r = await revertCloseFlow(caller.me.company_id, caller.me.member_id, body.version_id).catch((e) => { throw new HttpError(404, "not_found", e.message); });
+      return json({ ok: true, ...r });
     }
     case "activate_knowledge": {
       // Saved scenarios run before any knowledge version is activated.
