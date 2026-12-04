@@ -24,7 +24,7 @@ export function InboxApp() {
   const router = useRouter();
   const pathname = usePathname();
   const selected = params.get("c");
-  const [tab, setTab] = useState<InboxTab>((params.get("tab") as InboxTab) ?? (me.role === "owner" || me.role === "admin" ? "needs" : "mine"));
+  const [tab, setTab] = useState<InboxTab>((params.get("tab") as InboxTab) ?? (me.role === "owner" || me.role === "admin" ? "all" : "mine"));
 
   function select(id: string | null) {
     const sp = new URLSearchParams(params.toString());

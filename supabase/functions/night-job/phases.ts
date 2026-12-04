@@ -296,8 +296,11 @@ async function report(ctx: Ctx) {
   let whatsapp = "no owner number";
   if (number) {
     const { data: ch } = await db().from("channels").select("id").eq("company_id", ctx.companyId).order("created_at").limit(1).single();
-    const { data: ct } = await db().from("contacts").upsert({ company_id: ctx.companyId, wa_id: number, name: "Owner (morning report)" }, { onConflict: "company_id,wa_id" }).select("id").single();
-    const { data: cv } = await db().from("conversations").upsert({ company_id: ctx.companyId, channel_id: ch!.id, contact_id: ct!.id, status: "closed" }, { onConflict: "channel_id,contact_id" }).select("id").single();
+    // Reuse the owner's own contact and chat when they exist: never rename the contact or close a live chat.
+    let { data: ct } = await db().from("contacts").select("id").eq("company_id", ctx.companyId).eq("wa_id", number).maybeSingle();
+    if (!ct) ({ data: ct } = await db().from("contacts").insert({ company_id: ctx.companyId, wa_id: number, name: "Owner (morning report)" }).select("id").single());
+    let { data: cv } = await db().from("conversations").select("id").eq("channel_id", ch!.id).eq("contact_id", ct!.id).maybeSingle();
+    if (!cv) ({ data: cv } = await db().from("conversations").insert({ company_id: ctx.companyId, channel_id: ch!.id, contact_id: ct!.id, status: "closed" }).select("id").single());
     const d = new Date(ctx.reportDate + "T00:00:00Z").toLocaleDateString("ms-MY", { day: "numeric", month: "short" });
     const res = await sendViaGateway({ conversation_id: cv!.id, kind: "template", sender_type: "system", purpose: "system",
       template: { name: "laporan_pagi_v1", params: [d, String(summary.chats), String(summary.deposits), String(summary.pending_suggestions)] } });
