@@ -43,7 +43,8 @@ export async function gatewaySend(input: SendRequest, caller: Caller): Promise<G
   } else if (input.sender_type === "staff") {
     throw new HttpError(400, "bad_request", "Service callers cannot send as staff");
   } else if (input.sender_type === "ai") {
-    prefix = aiPrefix(await staffName(conv));
+    // The bot signs with its own name, so a customer never takes its messages for a staff member's.
+    prefix = aiPrefix(conv.agent?.name ?? await staffName(conv));
   } else {
     prefix = "*Muslimtravelbug*";
   }

@@ -110,7 +110,7 @@ export function CustomerPanel({ conv, dir, labels, stageEditable }: { conv: Conv
       </div>
 
       <div className="flex flex-col gap-2 border-t border-line pt-3.5 text-[13px]">
-        <span className="text-xs font-semibold text-muted">AI summary</span>
+        <span className="text-xs font-semibold text-muted">AI summary · updated after each bot reply</span>
         <p className="leading-normal text-body">{conv.ai_summary ?? "No summary yet."}</p>
       </div>
       <div className="flex flex-col gap-2 border-t border-line pt-3.5 text-[13px]">

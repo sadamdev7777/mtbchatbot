@@ -93,7 +93,7 @@ export function buildPrompt(i: PromptInput): { system: TextBlockParam[]; message
     c.labels.length ? `Labels: ${c.labels.join(", ")}` : "",
     Object.keys(c.keyDetails).length ? `Known details: ${JSON.stringify(c.keyDetails)}` : "",
     c.previousSummary ? `Previous summary: ${c.previousSummary}` : "",
-    `Your messages are shown to the customer as "Pembantu AI · ${c.staffName}". ${c.staffName} is the staff member responsible for this chat.`,
+    `Your messages are shown to the customer as "Pembantu AI · ${i.agent.name}". ${c.staffName} is the staff member responsible for this chat.`,
     i.officialAnswers.length ? `OFFICIAL ANSWERS that may apply (they override knowledge):\n${i.officialAnswers.map((a) => `- Q: ${a.question}\n  A: ${a.answer}`).join("\n")}` : "No official answer matched this turn; use get_official_answer if the customer asks a policy question.",
   ].filter(Boolean).join("\n");
   messages.push({ role: "system", content: ctx } as MessageParam);
