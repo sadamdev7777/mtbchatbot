@@ -243,8 +243,26 @@ export async function processConversation(conversationId: string, opts: { claim?
     await sendViaGateway({ conversation_id: conv.id, kind: "media", sender_type: "ai", agent_id: agent.id, ai_run_id: runId, media: { path: a.path, mime: a.mime, filename: a.filename } });
   }
   if (turn.effects.handover) await applyHandover(conv, agent, turn.effects.handover);
-  else await scheduleCloseSaleFollowups(conv.id, agent.id, turn.effects);
+  else {
+    await scheduleCloseSaleFollowups(conv.id, agent.id, turn.effects);
+    await refreshSummary(conv, model).catch((e) => console.error("summary refresh failed", conv.id, e));
+  }
   return finish(turn.effects.handover ? "handover" : "sent");
+}
+
+/** Keeps the staff-facing chat summary current after each bot reply (small model, two sentences). */
+async function refreshSummary(conv: any, model: ChatModel): Promise<void> {
+  const lines = (await transcriptFor(conv.id)).filter((m) => m.body && !["event", "tool", "note"].includes(m.type))
+    .map((m) => `${m.direction === "in" ? "CUSTOMER" : m.sender_type === "staff" ? "STAFF" : "BOT"}: ${(m.body ?? "").replace(/^\*[^*\n]+\*\n/, "").slice(0, 400)}`);
+  if (lines.length < 2) return;
+  const res = await model.call({
+    purpose: "summary", model: modelName(conv.company.settings, "router"), maxTokens: 200, effort: "low",
+    system: [{ type: "text", text: "Summarise a WhatsApp travel-sales chat for a staff member who is about to read it. English, two sentences, at most 45 words: what the customer wants (package, dates, travellers) and where the chat stands now, including anything still unanswered. Describe the current state only; do not repeat problems that were later resolved. No greeting, no advice." }],
+    messages: [{ role: "user", content: lines.slice(-30).join("\n") }],
+  });
+  await logRun(conv.company_id, conv.id, null, "summary", { model: res.model, usage: res.usage, costUsd: res.costUsd }, { decision: "none" });
+  const text = textOf(res.content).trim();
+  if (text) await db().from("conversations").update({ ai_summary: text.slice(0, 600) }).eq("id", conv.id);
 }
 
 async function labelId(companyId: string, group: string, name: string): Promise<string | null> {
