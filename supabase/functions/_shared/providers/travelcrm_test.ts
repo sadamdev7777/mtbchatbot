@@ -1,5 +1,6 @@
 import { assertEquals, assertRejects } from "@std/assert";
 import { daysFrom, matchesDestination, toProductDates, TravelCrmSource } from "./travelcrm.ts";
+import { summarisePackages } from "./travelboost.ts";
 
 const nextYear = new Date().getUTCFullYear() + 1;
 const feed = [
@@ -67,4 +68,11 @@ Deno.test("travelcrm: the full price table comes through; missing prices stay ab
   ] }]);
   assertEquals([rows[0].price_adult, rows[0].price_child, rows[0].price_child_no_bed, rows[0].price_single, rows[0].price_infant], [1499, 1499, 1199, 1699, 150]);
   assertEquals([rows[1].price_child_no_bed, rows[1].price_single], [undefined, undefined]);
+});
+
+Deno.test("travelcrm: package list has one line per package with future dates only", async () => {
+  const crm = new TravelCrmSource("https://tc.my", fakeFetch);
+  const list = await crm.listPackages();
+  assertEquals(list.map((p) => [p.name, p.upcoming_dates, p.price_adult_from]), [["01. DOMESTIK - KK & KUNDASANG 2027", 2, 1499], ["TURKIYE 10D8N", 1, 5999]]);
+  assertEquals(summarisePackages([{ group_id: "1", product_id: "9", product_name: "OLD", destination: "OLD", start_date: "2020-01-01", end_date: "2020-01-04", price_adult: 1, price_child: 1, price_infant: 0, available: 5, deposit: 0 }]), []);
 });
