@@ -4,11 +4,19 @@ import { db } from "../db.ts";
 import { type CloseFlow, normalizeFlow } from "./close-flow.ts";
 import { runAllScenarios } from "./scenarios.ts";
 
+/** A test normally takes 2 to 6 minutes. */
+export const STALE_MS = 15 * 60_000;
+
 /** Creates the version row (status "testing") and returns its id; applyCloseFlow does the rest in the background. */
 export async function startCloseFlow(companyId: string, memberId: string | null, agentId: string, raw: unknown): Promise<{ version_id: string; flow: CloseFlow }> {
   const { data: agent } = await db().from("agents").select("id").eq("id", agentId).eq("company_id", companyId).maybeSingle();
   if (!agent) throw new Error("agent_not_found");
   const flow = normalizeFlow(raw);
+  // A test that was cut off (e.g. by a deploy) must not block saving forever.
+  await db().from("close_flow_versions").update({ status: "failed", result: { error: "The test did not finish. Save again." } })
+    .eq("agent_id", agentId).eq("status", "testing").lt("created_at", new Date(Date.now() - STALE_MS).toISOString());
+  const { data: running } = await db().from("close_flow_versions").select("id").eq("agent_id", agentId).eq("status", "testing").limit(1);
+  if (running?.length) throw new Error("A test is already running for this agent. Wait for it to finish.");
   const { data, error } = await db().from("close_flow_versions").insert({ company_id: companyId, agent_id: agentId, flow, status: "testing", created_by: memberId }).select("id").single();
   if (error) throw new Error(error.message);
   return { version_id: data.id, flow };
