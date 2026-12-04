@@ -5,6 +5,7 @@ import type { TravelBoostProvider } from "../providers/travelboost.ts";
 import { MockTravelBoost, travelBoostFor } from "../providers/travelboost.ts";
 import { TravelCrmSource } from "../providers/travelcrm.ts";
 import { activeKnowledge, type AgentRow, runAgentTurn, type TurnResult } from "./agent.ts";
+import { activeLessons, normalizeLesson } from "./lessons.ts";
 import { modelFor } from "./model.ts";
 import { modelName } from "./orchestrator.ts";
 import type { KnowledgeDoc, TranscriptMessage } from "./prompt.ts";
@@ -17,6 +18,8 @@ export interface SandboxInput {
   stage?: string;
   /** Override knowledge (e.g. a proposed change from the night job). */
   knowledge_override?: { scope: "company" | "agent"; section: string; content: string }[];
+  /** Try one lesson that is not saved yet (AI Team → Train → Try it); it is added to the live ones. */
+  lesson_override?: unknown;
   /** Try a close-sale flow that is not saved yet (AI Team → Close sale → Try it). */
   close_flow_override?: unknown;
   /** Use the fixed test catalogue (known seat counts) instead of live TravelCRM/TravelBoost data. */
@@ -90,6 +93,7 @@ export async function sandboxTurn(companyId: string, input: SandboxInput): Promi
     model, modelName: modelName(company?.settings ?? {}, "chat", agent.model_chat), tb: readOnly(input.fixture ? new MockTravelBoost(companyId) : await travelBoostFor(companyId)), agent,
     conversation: { id: "00000000-0000-0000-0000-000000000000", company_id: companyId, stage: input.stage ?? "lead", booking_ref: null, trip_date: null, ai_summary: null, key_details: {} },
     contact: { wa_id: "60100000000", name: "Pelanggan Ujian" }, transcript, labels: [], staffName: "Staf MTB", knowledge,
+    ...(input.lesson_override ? { lessons: [...await activeLessons(agent.id), normalizeLesson(input.lesson_override)] } : {}),
   });
   return {
     replies: turn.replies,
