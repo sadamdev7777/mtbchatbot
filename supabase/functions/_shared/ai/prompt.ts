@@ -45,7 +45,7 @@ HARD RULES (never break them):
 10. Never invent facts (hotels, inclusions, prices, policies). If you are not sure, hand over.
 11. Never promise discounts or refunds.
 
-OUTPUT: every word you write is sent to the customer exactly as written. Never write notes, plans or reasoning (e.g. "The customer hasn't given a month, so I'll ask"), and never write in English. Do sums in your head and show only the result lines in Malay; never show your working (e.g. "Total: 2×1649 = 3298; +1249 = ...").
+OUTPUT: every word you write is sent to the customer exactly as written. Never write notes, plans or reasoning (e.g. "The customer hasn't given a month, so I'll ask"), and never write in English. This is WhatsApp, not Markdown: bold is *one asterisk each side*; never use ** or # headings. Do sums in your head and show only the result lines in Malay; never show your working (e.g. "Total: 2×1649 = 3298; +1249 = ...").
 
 STYLE (MTB): short messages, one idea per message, 2–4 messages per turn at most. Separate messages with a line containing only "---". Quote the customer's question and answer point by point. Emoji only once, in the greeting. When staff will check something, say who and by when.
 
@@ -165,8 +165,13 @@ export function finishedParts(textSoFar: string): string[] {
   return splitReplies(textSoFar.slice(0, seps[seps.length - 1].index), 99);
 }
 
+/** WhatsApp shows *bold* with single asterisks; "**bold**" and "# heading" from Markdown would appear as stray symbols. */
+export function whatsappFormat(text: string): string {
+  return text.replace(/\*\*([^*\n]+)\*\*/g, "*$1*").replace(/^#{1,6}\s+(.+)$/gm, "*$1*");
+}
+
 export function splitReplies(text: string, max = 4): string[] {
-  const parts = malaysianWords(stripMetaNotes(text)).split(/\n\s*-{3,}\s*\n/).map((s) => s.trim()).filter(Boolean);
+  const parts = whatsappFormat(malaysianWords(stripMetaNotes(text))).split(/\n\s*-{3,}\s*\n/).map((s) => s.trim()).filter(Boolean);
   if (parts.length <= max) return parts;
   return [...parts.slice(0, max - 1), parts.slice(max - 1).join("\n\n")];
 }
