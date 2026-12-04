@@ -116,7 +116,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, draft, onOpe
   const agentName = dir.agent(draft?.agent_id ?? conv.agent_id)?.name ?? "AI";
 
   return (
-    <div className="flex flex-col gap-2.5 border-t border-line bg-white px-4 py-3">
+    <div className="flex flex-col gap-2 border-t border-line bg-white px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 md:gap-2.5 md:px-4 md:py-3">
       <div role="tablist" aria-label="Message type" className="flex gap-1">
         {(["reply", "note"] as const).map((k) => (
           <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)} disabled={k === "reply" && locked}
@@ -129,7 +129,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, draft, onOpe
       {locked && lockedBy ? (
         <p className="rounded-lg bg-panel px-3 py-2 text-[13px] text-muted"><strong className="text-ink">{lockedBy} owns this chat.</strong> You can write internal notes, or take over to reply.</p>
       ) : mode === "reply" && conv.holder_type === "ai" && windowOpen ? (
-        <p className="rounded-lg bg-panel px-3 py-2 text-[13px] text-muted">Start typing to take over automatically. The bot stops when you type, and its unsent reply is cancelled.</p>
+        <p className="hidden rounded-lg bg-panel px-3 py-2 text-[13px] text-muted md:block">Start typing to take over automatically. The bot stops when you type, and its unsent reply is cancelled.</p>
       ) : null}
 
       {mode === "reply" && !windowOpen && !locked ? (
@@ -159,7 +159,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, draft, onOpe
         <textarea id="reply" rows={2} value={text} disabled={replyDisabled}
           onChange={(e) => onType(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !quick.length && !mentionList.length) { e.preventDefault(); send(); } }}
-          placeholder={mode === "note" ? "Internal note… use @ to mention" : replyDisabled ? "Free text is disabled" : "Type a reply… use / for quick replies"}
+          placeholder={mode === "note" ? "Internal note… use @ to mention" : replyDisabled ? "Free text is disabled" : conv.holder_type === "ai" ? "Type to take over from the bot…" : "Type a reply…"}
           className={cn("w-full resize-none rounded-lg border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 disabled:bg-chip",
             mode === "note" ? "border-warn-line bg-[#FFFDF2] focus:ring-warn-line/50" : "border-input focus:ring-brand/20")} />
         {quick.length ? (
@@ -190,7 +190,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, draft, onOpe
           <Button variant="secondary" onClick={onOpenTemplates} disabled={locked}>Template</Button>
           <Button variant="secondary" onClick={() => setText("/")} disabled={replyDisabled || mode === "note"}>Quick reply</Button>
         </div>
-        <Button onClick={send} disabled={busy || !text.trim() || replyDisabled} className="min-w-20">{mode === "note" ? "Add note" : "Send"}</Button>
+        <Button onClick={send} disabled={busy || !text.trim() || replyDisabled} className="h-11 min-w-24 text-[15px] md:h-10 md:min-w-20 md:text-sm">{mode === "note" ? "Add note" : "Send"}</Button>
       </div>
     </div>
   );

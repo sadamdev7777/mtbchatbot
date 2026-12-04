@@ -29,6 +29,8 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   const [tplOpen, setTplOpen] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  const menuDo = (fn: () => void) => { if (menuRef.current) menuRef.current.open = false; fn(); };
   const [error, setError] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
 
@@ -106,6 +108,16 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
               <p className="truncate text-xs text-muted">{conv.key_details?.destination ? `${conv.key_details.destination} · ` : ""}{windowOpen ? `window ${formatDuration(remaining)} left` : "window closed"} · {holderName}</p>
             </div>
             <button type="button" onClick={() => setPanelOpen(true)} aria-label="Customer profile" className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-chip">ⓘ</button>
+            <details className="relative" ref={menuRef}>
+              <summary aria-label="More actions" className="flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-lg text-xl hover:bg-chip [&::-webkit-details-marker]:hidden">⋯</summary>
+              <div className="absolute right-1 top-12 z-10 flex w-52 flex-col rounded-lg border border-line bg-white py-1 shadow-lg">
+                {conv.agent_id && (iHold || conv.holder_type === "none") ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_return_to_bot", { p_conv: conv.id }))}>Return to bot</button> : null}
+                <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => setAssignOpen(true))}>Assign</button>
+                {conv.status === "closed"
+                  ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_reopen", { p_conv: conv.id }))}>Reopen chat</button>
+                  : <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_close", { p_conv: conv.id }))}>Close chat</button>}
+              </div>
+            </details>
           </div>
           {conv.holder_type !== "staff" || heldByOther ? (
             <div className="flex items-center gap-2 border-t border-warn-line bg-warn-soft px-3 py-2">

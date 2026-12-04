@@ -9,7 +9,9 @@ export const metadata: Metadata = {
   icons: { icon: "/icons/icon-192.png", apple: "/icons/icon-192.png" },
 };
 
-export const viewport: Viewport = { themeColor: "#0B2B26", width: "device-width", initialScale: 1 };
+// Fixed to the screen like an app: no pinch zoom and no zoom-on-focus (inputs are 16px on phones, see globals.css).
+// viewportFit lets the layout reach under the iPhone home bar, where safe-area padding keeps buttons clear.
+export const viewport: Viewport = { themeColor: "#0B2B26", width: "device-width", initialScale: 1, maximumScale: 1, userScalable: false, viewportFit: "cover" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
