@@ -5,23 +5,16 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { Card, CardHeader, Toggle } from "@/components/ui/misc";
 import { NOTIFICATION_EVENTS } from "@/lib/notification-events";
+import { enablePush as enablePushOnDevice, pushState as readPushState, type PushState } from "@/lib/push";
 import { playChime } from "@/lib/sound";
 import { supabaseBrowser } from "@/lib/supabase/client";
-
-function urlB64ToUint8Array(b64: string): Uint8Array<ArrayBuffer> {
-  const pad = "=".repeat((4 - (b64.length % 4)) % 4);
-  const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
-  const out = new Uint8Array(new ArrayBuffer(raw.length));
-  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-  return out;
-}
 
 export function NotificationSettings() {
   const me = useMe();
   const sb = supabaseBrowser();
   const [prefs, setPrefs] = useState<Record<string, { sound: boolean; push: boolean }>>({});
   const [quiet, setQuiet] = useState<{ start: string; end: string } | null>(null);
-  const [pushState, setPushState] = useState<"unknown" | "unsupported" | "ios_install" | "denied" | "off" | "on" | "no_key">("unknown");
+  const [pushState, setPushState] = useState<PushState>("unknown");
   const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
@@ -29,14 +22,7 @@ export function NotificationSettings() {
     setPrefs(Object.fromEntries((data ?? []).map((p) => [p.event, { sound: p.sound, push: p.push }])));
     const { data: m } = await sb.from("members").select("push_quiet_hours").eq("id", me.member_id).single();
     setQuiet(m?.push_quiet_hours ?? null);
-    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
-    const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone;
-    if (isIos && !standalone) return setPushState("ios_install");
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return setPushState("unsupported");
-    if (Notification.permission === "denied") return setPushState("denied");
-    const reg = await navigator.serviceWorker.getRegistration();
-    const sub = await reg?.pushManager.getSubscription();
-    setPushState(sub ? "on" : "off");
+    setPushState(await readPushState());
   }, [sb, me.member_id]);
   useEffect(() => { load(); }, [load]);
 
@@ -49,18 +35,9 @@ export function NotificationSettings() {
 
   async function enablePush() {
     setMsg("");
-    const { data: key } = await sb.rpc("rpc_push_public_key");
-    if (!key) { setPushState("no_key"); return; }
-    const perm = await Notification.requestPermission();
-    if (perm !== "granted") { setPushState("denied"); return; }
-    const reg = await navigator.serviceWorker.register("/sw.js");
-    await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8Array(key as string) });
-    const j = sub.toJSON();
-    const { error } = await sb.from("push_subscriptions").upsert({
-      company_id: me.company_id, member_id: me.member_id, endpoint: j.endpoint!, p256dh: j.keys!.p256dh, auth: j.keys!.auth, user_agent: navigator.userAgent,
-    }, { onConflict: "endpoint" });
-    setMsg(error ? error.message : "Push notifications are on for this device.");
+    const r = await enablePushOnDevice(sb, me);
+    if (r.state !== "on") { setPushState(r.state); if (r.error) setMsg(r.error); return; }
+    setMsg("Push notifications are on for this device.");
     load();
   }
   async function disablePush() {

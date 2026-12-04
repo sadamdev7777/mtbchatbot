@@ -5,6 +5,8 @@ import { Avatar } from "@/components/ui/misc";
 import type { Directory } from "@/lib/directory";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { STAGES, type Conversation } from "@/lib/types";
+import { MobileBell } from "@/components/shell/app-shell";
+import { PhoneSetup } from "@/components/shell/phone-setup";
 import { labelStyle, cn, timeAgo } from "@/lib/utils";
 
 export type InboxTab = "mine" | "team" | "needs" | "bot" | "unassigned" | "all";
@@ -97,7 +99,8 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
     <section aria-label="Chat list" className="flex h-full min-h-0 flex-col border-r border-line bg-white">
       <div className="flex flex-col gap-3 border-b border-line p-4">
         <div className="flex items-center justify-between gap-2">
-          <h1 className="text-xl font-bold">Inbox</h1>
+          <h1 className="text-xl font-bold"><span className="md:hidden">Chats</span><span className="hidden md:inline">Inbox</span></h1>
+          <span className="ml-auto md:hidden"><MobileBell /></span>
           <label htmlFor="chan" className="sr-only">Number</label>
           <select id="chan" value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}
             className="h-9 rounded-lg border border-input bg-white px-2 text-[13px] font-medium">
@@ -109,13 +112,13 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
         <input id="q" type="search" placeholder="Search name or number" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })}
           className="h-10 rounded-lg border border-input px-3 text-sm" />
         {f.q.trim() ? <p className="text-xs text-muted">Searching all chats, closed ones too.</p> : null}
-        <div role="tablist" aria-label="Filter chats" className="flex flex-wrap gap-1.5">
+        <div role="tablist" aria-label="Filter chats" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
           {TABS.map((t) => {
             const on = tab === t.key;
             const warn = t.key === "needs";
             return (
               <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => setTab(t.key)}
-                className={cn("h-8 rounded-full border px-3 text-[13px]",
+                className={cn("h-9 shrink-0 rounded-full border px-3.5 text-[13px] md:h-8 md:px-3",
                   on && warn ? "border-warn bg-warn-soft font-semibold text-warn-ink"
                     : on ? "border-brand bg-brand-soft font-semibold text-brand-darker"
                     : "border-input bg-white font-medium text-body")}>
@@ -157,12 +160,18 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
           </button></div>
         ) : null;
       })()}
+      <PhoneSetup />
       <ul className="min-h-0 flex-1 overflow-y-auto" aria-label="Chats">
         {rows.length === 0 ? <li className="p-6 text-center text-sm text-muted">No chats here.</li> : null}
         {rows.map((r) => {
           const owner = r.holder_type === "staff" ? dir.member(r.holder_member_id)?.display_name : r.holder_type === "ai" ? `${dir.agent(r.agent_id)?.name ?? "AI"} (AI)` : null;
           const temp = r.conversation_labels.map((l) => labelsById.get(l.label_id)).find((l) => l?.group === "temperature");
           const waitMin = r.needs_staff_since ? Math.floor((now - Date.parse(r.needs_staff_since)) / 60000) : 0;
+          // The customer wrote last and nobody has answered yet: this is what a staff member scans the list for.
+          const lastOut = (r as { last_outbound_at?: string | null }).last_outbound_at ?? null;
+          const waiting = r.status !== "closed" && !!r.last_inbound_at && (!lastOut || r.last_inbound_at > lastOut);
+          const waitedMin = waiting ? Math.max(0, Math.floor((now - Date.parse(r.last_inbound_at!)) / 60000)) : 0;
+          const waitedText = waitedMin < 60 ? `${waitedMin}m` : waitedMin < 1440 ? `${Math.floor(waitedMin / 60)}h` : `${Math.floor(waitedMin / 1440)}d`;
           return (
             <li key={r.id}>
               <button type="button" onClick={() => onSelect(r.id)} aria-current={selected === r.id ? "true" : undefined}
@@ -170,12 +179,13 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
                 <Avatar name={r.contact.name ?? r.contact.wa_id} light />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline justify-between gap-2">
-                    <span className="truncate text-sm font-semibold text-ink">{r.contact.name ?? `+${r.contact.wa_id}`}</span>
+                    <span className={cn("truncate text-[15px] text-ink md:text-sm", waiting ? "font-bold" : "font-semibold")}>{r.contact.name ?? `+${r.contact.wa_id}`}</span>
                     <span className="shrink-0 text-xs text-muted">{timeAgo(r.last_message_at, now)}</span>
                   </span>
-                  <span className="mt-0.5 block truncate text-[13px] text-muted">{r.last_message_preview?.replace(/^\*[^*\n]+\*\n/, "") ?? ""}</span>
+                  <span className={cn("mt-0.5 block truncate text-sm md:text-[13px]", waiting ? "font-semibold text-ink" : "text-muted")}>{r.last_message_preview?.replace(/^\*[^*\n]+\*\n/, "") ?? ""}</span>
                   <span className="mt-1.5 flex flex-wrap gap-1">
                     {r.needs_staff ? <span className="rounded bg-warn-soft px-1.5 py-0.5 text-[11px] font-semibold text-warn-ink">Needs staff · {waitMin}m</span> : null}
+                    {waiting && !r.needs_staff ? <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[11px] font-semibold text-brand-darker">Waiting {waitedText}</span> : null}
                     {temp ? <span className="rounded px-1.5 py-0.5 text-[11px] font-bold" style={labelStyle(temp.colour)}>{temp.name}</span> : null}
                     {r.status === "closed" ? <span className="rounded bg-chip px-1.5 py-0.5 text-[11px] font-semibold text-muted">Closed</span> : null}
                     {owner ? <span className="rounded bg-chip px-1.5 py-0.5 text-[11px] font-medium text-body">{owner}</span> : null}

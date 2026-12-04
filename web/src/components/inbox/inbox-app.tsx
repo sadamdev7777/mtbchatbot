@@ -24,7 +24,13 @@ export function InboxApp() {
   const router = useRouter();
   const pathname = usePathname();
   const selected = params.get("c");
-  const [tab, setTab] = useState<InboxTab>((params.get("tab") as InboxTab) ?? (me.role === "owner" || me.role === "admin" ? "all" : "mine"));
+  // The tab is in the address (?tab=needs) so the phone's bottom bar and links can open a tab directly.
+  const tab = (params.get("tab") as InboxTab) ?? (me.role === "owner" || me.role === "admin" ? "all" : "mine");
+  function setTab(t: InboxTab) {
+    const sp = new URLSearchParams(params.toString());
+    sp.set("tab", t);
+    router.replace(`${pathname}?${sp.toString()}`, { scroll: false });
+  }
 
   function select(id: string | null) {
     const sp = new URLSearchParams(params.toString());

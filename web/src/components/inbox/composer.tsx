@@ -21,6 +21,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, draft, onOpe
   const [rewriting, setRewriting] = useState(false);
   const lastTyping = useRef(0);
   const fileRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
   const sb = supabaseBrowser();
 
   useEffect(() => { setMode(locked ? "note" : "reply"); }, [locked]);
@@ -63,6 +64,24 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, draft, onOpe
           await sb.rpc("rpc_draft_decision", { p_draft: usedDraft.id, p_decision: body === usedDraft.body.trim() ? "used" : "edited", p_final: body });
         }
       }
+      setText("");
+      setUsedDraft(null);
+      onSent();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Sends the bot's draft as it is, in one tap. */
+  async function sendDraft(d: Draft) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await callFunction("wa-send", { conversation_id: conv.id, kind: "text", body: d.body.trim(), sender_type: "staff" });
+      await sb.rpc("rpc_draft_decision", { p_draft: d.id, p_decision: "used", p_final: d.body.trim() });
       setText("");
       setUsedDraft(null);
       onSent();
@@ -147,10 +166,20 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, draft, onOpe
           </div>
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{draft.body}</p>
           <div className="flex flex-wrap gap-1.5">
-            <Button size="sm" variant="ai" onClick={() => { setText(draft.body); setUsedDraft(draft); }} disabled={!windowOpen}>Use draft</Button>
+            <Button size="sm" variant="ai" onClick={() => sendDraft(draft)} disabled={!windowOpen || busy}>{busy ? "Sending…" : "Send draft"}</Button>
+            <Button size="sm" variant="secondary" onClick={() => { setText(draft.body); setUsedDraft(draft); }} disabled={!windowOpen}>Edit first</Button>
             <Button size="sm" variant="secondary" onClick={rewrite} disabled={rewriting}>{rewriting ? "Rewriting…" : "Rewrite shorter"}</Button>
             <Button size="sm" variant="ghost" onClick={discardDraft}>Discard</Button>
           </div>
+        </div>
+      ) : null}
+
+      {/* Phone: the most used quick replies as buttons, since typing "/" on a phone keyboard is awkward. */}
+      {mode === "reply" && !replyDisabled && !text && dir.quickReplies.length ? (
+        <div className="-mx-3 flex gap-1.5 overflow-x-auto px-3 [scrollbar-width:none] md:hidden" aria-label="Quick replies">
+          {dir.quickReplies.slice(0, 6).map((q) => (
+            <button key={q.id} type="button" onClick={() => onType(q.body)} className="h-9 shrink-0 rounded-full border border-input bg-white px-3 text-[13px] font-medium text-body">/{q.shortcut}</button>
+          ))}
         </div>
       ) : null}
 
@@ -183,12 +212,17 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, draft, onOpe
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex gap-1.5">
           <input ref={fileRef} type="file" className="hidden" onChange={(e) => e.target.files?.[0] && attach(e.target.files[0])} />
+          <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => e.target.files?.[0] && attach(e.target.files[0])} />
+          <button type="button" aria-label="Take a photo" disabled={replyDisabled || mode === "note" || busy} onClick={() => cameraRef.current?.click()}
+            className="flex h-10 w-10 items-center justify-center rounded-lg border border-input bg-white disabled:opacity-40 md:hidden">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+          </button>
           <button type="button" aria-label="Attach file" disabled={replyDisabled || mode === "note" || busy} onClick={() => fileRef.current?.click()}
             className="flex h-10 w-10 items-center justify-center rounded-lg border border-input bg-white disabled:opacity-40">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
           </button>
           <Button variant="secondary" onClick={onOpenTemplates} disabled={locked}>Template</Button>
-          <Button variant="secondary" onClick={() => setText("/")} disabled={replyDisabled || mode === "note"}>Quick reply</Button>
+          <Button variant="secondary" className="hidden md:inline-flex" onClick={() => setText("/")} disabled={replyDisabled || mode === "note"}>Quick reply</Button>
         </div>
         <Button onClick={send} disabled={busy || !text.trim() || replyDisabled} className="h-11 min-w-24 text-[15px] md:h-10 md:min-w-20 md:text-sm">{mode === "note" ? "Add note" : "Send"}</Button>
       </div>
