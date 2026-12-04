@@ -30,6 +30,9 @@ export function StaffSettings() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [tm, setTm] = useState<{ team_id: string; member_id: string }[]>([]);
   const [invite, setInvite] = useState(false);
+  const [confirm, setConfirm] = useState<{ m: Member; action: "deactivate" | "remove_invite"; chats: number } | null>(null);
+  const [link, setLink] = useState<{ name: string; phone: string | null; link: string } | null>(null);
+  const [showOff, setShowOff] = useState(false);
   const [teamEdit, setTeamEdit] = useState<Team | "new" | null>(null);
   const [msg, setMsg] = useState("");
 
@@ -50,20 +53,43 @@ export function StaffSettings() {
     load();
   }
 
+  async function setStatus(m: Member, action: "deactivate" | "reactivate" | "remove_invite", release = true) {
+    const r = await fetch("/api/staff/status", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ member_id: m.id, action, release_chats: release }) });
+    const j = await r.json();
+    setMsg(!r.ok ? j.error : action === "deactivate" ? `${m.display_name} is deactivated and can no longer sign in.${j.released ? ` ${j.released} open ${j.released === 1 ? "chat was" : "chats were"} moved to Needs staff.` : ""}`
+      : action === "reactivate" ? `${m.display_name} can sign in again.` : `${m.display_name} was removed.`);
+    setConfirm(null);
+    load();
+  }
+  async function askDeactivate(m: Member) {
+    const { count } = await sb.from("conversations").select("id", { count: "exact", head: true }).eq("holder_member_id", m.id).neq("status", "closed");
+    setConfirm({ m, action: "deactivate", chats: count ?? 0 });
+  }
+  async function newLink(m: Member & { phone: string | null }) {
+    const r = await fetch("/api/staff/invite", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ member_id: m.id }) });
+    const j = await r.json();
+    if (!r.ok) return setMsg(j.error);
+    setLink({ name: m.display_name, phone: m.phone, link: j.link });
+  }
+  const off = members.filter((m) => m.status === "disabled").length;
+  const shown = members.filter((m) => showOff || m.status !== "disabled");
+
   const canChangeRole = (target: Role, to?: Role) => me.role === "owner" || (!["owner", "admin"].includes(target) && !["owner", "admin"].includes(to ?? "staff"));
 
   return (
     <div className="flex flex-col gap-5">
       {msg ? <p role="status" className="rounded-lg bg-panel px-3 py-2 text-sm">{msg}</p> : null}
       <Card className="overflow-x-auto">
-        <CardHeader title={`Staff (${members.length})`} action={<Button onClick={() => setInvite(true)}>Invite staff</Button>} />
-        <table className="w-full min-w-[900px] text-left text-sm">
+        <CardHeader title={`Staff (${members.length - off})`} action={<div className="flex items-center gap-3">
+          {off ? <label className="inline-flex items-center gap-1.5 text-sm text-muted"><input type="checkbox" checked={showOff} onChange={() => setShowOff(!showOff)} />Show deactivated ({off})</label> : null}
+          {["owner", "admin"].includes(me.role) ? <Button onClick={() => setInvite(true)}>Add staff</Button> : null}</div>} />
+        <table className="w-full min-w-[1020px] text-left text-sm">
           <thead className="border-b border-line bg-panel text-xs font-semibold text-muted">
-            <tr><th className="px-4 py-3">Name</th><th className="px-3 py-3">Role</th><th className="px-3 py-3">Teams</th><th className="px-3 py-3">WhatsApp (for tests)</th><th className="px-3 py-3">On leave until</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Last seen</th></tr>
+            <tr><th className="px-4 py-3">Name</th><th className="px-3 py-3">Role</th><th className="px-3 py-3">Teams</th><th className="px-3 py-3">WhatsApp (for tests)</th><th className="px-3 py-3">On leave until</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Last seen</th><th className="px-3 py-3"><span className="sr-only">Actions</span></th></tr>
           </thead>
           <tbody>
-            {members.map((m) => (
-              <tr key={m.id} className="border-b border-line last:border-0">
+            {shown.map((m) => (
+              <tr key={m.id} className={m.status === "disabled" ? "border-b border-line bg-panel text-muted last:border-0" : "border-b border-line last:border-0"}>
                 <td className="px-4 py-3"><div className="flex items-center gap-2"><Avatar name={m.display_name} colour={m.avatar_color} size={30} /><div><p className="font-semibold">{m.display_name}</p><p className="text-xs text-muted">{m.email}</p></div></div></td>
                 <td className="px-3 py-3">
                   <Select aria-label={`Role of ${m.display_name}`} className="h-9" value={m.role} disabled={!canChangeRole(m.role as Role) || m.id === me.member_id}
@@ -78,14 +104,19 @@ export function StaffSettings() {
                   onChange={(e) => update(m.id, { on_leave_until: e.target.value || null, leave_source: e.target.value ? "manual" : null })} />
                   {m.leave_source === "hrboost" ? <span className="text-xs text-muted">from HRBoost</span> : null}</td>
                 <td className="px-3 py-3">
-                  {m.status === "invited" ? <Badge tone="warn">Invited</Badge> : (
-                    <Select aria-label={`Status of ${m.display_name}`} className="h-9" value={m.status} disabled={m.id === me.member_id || !canChangeRole(m.role as Role)}
-                      onChange={(e) => update(m.id, { status: e.target.value })}>
-                      <option value="active">Active</option><option value="disabled">Deactivated</option>
-                    </Select>
-                  )}
+                  {m.status === "invited" ? <Badge tone="warn">Not joined yet</Badge> : m.status === "disabled" ? <Badge tone="neutral">Deactivated</Badge> : <Badge tone="success">Active</Badge>}
                 </td>
                 <td className="px-3 py-3 text-muted">{m.last_seen_at ? `${timeAgo(m.last_seen_at)} ago` : "Never"}</td>
+                <td className="px-3 py-3 text-right">
+                  {m.id === me.member_id || !["owner", "admin"].includes(me.role) || !canChangeRole(m.role as Role) ? null : m.status === "active" ? (
+                    <Button size="sm" variant="secondary" className="text-danger" onClick={() => askDeactivate(m)}>Deactivate</Button>
+                  ) : m.status === "disabled" ? (
+                    <Button size="sm" variant="secondary" onClick={() => setStatus(m, "reactivate")}>Reactivate</Button>
+                  ) : (
+                    <span className="inline-flex gap-2"><Button size="sm" variant="secondary" onClick={() => newLink(m)}>Get link</Button>
+                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirm({ m, action: "remove_invite", chats: 0 })}>Remove</Button></span>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -111,30 +142,85 @@ export function StaffSettings() {
           <thead className="border-b border-line bg-panel text-xs font-semibold text-muted"><tr><th className="px-4 py-3">Menu</th>{(["owner", "admin", "team_lead", "staff", "accounts"] as Role[]).map((r) => <th key={r} className="px-3 py-3">{ROLE_LABEL[r]}</th>)}</tr></thead>
           <tbody>{MATRIX.map((row) => <tr key={row[0]} className="border-b border-line last:border-0">{row.map((c, i) => <td key={i} className={i ? "px-3 py-2.5" : "px-4 py-2.5 font-semibold"}>{c}</td>)}</tr>)}</tbody>
         </table>
-        <p className="px-5 py-4 text-xs text-muted">Owner and Admin must use 2-step verification. Deactivated staff: their chats stay and can be reassigned.</p>
+        <p className="px-5 py-4 text-xs text-muted">Owner and Admin must use 2-step verification. Deactivated staff cannot sign in; their chat history stays, and they can be reactivated at any time.</p>
       </Card>
       <InviteDialog open={invite} teams={teams} onClose={() => { setInvite(false); load(); }} />
+      {link ? <Dialog open onClose={() => setLink(null)} title={`Setup link for ${link.name}`}><SetupLink {...link} /></Dialog> : null}
+      {confirm ? (
+        <ConfirmDialog key={confirm.m.id + confirm.action} {...confirm} onClose={() => setConfirm(null)} onConfirm={(release) => setStatus(confirm.m, confirm.action, release)} />
+      ) : null}
       {teamEdit ? <TeamDialog team={teamEdit === "new" ? null : teamEdit} members={members} tm={tm} onClose={() => { setTeamEdit(null); load(); }} /> : null}
     </div>
   );
 }
 
+/** The one-time link a new staff member opens to set their own password. */
+function SetupLink({ name, phone, link }: { name: string; phone: string | null; link: string }) {
+  const [copied, setCopied] = useState(false);
+  const text = `Hi ${name}, you have been added to MTB Inbox. Open this link to set your password (valid for 24 hours): ${link}`;
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <p>Send this link to {name}. They open it, set their own password and they are in. It works once and expires after 24 hours; use <b>Get link</b> in the staff list for a new one.</p>
+      <Input readOnly aria-label="Setup link" value={link} onFocus={(e) => e.target.select()} />
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={async () => { await navigator.clipboard.writeText(link); setCopied(true); }}>{copied ? "Copied" : "Copy link"}</Button>
+        <a className="inline-flex h-11 items-center rounded-lg border border-input bg-white px-4 text-sm font-semibold hover:bg-panel md:h-10" target="_blank" rel="noreferrer"
+          href={`https://wa.me/${phone ?? ""}?text=${encodeURIComponent(text)}`}>Send on WhatsApp</a>
+      </div>
+    </div>
+  );
+}
+
+function ConfirmDialog({ m, action, chats, onClose, onConfirm }: { m: Member; action: "deactivate" | "remove_invite"; chats: number; onClose: () => void; onConfirm: (release: boolean) => void }) {
+  const [release, setRelease] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const go = () => { setBusy(true); onConfirm(release); };
+  if (action === "remove_invite") return (
+    <Dialog open onClose={onClose} title={`Remove ${m.display_name}?`} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="danger" disabled={busy} onClick={go}>Remove</Button></>}>
+      <p className="text-sm">{m.display_name} ({m.email}) has not joined yet. Removing deletes this entry and their setup link stops working. This cannot be undone, but you can add them again.</p>
+    </Dialog>
+  );
+  return (
+    <Dialog open onClose={onClose} title={`Deactivate ${m.display_name}?`} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="danger" disabled={busy} onClick={go}>Deactivate</Button></>}>
+      <div className="flex flex-col gap-3 text-sm">
+        <p>{m.display_name} will be signed out and cannot sign in again. Their chat history and notes stay. You can reactivate them at any time.</p>
+        {chats ? (
+          <label className="flex items-start gap-2 rounded-lg bg-panel p-3"><input type="checkbox" className="mt-0.5" checked={release} onChange={() => setRelease(!release)} />
+            <span>Hand over their {chats} open {chats === 1 ? "chat" : "chats"} to the team. Chats waiting for our reply go to <b>Needs staff</b>.</span></label>
+        ) : <p className="text-muted">They have no open chats.</p>}
+      </div>
+    </Dialog>
+  );
+}
+
 function InviteDialog({ open, teams, onClose }: { open: boolean; teams: Team[]; onClose: () => void }) {
   const me = useMe();
-  const [v, setV] = useState({ email: "", display_name: "", role: "staff", team_ids: [] as string[] });
+  const blank = { email: "", display_name: "", phone: "", role: "staff", team_ids: [] as string[] };
+  const [v, setV] = useState(blank);
   const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<{ name: string; phone: string | null; link: string } | null>(null);
   async function send() {
+    setBusy(true); setMsg("");
     const r = await fetch("/api/staff/invite", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(v) });
     const j = await r.json();
+    setBusy(false);
     if (!r.ok) return setMsg(j.error);
-    setMsg(`Invite emailed to ${v.email}.`);
-    setV({ email: "", display_name: "", role: "staff", team_ids: [] });
+    setDone({ name: v.display_name.trim() || v.email, phone: v.phone.replace(/\D/g, "") || null, link: j.link });
+    setV(blank);
   }
+  const close = () => { setMsg(""); setDone(null); onClose(); };
+  if (done) return (
+    <Dialog open={open} onClose={close} title={`${done.name} is added`} footer={<><Button variant="secondary" onClick={() => setDone(null)}>Add another</Button><Button onClick={close}>Done</Button></>}>
+      <SetupLink {...done} />
+    </Dialog>
+  );
   return (
-    <Dialog open={open} onClose={() => { setMsg(""); onClose(); }} title="Invite staff" footer={<Button onClick={send} disabled={!v.email}>Send invite</Button>}>
+    <Dialog open={open} onClose={close} title="Add staff" footer={<Button onClick={send} disabled={busy || !v.email.trim() || !v.display_name.trim()}>Add staff</Button>}>
       <div className="flex flex-col gap-3">
-        <Field label="Email" htmlFor="inv-email"><Input id="inv-email" type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} /></Field>
         <Field label="Name" htmlFor="inv-name"><Input id="inv-name" value={v.display_name} onChange={(e) => setV({ ...v, display_name: e.target.value })} /></Field>
+        <Field label="Email" htmlFor="inv-email" hint="They sign in with this email."><Input id="inv-email" type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} /></Field>
+        <Field label="WhatsApp number (optional)" htmlFor="inv-phone" hint="To send them the setup link on WhatsApp."><Input id="inv-phone" inputMode="tel" placeholder="60123456789" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} /></Field>
         <Field label="Role" htmlFor="inv-role">
           <Select id="inv-role" value={v.role} onChange={(e) => setV({ ...v, role: e.target.value })}>
             {(Object.keys(ROLE_LABEL) as Role[]).filter((r) => me.role === "owner" || !["owner", "admin"].includes(r)).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
@@ -144,7 +230,7 @@ function InviteDialog({ open, teams, onClose }: { open: boolean; teams: Team[]; 
           {teams.map((t) => <label key={t.id} className="mr-3 inline-flex items-center gap-1.5 text-sm"><input type="checkbox" checked={v.team_ids.includes(t.id)}
             onChange={() => setV({ ...v, team_ids: v.team_ids.includes(t.id) ? v.team_ids.filter((x) => x !== t.id) : [...v.team_ids, t.id] })} />{t.name}</label>)}
         </fieldset>
-        {msg ? <p role="status" className="text-sm">{msg}</p> : null}
+        {msg ? <p role="alert" className="text-sm text-danger">{msg}</p> : null}
       </div>
     </Dialog>
   );

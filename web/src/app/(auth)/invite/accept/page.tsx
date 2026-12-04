@@ -5,7 +5,7 @@ import { Field, Input } from "@/components/ui/input";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
 export default function AcceptInvitePage() {
-  const [ready, setReady] = useState<"loading" | "ok" | "bad">("loading");
+  const [ready, setReady] = useState<"loading" | "link" | "ok" | "bad">("loading");
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [error, setError] = useState("");
@@ -16,6 +16,8 @@ export default function AcceptInvitePage() {
       const sb = supabaseBrowser();
       const hash = new URLSearchParams(window.location.hash.slice(1));
       const code = new URLSearchParams(window.location.search).get("code");
+      // A setup link from "Add staff": wait for a button press before using it (see `begin`).
+      if (new URLSearchParams(window.location.search).get("token_hash")) return setReady("link");
       if (hash.get("access_token") && hash.get("refresh_token")) {
         const { error: e } = await sb.auth.setSession({ access_token: hash.get("access_token")!, refresh_token: hash.get("refresh_token")! });
         history.replaceState(null, "", window.location.pathname);
@@ -29,6 +31,15 @@ export default function AcceptInvitePage() {
       }
     })();
   }, []);
+
+  async function begin() {
+    const q = new URLSearchParams(window.location.search);
+    setBusy(true);
+    const { error: e } = await supabaseBrowser().auth.verifyOtp({ token_hash: q.get("token_hash")!, type: q.get("type") === "recovery" ? "recovery" : "invite" });
+    history.replaceState(null, "", window.location.pathname);
+    setBusy(false);
+    setReady(e ? "bad" : "ok");
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -44,7 +55,16 @@ export default function AcceptInvitePage() {
   }
 
   if (ready === "loading") return <p className="text-sm text-muted">Checking your invite…</p>;
-  if (ready === "bad") return <p role="alert" className="text-sm text-danger">This invite link is invalid or expired. Ask your admin for a new invite.</p>;
+  if (ready === "link") return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <h1 className="text-xl font-bold text-ink">Welcome to MTB Inbox</h1>
+        <p className="mt-1 text-sm text-muted">You have been added to the team. Continue to set your own password.</p>
+      </div>
+      <Button size="lg" onClick={begin} disabled={busy}>Continue</Button>
+    </div>
+  );
+  if (ready === "bad") return <p role="alert" className="text-sm text-danger">This invite link is invalid or expired. Ask your admin for a new link.</p>;
   return (
     <form onSubmit={submit} className="flex flex-col gap-4" aria-label="Set your password">
       <div>
