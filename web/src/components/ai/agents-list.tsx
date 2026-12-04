@@ -65,7 +65,7 @@ export function AgentsList() {
           <Link href="/ai/new" className="no-underline">
             <Card className="flex h-full flex-col items-center justify-center gap-1 border-dashed p-5 text-center text-ink">
               <p className="font-semibold">Agent for a new package</p>
-              <p className="text-sm text-muted">Pick a TravelBoost product, upload the itinerary</p>
+              <p className="text-sm text-muted">Pick a package from the CRM, upload the itinerary</p>
             </Card>
           </Link>
         ) : null}

@@ -8,8 +8,9 @@ import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Card } from "@/components/ui/misc";
 import { useDirectory } from "@/lib/directory";
 import { callFunction } from "@/lib/functions";
+import { destinationFromPackage, keywordsFromDestination, type PackageSummary } from "@/lib/packages";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { cn } from "@/lib/utils";
+import { cn, fmtDate } from "@/lib/utils";
 import { AgentAvatar } from "./common";
 
 const STEPS = ["Package", "Name & avatar", "Knowledge", "Test", "Approve"];
@@ -25,6 +26,24 @@ export function NewAgentWizard() {
   const [step, setStep] = useState(Number(params.get("step") ?? (params.get("agent") ? 2 : 0)));
   const [pkg, setPkg] = useState({ products: "", destination: "", team: "", keywords: "" });
   const [check, setCheck] = useState<{ ok: boolean; text: string } | null>(null);
+  // Packages from the connected booking system (TravelCRM today), to pick from instead of typing an ID.
+  const [catalogue, setCatalogue] = useState<{ source: string; listable: boolean; packages: PackageSummary[] } | null>(null);
+  const [catErr, setCatErr] = useState("");
+  const [pkgSearch, setPkgSearch] = useState("");
+  useEffect(() => {
+    callFunction<{ source: string; listable: boolean; packages: PackageSummary[] }>("tb-webhook", { action: "packages" })
+      .then(setCatalogue).catch((e) => setCatErr((e as Error).message));
+  }, []);
+  const chosen = pkg.products.split(",").map((x) => x.trim()).filter(Boolean);
+  function togglePackage(p: PackageSummary) {
+    const next = chosen.includes(p.product_id) ? chosen.filter((x) => x !== p.product_id) : [...chosen, p.product_id];
+    const first = catalogue?.packages.find((x) => x.product_id === next[0]);
+    // The first package picked names the destination and suggests the router keywords, unless they were typed already.
+    const dest = pkg.destination.trim() || (first ? destinationFromPackage(first.name) : "");
+    setPkg({ ...pkg, products: next.join(", "), destination: dest, keywords: pkg.keywords.trim() || keywordsFromDestination(dest).join(", ") });
+    setCheck(null);
+  }
+  const source = catalogue?.source ?? "the booking system";
   const [look, setLook] = useState({ name: "", colour: COLOURS[0], staff: "" });
   const [knowledge, setKnowledge] = useState("");
   const [pastChats, setPastChats] = useState("");
@@ -60,10 +79,10 @@ export function NewAgentWizard() {
 
   async function checkProducts() {
     const ids = pkg.products.split(",").map((s) => s.trim()).filter(Boolean);
-    if (!ids.length) return setCheck({ ok: false, text: "Enter at least one TravelBoost product ID." });
+    if (!ids.length) return setCheck({ ok: false, text: "Enter at least one package ID." });
     try {
       const r = await callFunction<{ product: { name: string; destination: string } | null; dates_next_month: number; mode: string }>("tb-webhook", { action: "product", product_id: ids[0] });
-      if (!r.product) return setCheck({ ok: false, text: `TravelBoost has no product ${ids[0]}.` });
+      if (!r.product) return setCheck({ ok: false, text: `${source} has no package ${ids[0]}.` });
       setCheck({ ok: true, text: `${r.product.name} · ${r.dates_next_month} departures next month${r.mode === "mock" ? " (mock data)" : ""}` });
       if (!pkg.destination) setPkg((p) => ({ ...p, destination: r.product!.destination }));
     } catch (e) { setCheck({ ok: false, text: (e as Error).message }); }
@@ -135,8 +154,35 @@ export function NewAgentWizard() {
         {step === 0 ? (
           <>
             <h2 className="font-semibold">Which package will this agent handle?</h2>
-            <p className="text-sm text-muted">Pick products from TravelBoost. Dates, prices and seats are pulled straight from there.</p>
-            <Field label="TravelBoost product IDs" htmlFor="w-prod"><div className="flex gap-2"><Input id="w-prod" placeholder="tb-semporna" value={pkg.products} onChange={(e) => setPkg({ ...pkg, products: e.target.value })} /><Button variant="secondary" onClick={checkProducts}>Check</Button></div></Field>
+            <p className="text-sm text-muted">Pick the package from {source}. Dates, prices and seats are pulled straight from there every time a customer asks.</p>
+            {catalogue?.listable ? (
+              <div className="flex flex-col gap-2">
+                <label htmlFor="w-pkg-search" className="text-sm font-semibold">Package{chosen.length ? ` · ${chosen.length} selected` : ""}</label>
+                <Input id="w-pkg-search" type="search" placeholder={`Search ${catalogue.packages.length} packages in ${source}`} value={pkgSearch} onChange={(e) => setPkgSearch(e.target.value)} />
+                <ul className="max-h-72 overflow-y-auto rounded-lg border border-input" aria-label="Packages">
+                  {catalogue.packages.filter((p) => !pkgSearch.trim() || p.name.toLowerCase().includes(pkgSearch.trim().toLowerCase()) || chosen.includes(p.product_id)).map((p) => {
+                    const on = chosen.includes(p.product_id);
+                    return (
+                      <li key={p.product_id}>
+                        <label className={cn("flex cursor-pointer items-center gap-3 border-b border-line px-3 py-2.5 text-sm last:border-b-0", on && "bg-brand-soft")}>
+                          <input type="checkbox" className="h-4 w-4 accent-[#0E7C66]" checked={on} onChange={() => togglePackage(p)} />
+                          <span className="min-w-0 flex-1"><span className={cn("block truncate", on && "font-semibold")}>{p.name}</span>
+                            <span className="block text-xs text-muted">{p.upcoming_dates} {p.upcoming_dates === 1 ? "date" : "dates"} · {fmtDate(p.first_date)} to {fmtDate(p.last_date)}{p.price_adult_from ? ` · from RM${p.price_adult_from.toLocaleString("en-MY")}` : ""}</span></span>
+                          <span className="shrink-0 text-xs text-faint">ID {p.product_id}</span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                  {catalogue.packages.length === 0 ? <li className="p-4 text-sm text-muted">{source} has no packages with future dates.</li> : null}
+                </ul>
+                <p className="text-xs text-muted">Tick more than one if the same agent should handle several packages.</p>
+              </div>
+            ) : (
+              <>
+                {catErr ? <p className="text-sm text-danger">Could not load the package list: {catErr}. Type the package ID instead.</p> : catalogue ? <p className="text-sm text-muted">{source} does not provide a package list, so type the package ID.</p> : <p className="text-sm text-muted">Loading packages…</p>}
+                <Field label="Package IDs" htmlFor="w-prod" hint="Comma separated"><div className="flex gap-2"><Input id="w-prod" value={pkg.products} onChange={(e) => setPkg({ ...pkg, products: e.target.value })} /><Button variant="secondary" onClick={checkProducts}>Check</Button></div></Field>
+              </>
+            )}
             {check ? <p className={check.ok ? "text-sm text-success" : "text-sm text-danger"}>{check.text}</p> : null}
             <Field label="Destination name" htmlFor="w-dest"><Input id="w-dest" value={pkg.destination} onChange={(e) => setPkg({ ...pkg, destination: e.target.value })} /></Field>
             <Field label="Router keywords" htmlFor="w-kw" hint="Comma separated, e.g. semporna, mabul, sipadan"><Input id="w-kw" value={pkg.keywords} onChange={(e) => setPkg({ ...pkg, keywords: e.target.value })} /></Field>
@@ -203,7 +249,7 @@ export function NewAgentWizard() {
           <>
             <h2 className="font-semibold">Approve to go live</h2>
             <ul className="text-sm">
-              <li>{pkg.products ? "✓" : "✗"} TravelBoost products linked</li>
+              <li>{pkg.products ? "✓" : "✗"} Package linked</li>
               <li>{itins.some((i) => i.status === "active") ? "✓ Itinerary active, all questions answered" : "○ No active itinerary yet (optional but recommended)"}</li>
               <li className={allPass ? "text-success" : "text-danger"}>{allPass ? "✓" : "✗"} Tests {tests ? `${tests.passed}/${tests.total}` : "not run"}: need 25/25 before going live</li>
             </ul>
