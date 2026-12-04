@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { finishedParts, malaysianWords, splitReplies } from "./prompt.ts";
+import { finishedParts, malaysianWords, splitReplies, whatsappFormat } from "./prompt.ts";
 
 Deno.test("drops an English planning note before the Malay reply", () => {
   const r = splitReplies("Rules say one month at a time. The customer hasn't given a specific month, so I'll ask for it.\n\nSalam, saya Nura 😊\n---\nBulan apa yang cik berminat?");
@@ -29,4 +29,9 @@ Deno.test("streaming: a message counts as finished only once its separator has a
   // An English planning note is dropped here exactly as it is in the final split, so the counts stay aligned.
   assertEquals(finishedParts("The customer asked for March, so I will list dates.\n\nAda tuan.\n---\nHarga"), ["Ada tuan."]);
   assertEquals(splitReplies("Ada tuan.\n---\nHarga RM1,499.\n---\nTarikh mana?").slice(2), ["Tarikh mana?"]);
+});
+
+Deno.test("markdown bold and headings become WhatsApp bold", () => {
+  assertEquals(whatsappFormat("**Domestik**\n- KK & Kundasang: RM1,499\n\n## Vietnam\n*sudah betul*"), "*Domestik*\n- KK & Kundasang: RM1,499\n\n*Vietnam*\n*sudah betul*");
+  assertEquals(splitReplies("**Jepun**\n- Tokyo"), ["*Jepun*\n- Tokyo"]);
 });
