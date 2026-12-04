@@ -86,7 +86,7 @@ export const TOOL_DEFS: ToolDef[] = [
   },
   {
     name: "send_itinerary_pdf", strict: true,
-    description: "Send the itinerary PDF of a product to the customer.",
+    description: "Attach the itinerary file (PDF) of a package to your reply, so the customer receives the document in WhatsApp. Pass the package ID, or an empty string for your own package.",
     input_schema: { type: "object", additionalProperties: false, required: ["product_id"], properties: { product_id: { type: "string" } } },
   },
 ];
@@ -108,6 +108,17 @@ export interface Effects {
 
 export function newEffects(): Effects {
   return { labels: [], followups: [], attachments: [], toolEvents: [], toolCalls: [], keyDetails: {} };
+}
+
+const FILE_MIME: Record<string, string> = {
+  pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
+  doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+};
+
+/** The name the customer sees on the document: "Itinerari KK & Kundasang - Muslimtravelbug.pdf". */
+export function itineraryFileName(destination: string | null | undefined, ext: string): string {
+  const d = (destination ?? "").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+  return `Itinerari${d ? ` ${d}` : ""} - Muslimtravelbug.${ext}`;
 }
 
 export interface ToolContext {
@@ -222,11 +233,16 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       summary = `schedule_followup · ${input.step_key}`;
       break;
     case "send_itinerary_pdf": {
-      const { data: itin } = await db().from("itineraries").select("file_path, file_name").eq("company_id", ctx.companyId)
-        .eq("travelboost_product_id", input.product_id || ctx.agent.travelboost_product_ids[0]).eq("status", "active").order("created_at", { ascending: false }).limit(1).maybeSingle();
-      if (!itin?.file_path) { out = { error: "No itinerary PDF uploaded for this product yet. Offer to have staff send it." }; summary = "send_itinerary_pdf · none"; break; }
-      e.attachments.push({ path: itin.file_path, mime: itin.file_path.endsWith(".pdf") ? "application/pdf" : "application/octet-stream", filename: itin.file_name ?? "itinerary.pdf" });
-      out = { ok: true, note: "The PDF will be sent with your reply." };
+      // The file the team uploaded for this package; without a matching package ID, this agent's own latest file.
+      const pick = (col: string, val: string) => db().from("itineraries").select("file_path, file_name").eq("company_id", ctx.companyId)
+        .eq(col, val).eq("status", "active").not("file_path", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      let itin = input.product_id ? (await pick("travelboost_product_id", String(input.product_id))).data : null;
+      if (!itin) itin = (await pick("agent_id", ctx.agent.id)).data;
+      if (!itin?.file_path) { out = { error: "No itinerary file uploaded for this package yet. Give the day-by-day summary in text and offer to have staff send the file." }; summary = "send_itinerary_pdf · none"; break; }
+      if (e.attachments.some((a) => a.path === itin!.file_path)) { out = { ok: true, note: "Already attached to this reply." }; summary = "send_itinerary_pdf · already attached"; break; }
+      const ext = (itin.file_path.split(".").pop() ?? "pdf").toLowerCase();
+      e.attachments.push({ path: itin.file_path, mime: FILE_MIME[ext] ?? "application/octet-stream", filename: itineraryFileName(ctx.agent.destination, ext) });
+      out = { ok: true, note: "The file is sent to the customer right after your text messages. Tell them briefly that you are attaching it; do not paste a link." };
       summary = `send_itinerary_pdf · ${itin.file_name}`;
       break;
     }
