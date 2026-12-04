@@ -24,6 +24,8 @@ export function MorningReport() {
   const [edit, setEdit] = useState<Record<string, any>>({});
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState("");
+  const [bulk, setBulk] = useState<"" | "approve" | "reject">("");
+  const [confirmAll, setConfirmAll] = useState<"" | "approve" | "reject">("");
 
   useEffect(() => {
     sb.from("night_reports").select("report_date").order("report_date", { ascending: false }).limit(30).then(({ data }) => {
@@ -36,7 +38,8 @@ export function MorningReport() {
     if (!date) return;
     const { data } = await sb.from("night_reports").select("*").eq("report_date", date).maybeSingle();
     setRep(data as Report | null);
-    const { data: s } = await sb.from("suggestions").select("*").or(data ? `night_report_id.eq.${data.id},and(kind.eq.question,status.eq.pending)` : "kind.eq.question").order("created_at");
+    // Everything still waiting (from any night) plus what was decided or applied in this report.
+    const { data: s } = await sb.from("suggestions").select("*").or(data ? `night_report_id.eq.${data.id},status.eq.pending` : "status.eq.pending").order("created_at", { ascending: false });
     setSugs((s ?? []) as Sug[]);
   }, [sb, date]);
   useEffect(() => { load(); }, [load]);
@@ -48,9 +51,35 @@ export function MorningReport() {
     load();
   }
 
+  /** One label per suggestion: what actually happened to it. */
+  function outcome(s: Sug): { text: string; tone: "success" | "danger" | "neutral" } | null {
+    if (s.status === "pending") return null;
+    if (s.payload?.dropped_reason) return { text: "Not applied: failed tests", tone: "danger" };
+    if (s.status === "rolled_back") return { text: "Rolled back", tone: "neutral" };
+    if (s.status === "rejected") return { text: "Rejected", tone: "neutral" };
+    return { text: s.auto_applied ? "Applied automatically" : "Approved", tone: "success" };
+  }
+
+  /** Reject or approve every waiting suggestion that needs no typing (answers are approved one by one). */
+  async function decideAll(decision: "approve" | "reject") {
+    const list = waiting.filter((s) => decision === "reject" || s.kind !== "official_answer");
+    setBulk(decision);
+    let failed = 0;
+    for (const s of list) {
+      const { error } = await sb.rpc("rpc_decide_suggestion", { p_id: s.id, p_decision: decision, p_payload: null });
+      if (error) failed++;
+    }
+    setBulk("");
+    setConfirmAll("");
+    setMsg(`${list.length - failed} ${decision === "approve" ? "approved" : "rejected"}${failed ? `, ${failed} could not be changed` : ""}.`);
+    load();
+  }
+
   const sm = rep?.summary ?? {};
+  const canDecide = (s: Sug) => admin || (me.role === "team_lead" && s.kind === "staff");
   const questions = sugs.filter((s) => s.kind === "question" && s.status === "pending");
-  const others = sugs.filter((s) => s.kind !== "question");
+  const waiting = sugs.filter((s) => s.kind !== "question" && s.status === "pending");
+  const decided = sugs.filter((s) => s.kind !== "question" && s.status !== "pending");
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -67,20 +96,35 @@ export function MorningReport() {
             <Stat label="Unanswered questions" value={sm.unanswered_questions ?? 0} />
             <Stat label="Needs-staff leads nobody touched" value={sm.untouched_needs_staff ?? 0} tone={sm.untouched_needs_staff ? "warn" : undefined} />
           </div>
-          {sm.insights?.length ? <Card className="p-5 text-sm"><h2 className="font-semibold">What made the difference</h2><ul className="mt-2 list-disc pl-5">{sm.insights.map((i: string) => <li key={i}>{i}</li>)}</ul></Card> : null}
+          {sm.insights?.length ? <Card className="p-5 text-sm"><h2 className="font-semibold">Deposit or no deposit: what differed</h2><ul className="mt-2 list-disc pl-5">{sm.insights.map((i: string) => <li key={i}>{i}</li>)}</ul></Card> : null}
           <Card>
-            <CardHeader title="Suggestions for you to approve" />
+            <CardHeader title={`Waiting for your decision${waiting.length ? ` (${waiting.length})` : ""}`} description="From this night and earlier ones. Nothing here changes the bot until you approve it."
+              action={admin && waiting.length > 1 ? (
+                confirmAll ? (
+                  <span className="flex flex-wrap items-center gap-2 text-sm">
+                    <span>{confirmAll === "reject" ? `Reject all ${waiting.length}?` : `Approve all ${waiting.filter((s) => s.kind !== "official_answer").length}?`}</span>
+                    <Button size="sm" variant="ghost" disabled={bulk !== ""} onClick={() => setConfirmAll("")}>Cancel</Button>
+                    <Button size="sm" disabled={bulk !== ""} onClick={() => decideAll(confirmAll)}>{bulk ? "Working…" : "Yes"}</Button>
+                  </span>
+                ) : (
+                  <span className="flex gap-2">
+                    <Button size="sm" variant="ghost" onClick={() => setConfirmAll("reject")}>Reject all</Button>
+                    <Button size="sm" variant="secondary" onClick={() => setConfirmAll("approve")}>Approve all</Button>
+                  </span>
+                )
+              ) : null} />
             <ul className="divide-y divide-line">
-              {others.length === 0 ? <li className="px-5 py-6 text-center text-sm text-muted">Nothing to approve.</li> : null}
-              {others.map((s) => (
+              {waiting.length === 0 ? <li className="px-5 py-6 text-center text-sm text-muted">Nothing is waiting.</li> : null}
+              {waiting.map((s) => (
                 <li key={s.id} className="flex flex-col gap-2 px-5 py-4 text-sm">
                   <div className="flex flex-wrap items-center gap-2"><Badge tone="info">{KIND_LABEL[s.kind] ?? s.kind}</Badge><strong>{s.title}</strong>
-                    {s.auto_applied ? <Badge tone="success">applied directly</Badge> : null}{s.status !== "pending" ? <Badge>{s.status.replace("_", " ")}</Badge> : null}</div>
+                    {Number(s.payload?.nights) > 1 ? <span className="text-xs text-muted">seen {s.payload.nights} nights in a row</span> : null}
+                    {outcome(s) ? <Badge tone={outcome(s)!.tone}>{outcome(s)!.text}</Badge> : null}</div>
                   {s.kind === "official_answer" ? (edit[s.id] ? <Textarea aria-label="Edit answer" value={edit[s.id].answer} onChange={(e) => setEdit({ ...edit, [s.id]: { ...edit[s.id], answer: e.target.value } })} /> : <p className="text-body">{s.payload.answer}</p>) : null}
                   {s.kind === "style" ? <ul className="list-disc pl-5">{(s.payload.additions ?? []).map((a: any) => <li key={a.rule}>{a.rule}</li>)}</ul> : null}
-                  {s.payload.dropped_reason ? <p className="text-danger">Dropped: {s.payload.dropped_reason}</p> : null}
+                  {s.payload.dropped_reason ? <p className="text-danger">Reason: {s.payload.dropped_reason}</p> : null}
                   {s.evidence?.length ? <p className="text-xs text-muted">Evidence: {s.evidence.map((e: any) => typeof e === "string" ? `"${e}"` : e.conversation_id ? <Link key={e.conversation_id} href={`/inbox?c=${e.conversation_id}`} className="mr-2">chat</Link> : JSON.stringify(e)).map((x, i) => <span key={i}>{x} </span>)}</p> : null}
-                  {admin || (me.role === "team_lead" && s.kind === "staff") ? (
+                  {canDecide(s) ? (
                     <div className="flex flex-wrap gap-2">
                       {s.status === "pending" ? <>
                         <Button size="sm" variant="ghost" onClick={() => decide(s, "reject")}>Reject</Button>
@@ -94,6 +138,34 @@ export function MorningReport() {
               ))}
             </ul>
           </Card>
+          {decided.length ? (
+            <Card>
+              <CardHeader title="Already handled in this report" />
+              <ul className="divide-y divide-line">
+                {decided.map((s) => (
+                <li key={s.id} className="flex flex-col gap-2 px-5 py-4 text-sm">
+                  <div className="flex flex-wrap items-center gap-2"><Badge tone="info">{KIND_LABEL[s.kind] ?? s.kind}</Badge><strong>{s.title}</strong>
+                    {Number(s.payload?.nights) > 1 ? <span className="text-xs text-muted">seen {s.payload.nights} nights in a row</span> : null}
+                    {outcome(s) ? <Badge tone={outcome(s)!.tone}>{outcome(s)!.text}</Badge> : null}</div>
+                  {s.kind === "official_answer" ? (edit[s.id] ? <Textarea aria-label="Edit answer" value={edit[s.id].answer} onChange={(e) => setEdit({ ...edit, [s.id]: { ...edit[s.id], answer: e.target.value } })} /> : <p className="text-body">{s.payload.answer}</p>) : null}
+                  {s.kind === "style" ? <ul className="list-disc pl-5">{(s.payload.additions ?? []).map((a: any) => <li key={a.rule}>{a.rule}</li>)}</ul> : null}
+                  {s.payload.dropped_reason ? <p className="text-danger">Reason: {s.payload.dropped_reason}</p> : null}
+                  {s.evidence?.length ? <p className="text-xs text-muted">Evidence: {s.evidence.map((e: any) => typeof e === "string" ? `"${e}"` : e.conversation_id ? <Link key={e.conversation_id} href={`/inbox?c=${e.conversation_id}`} className="mr-2">chat</Link> : JSON.stringify(e)).map((x, i) => <span key={i}>{x} </span>)}</p> : null}
+                  {canDecide(s) ? (
+                    <div className="flex flex-wrap gap-2">
+                      {s.status === "pending" ? <>
+                        <Button size="sm" variant="ghost" onClick={() => decide(s, "reject")}>Reject</Button>
+                        {s.kind === "official_answer" ? <Button size="sm" variant="secondary" onClick={() => setEdit({ ...edit, [s.id]: edit[s.id] ? undefined : { ...s.payload } })}>Edit</Button> : null}
+                        <Button size="sm" onClick={() => decide(s, "approve", edit[s.id])}>Approve</Button>
+                      </> : null}
+                      {s.auto_applied && s.status === "approved" ? <Button size="sm" variant="secondary" onClick={() => decide(s, "rollback")}>Roll back</Button> : null}
+                    </div>
+                  ) : null}
+                </li>
+                ))}
+              </ul>
+            </Card>
+          ) : null}
         </>
       )}
       <Card>

@@ -127,7 +127,6 @@ insert into public.knowledge_docs (company_id, scope, section, version, status, 
 - Mesej pendek, satu idea satu mesej, maksimum 2–4 mesej setiap giliran.
 - Petik soalan pelanggan dan jawab satu persatu.
 - Emoji sekali sahaja, dalam ucapan salam.
-- Akhiri setiap mesej dengan soalan yang membawa ke arah tempahan.
 - Jangan sebut musim hujan atau cuaca buruk.
 - Nyatakan staf mana yang akan semak dan bila.', now()),
 ('00000000-0000-0000-0000-000000000001','company','about',1,'active','seed',
