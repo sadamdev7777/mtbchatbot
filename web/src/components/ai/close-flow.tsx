@@ -125,9 +125,9 @@ export function CloseFlowEditor({ agentId, agentName, stored, admin, onChanged }
 
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-semibold">Hand over to staff when</legend>
-          <Toggle label="The customer asks for a discount" checked={flow.handover.discount} disabled={!admin} onChange={(v) => setHandover({ discount: v })} />
-          <Toggle label="The booking offers were not taken up" checked={flow.handover.offers_ignored} disabled={!admin} onChange={(v) => setHandover({ offers_ignored: v })} />
-          <Toggle label="The group is large" checked={flow.handover.large_group !== null} disabled={!admin} onChange={(v) => setHandover({ large_group: v ? 10 : null })} />
+          <span className="flex items-center gap-3 text-sm"><Toggle label="The customer asks for a discount" checked={flow.handover.discount} disabled={!admin} onChange={(v) => setHandover({ discount: v })} /><span aria-hidden="true">The customer asks for a discount</span></span>
+          <span className="flex items-center gap-3 text-sm"><Toggle label="The booking offers were not taken up" checked={flow.handover.offers_ignored} disabled={!admin} onChange={(v) => setHandover({ offers_ignored: v })} /><span aria-hidden="true">The booking offers were not taken up</span></span>
+          <span className="flex items-center gap-3 text-sm"><Toggle label="The group is large" checked={flow.handover.large_group !== null} disabled={!admin} onChange={(v) => setHandover({ large_group: v ? 10 : null })} /><span aria-hidden="true">The group is large</span></span>
           {flow.handover.large_group !== null ? (
             <Field label="Large group starts at (travellers)" htmlFor="cf-group">
               <Select id="cf-group" value={flow.handover.large_group} disabled={!admin} onChange={(e) => setHandover({ large_group: Number(e.target.value) })}>
