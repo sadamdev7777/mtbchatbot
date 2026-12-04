@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { Avatar } from "@/components/ui/misc";
 import { MeProvider } from "@/components/shell/me-context";
 import { NotificationCenter } from "@/components/shell/notification-center";
@@ -57,11 +57,6 @@ export function AppShell({ me, children }: { me: Me; children: React.ReactNode }
     router.replace("/login");
   }
 
-  // Phone: three tabs. Everything not listed here is a desktop screen.
-  const mobileNav = (me.role === "accounts"
-    ? [{ key: "payments", label: "Payments", href: "/payments" }]
-    : [{ key: "inbox", label: "Chats", href: "/inbox" }]
-  ).concat([{ key: "notifications", label: "Notifications", href: "/notifications" }, { key: "more", label: "More", href: "/more" }]);
   const PHONE_OK = ["/inbox", "/notifications", "/more", "/payments", "/settings/notifications"];
   const desktopOnly = !PHONE_OK.some((p) => pathname === p || pathname.startsWith(p + "/"));
   // On a phone the home screen is the chat list (or payments for accounts), never the dashboard.
@@ -128,26 +123,61 @@ export function AppShell({ me, children }: { me: Me; children: React.ReactNode }
             </>
           ) : children}
         </main>
-        <nav aria-label="Mobile menu" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
-          {mobileNav.map((it) => {
-            const on = pathname.startsWith(it.href);
-            return (
-              <Link key={it.key} href={it.href} aria-current={on ? "page" : undefined}
-                className={cn("relative flex min-h-14 flex-1 flex-col items-center justify-center text-xs font-semibold no-underline", on ? "text-brand" : "text-muted")}>
-                {it.label}
-                {it.key === "inbox" && badges.inbox ? <span className="absolute right-[22%] top-2 h-2 w-2 rounded-full bg-orange" aria-label={`${badges.inbox} need staff`} /> : null}
-                {it.key === "notifications" ? <UnreadDot /> : null}
-              </Link>
-            );
-          })}
-        </nav>
+        <Suspense fallback={null}><MobileNav role={me.role} needs={badges.inbox ?? 0} payments={badges.payments ?? 0} /></Suspense>
       </div>
       </NotificationsProvider>
     </MeProvider>
   );
 }
 
-function UnreadDot() {
+const ICONS: Record<string, React.ReactNode> = {
+  chats: <path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.9A8 8 0 1 1 21 12z" />,
+  needs: <><circle cx="12" cy="12" r="9" /><path d="M12 7v6" /><path d="M12 16.5v.5" /></>,
+  payments: <><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18" /></>,
+  bell: <><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6" /><path d="M10 19a2 2 0 0 0 4 0" /></>,
+  more: <><circle cx="5" cy="12" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="19" cy="12" r="1.4" /></>,
+};
+
+/** Phone bottom bar: Chats, Needs staff (with its count), More. Accounts get Payments and Notifications instead of chats. */
+function MobileNav({ role, needs, payments }: { role: Me["role"]; needs: number; payments: number }) {
+  const pathname = usePathname();
+  const tab = useSearchParams().get("tab");
   const { unread } = useNotifications();
-  return unread ? <span className="absolute right-[22%] top-2 h-2 w-2 rounded-full bg-orange" aria-label={`${unread} unread`} /> : null;
+  const inInbox = pathname.startsWith("/inbox");
+  const items = role === "accounts"
+    ? [
+      { key: "payments", label: "Payments", href: "/payments", on: pathname.startsWith("/payments"), count: payments },
+      { key: "bell", label: "Notifications", href: "/notifications", on: pathname.startsWith("/notifications"), count: unread },
+      { key: "more", label: "More", href: "/more", on: pathname.startsWith("/more"), count: 0 },
+    ]
+    : [
+      { key: "chats", label: "Chats", href: "/inbox", on: inInbox && tab !== "needs", count: 0 },
+      { key: "needs", label: "Needs staff", href: "/inbox?tab=needs", on: inInbox && tab === "needs", count: needs },
+      { key: "more", label: "More", href: "/more", on: pathname.startsWith("/more") || pathname.startsWith("/notifications"), count: 0 },
+    ];
+  return (
+    <nav aria-label="Mobile menu" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+      {items.map((it) => (
+        <Link key={it.key} href={it.href} aria-current={it.on ? "page" : undefined}
+          className={cn("relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold no-underline", it.on ? "text-brand" : "text-muted")}>
+          <span className="relative">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{ICONS[it.key]}</svg>
+            {it.count ? <span className={cn("absolute -right-3 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-bold", it.key === "needs" ? "bg-orange text-[#1D1302]" : "bg-brand text-white")}>{it.count > 99 ? "99+" : it.count}</span> : null}
+          </span>
+          <span>{it.label}{it.count ? <span className="sr-only">, {it.count}</span> : null}</span>
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** Bell for the top of the phone's chat list. */
+export function MobileBell() {
+  const { unread } = useNotifications();
+  return (
+    <Link href="/notifications" aria-label={`Notifications, ${unread} unread`} className="relative flex h-10 w-10 items-center justify-center rounded-lg text-body hover:bg-chip md:hidden">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{ICONS.bell}</svg>
+      {unread ? <span className="absolute right-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-orange px-1 text-[11px] font-bold text-[#1D1302]">{unread > 99 ? "99+" : unread}</span> : null}
+    </Link>
+  );
 }

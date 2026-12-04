@@ -47,6 +47,7 @@ export function MoreScreen() {
       ) : null}
 
       <Card className="flex flex-col divide-y divide-line text-[15px]">
+        <Link href="/notifications" className="flex min-h-12 items-center justify-between px-4 font-semibold no-underline">Notifications<span aria-hidden>›</span></Link>
         <Link href="/settings/notifications" className="flex min-h-12 items-center justify-between px-4 font-semibold no-underline">Notification settings<span aria-hidden>›</span></Link>
         {canOpen(me.role, "payments") ? <Link href="/payments" className="flex min-h-12 items-center justify-between px-4 font-semibold no-underline">Payment verification<span aria-hidden>›</span></Link> : null}
       </Card>

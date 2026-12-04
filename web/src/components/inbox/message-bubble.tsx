@@ -14,13 +14,29 @@ function Ticks({ status }: { status: string }) {
 
 function Media({ m }: { m: Message }) {
   const [url, setUrl] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(false);
   useEffect(() => {
     if (!m.media_path) return;
     supabaseBrowser().storage.from("media").createSignedUrl(m.media_path, 3600).then(({ data }) => setUrl(data?.signedUrl ?? null));
   }, [m.media_path]);
   if (!m.media_path) return <p className="text-xs italic text-muted">[{m.type}] media not available</p>;
   if (!url) return <p className="text-xs text-muted">Loading {m.type}…</p>;
-  if (m.type === "image" || m.type === "sticker") return <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={m.media_filename ?? "Image from chat"} className="max-h-64 rounded-md" /></a>;
+  if (m.type === "image" || m.type === "sticker") {
+    return (
+      <>
+        <button type="button" onClick={() => setZoom(true)} aria-label="Open image full screen" className="block"><img src={url} alt={m.media_filename ?? "Image from chat"} className="max-h-64 rounded-md" /></button>
+        {zoom ? (
+          <div role="dialog" aria-modal="true" aria-label="Image" className="fixed inset-0 z-[70] flex flex-col bg-black/95 pt-[env(safe-area-inset-top)]" onClick={() => setZoom(false)}>
+            <div className="flex justify-between p-2">
+              <a href={url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="flex h-11 items-center rounded-lg px-3 text-sm font-semibold text-white no-underline hover:text-white">Open original</a>
+              <button type="button" onClick={() => setZoom(false)} className="flex h-11 items-center rounded-lg px-3 text-sm font-semibold text-white">Close</button>
+            </div>
+            <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-2"><img src={url} alt={m.media_filename ?? "Image from chat"} className="max-h-full max-w-full object-contain" /></div>
+          </div>
+        ) : null}
+      </>
+    );
+  }
   if (m.type === "audio") return <audio controls src={url} className="max-w-full" />;
   if (m.type === "video") return <video controls src={url} className="max-h-64 rounded-md" />;
   return <a href={url} target="_blank" rel="noreferrer" className="text-sm font-semibold">📄 {m.media_filename ?? "Document"}</a>;
