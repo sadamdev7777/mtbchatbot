@@ -8,6 +8,7 @@ import { db } from "../_shared/db.ts";
 import { getCaller, handle, HttpError, json } from "../_shared/http.ts";
 import { getSecret, useReal } from "../_shared/integrations.ts";
 import { MockTravelBoost, travelBoostFor } from "../_shared/providers/travelboost.ts";
+import { TravelCrmSource } from "../_shared/providers/travelcrm.ts";
 import { handleTravelBoostEvent } from "./events.ts";
 
 export const MOCK_TB_SECRET = () => Deno.env.get("TRAVELBOOST_MOCK_SECRET") ?? "mock-travelboost-secret";
@@ -83,6 +84,13 @@ export const handler = handle(async (req) => {
     const tb = await travelBoostFor(caller.me.company_id);
     const customer = await tb.findCustomer(normalizePhone(contact.wa_id));
     return json({ ok: true, mode: tb.mode, bookings: customer?.bookings ?? [] });
+  }
+  if (body.action === "packages") {
+    // Every package with future dates, for the package picker when hiring an agent.
+    const tb = await travelBoostFor(caller.me.company_id);
+    const source = tb instanceof TravelCrmSource ? "TravelCRM" : tb.mode === "mock" ? "demo data" : "TravelBoost";
+    const packages = tb.listPackages ? await tb.listPackages() : null;
+    return json({ ok: true, source, listable: !!packages, packages: packages ?? [] });
   }
   if (body.action === "product" && body.product_id) {
     const tb = await travelBoostFor(caller.me.company_id);

@@ -64,7 +64,7 @@ export function AgentProfile({ id }: { id: string }) {
           <AgentAvatar name={a.name} colour={a.avatar_color} size={64} />
           <div className="min-w-0 flex-1">
             <h1 className="text-2xl font-bold">{a.name}</h1>
-            <p className="text-sm text-muted"><StatusPill status={a.status} /> · TravelBoost product: {a.travelboost_product_ids.join(", ") || "not linked"} · {a.destination}</p>
+            <p className="text-sm text-muted"><StatusPill status={a.status} /> · Package: {a.travelboost_product_ids.join(", ") || "not linked"} · {a.destination}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {admin && a.status !== "training" ? <Button variant="secondary" onClick={() => patch({ status: a.status === "live" ? "resting" : "live" })}>{a.status === "live" ? "Rest agent" : "Back on duty"}</Button> : null}
@@ -127,7 +127,7 @@ export function AgentProfile({ id }: { id: string }) {
                   <option value="">None</option>{dir.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></Field>
                 <Field label="Chat model" htmlFor="ag-model"><Select id="ag-model" value={a.model_chat ?? ""} disabled={!admin} onChange={(e) => patch({ model_chat: e.target.value || null })}>
                   <option value="">Company default (Claude Sonnet 5.5)</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5</option><option value="claude-opus-5-5">Claude Opus 5.5</option><option value="claude-haiku-5-5">Claude Haiku 5.5</option></Select></Field>
-                <Field label="TravelBoost product IDs (comma separated)" htmlFor="ag-prod"><Input id="ag-prod" defaultValue={a.travelboost_product_ids.join(", ")} disabled={!admin}
+                <Field label="Package IDs from the CRM (comma separated)" htmlFor="ag-prod"><Input id="ag-prod" defaultValue={a.travelboost_product_ids.join(", ")} disabled={!admin}
                   onBlur={(e) => patch({ travelboost_product_ids: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })} /></Field>
                 <Field label="Router keywords (comma separated)" htmlFor="ag-kw"><Input id="ag-kw" defaultValue={a.destination_keywords.join(", ")} disabled={!admin}
                   onBlur={(e) => patch({ destination_keywords: e.target.value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) })} /></Field>
@@ -144,7 +144,7 @@ export function AgentProfile({ id }: { id: string }) {
           <KnowledgeEditor scope="agent" agentId={a.id} defaultSections={["package", "hotels", "faq"]} />
           <Itineraries agentId={a.id} />
           <OfficialAnswers agentId={a.id} />
-          <Card className="p-5"><h2 className="font-semibold">Live data from TravelBoost</h2><p className="mt-1 text-sm text-muted">Dates, prices and seats are not stored here. {a.name} pulls them every time a customer asks.</p></Card>
+          <Card className="p-5"><h2 className="font-semibold">Live data from the CRM</h2><p className="mt-1 text-sm text-muted">Dates, prices and seats are not stored here. {a.name} pulls them every time a customer asks.</p></Card>
         </div>
       ) : null}
 
