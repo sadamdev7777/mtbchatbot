@@ -7,10 +7,10 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { STAGES, type Conversation } from "@/lib/types";
 import { labelStyle, cn, timeAgo } from "@/lib/utils";
 
-export type InboxTab = "mine" | "team" | "needs" | "unassigned" | "all";
+export type InboxTab = "mine" | "team" | "needs" | "bot" | "unassigned" | "all";
 const TABS: { key: InboxTab; label: string }[] = [
   { key: "mine", label: "Mine" }, { key: "team", label: "Team" }, { key: "needs", label: "Needs staff" },
-  { key: "unassigned", label: "Unassigned" }, { key: "all", label: "All" },
+  { key: "bot", label: "Bot" }, { key: "unassigned", label: "Unassigned" }, { key: "all", label: "All" },
 ];
 
 export interface ListFilters { channel: string; label: string; stage: string; agent: string; q: string; showClosed: boolean }
@@ -22,6 +22,7 @@ function applyTab(query: any, tab: InboxTab, me: { member_id: string; team_ids: 
     case "mine": return query.eq("holder_member_id", me.member_id);
     case "team": return me.team_ids.length ? query.in("team_id", me.team_ids) : query.eq("id", "00000000-0000-0000-0000-000000000000");
     case "needs": return query.eq("needs_staff", true);
+    case "bot": return query.eq("holder_type", "ai").eq("needs_staff", false);
     case "unassigned": return query.is("team_id", null).neq("holder_type", "staff");
     default: return query;
   }
@@ -44,8 +45,10 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
       .order("needs_staff", { ascending: false })
       .order("last_message_at", { ascending: false, nullsFirst: false })
       .limit(200);
-    q = applyTab(q, tab, me);
-    if (!f.showClosed) q = q.neq("status", "closed");
+    // A search looks through every chat, closed ones too: the tab only narrows the list while browsing.
+    const searching = !!f.q.trim();
+    if (!searching) q = applyTab(q, tab, me);
+    if (!f.showClosed && !searching) q = q.neq("status", "closed");
     if (f.channel) q = q.eq("channel_id", f.channel);
     if (f.stage) q = q.eq("stage", f.stage);
     if (f.agent) q = q.eq("agent_id", f.agent);
@@ -58,7 +61,7 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
     if (f.label) list = list.filter((r) => r.conversation_labels.some((l) => l.label_id === f.label));
     setRows(list);
     // tab counts (open chats only)
-    const entries = await Promise.all(TABS.filter((t) => t.key !== "all").map(async (t) => {
+    const entries = await Promise.all(TABS.map(async (t) => {
       const { count } = await applyTab(sb.from("conversations").select("id", { count: "exact", head: true }).neq("status", "closed"), t.key, me);
       return [t.key, count ?? 0] as const;
     }));
@@ -99,6 +102,7 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
         <label htmlFor="q" className="sr-only">Search chats</label>
         <input id="q" type="search" placeholder="Search name or number" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })}
           className="h-10 rounded-lg border border-input px-3 text-sm" />
+        {f.q.trim() ? <p className="text-xs text-muted">Searching all chats, closed ones too.</p> : null}
         <div role="tablist" aria-label="Filter chats" className="flex flex-wrap gap-1.5">
           {TABS.map((t) => {
             const on = tab === t.key;
