@@ -39,8 +39,8 @@ export const DEFAULT_OPENING: Opening = {
     { key: "greet", on: true, text: "Assalamualaikum & hi, saya {nama ejen} dari customer service Muslimtravelbug 🤗✨" },
     { key: "confirm", on: true, text: "Berminat dengan pakej {pakej} untuk {bilangan} ya? Baik, sebentar ya saya semakkan untuk tarikh tersebut." },
     { key: "seats", on: true, text: "Baik puan, untuk tarikh tersebut kita masih ada tempat kosong untuk jumlah pax puan." },
-    { key: "itinerary", on: true, text: "" },
-    { key: "value", on: true, text: "Boleh tengok dulu ya details itinerari kami. Saya sertakan sekali itinerari penuh di bawah." },
+    { key: "itinerary", on: true, text: "Saya sertakan sekali flyers itinerari ya, supaya banyak warna-warni, senang nak decide :)" },
+    { key: "value", on: true, text: "Boleh tengok dulu ya details itinerari kami." },
     { key: "ask_price", on: true, text: "Jelas tak puan? Puan berminat untuk saya teruskan dengan details harga? ☺️" },
   ],
 };
@@ -65,7 +65,7 @@ const STEP_DOES: Record<OpeningKey, string> = {
   greet: "Greet and introduce yourself by name.",
   confirm: "Confirm the package and the number of travellers from the form. If the form has a departure date, say you are checking that date. If it has NO date, ask which month they plan to travel instead, and stop there until they answer (the steps below continue in your next reply).",
   seats: "Call search_products for the month of their date with pax from the form, then say whether that date has enough seats. If it is sold out or short of seats, say so plainly and suggest the nearest dates that have enough seats. When they gave only a month, list the dates of that month that have enough seats.",
-  itinerary: "Call send_itinerary_pdf so the full itinerary document is attached to this reply (it arrives right after your text messages). Do not type the day-by-day summary here unless the customer asked for it.",
+  itinerary: "Call send_itinerary_pdf so the full itinerary document is attached to this reply (it arrives right after your text messages). Do not type the day-by-day summary here unless the customer asked for it. Tell them it is attached, using the owner's wording.",
   value: "One short message about the package after they have the itinerary. Say only what PACKAGE KNOWLEDGE supports about what is included; never claim everything is included unless the knowledge says so.",
   ask_price: "Ask whether it is clear and whether they would like you to continue with the price details. Then stop and wait for their answer.",
   custom: "Say this, in your own natural wording.",
@@ -153,4 +153,10 @@ export function paceText(flow: CloseFlow): string {
   if (flow.handover.discount) lines.push("- If the customer asks for a discount or a better price, do not answer it yourself: call handover_to_staff and say a staff member will reply.");
   lines.push('- One question per turn. Give seats left as a plain fact in the date list; never use urgency ("cepat", "sebelum habis", "seat terhad") to push a decision.');
   return lines.join("\n");
+}
+
+/** The line to say whenever the itinerary document is attached (also outside the opening flow). */
+export function itineraryLine(o: Opening): string {
+  const t = o.steps.find((x) => x.key === "itinerary")?.text.trim();
+  return t ? `ITINERARY LINE: whenever you attach the itinerary document with send_itinerary_pdf, tell the customer with this line from the owner (adapt cik/puan/tuan only): "${t}"` : "";
 }
