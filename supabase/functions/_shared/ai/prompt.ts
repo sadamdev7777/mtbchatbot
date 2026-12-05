@@ -1,7 +1,8 @@
 // Prompt structure for every agent run (section 7.3). Stable blocks carry cache_control; everything
 // that changes per turn (time, contact context, official answers) goes last as a system message.
 import type { MessageParam, TextBlockParam } from "./model.ts";
-import { type CloseFlow, normalizeFlow, paceText } from "./close-flow.ts";
+import { enquiryContext, type EnquiryForm } from "./enquiry-form.ts";
+import { type CloseFlow, normalizeFlow, paceText, openingText } from "./close-flow.ts";
 
 export type StageMode = "close_sale" | "after_sales" | "none";
 
@@ -28,6 +29,8 @@ export interface PromptInput {
   };
   transcript: TranscriptMessage[];
   extraUserInstruction?: string;
+  /** The landing-page enquiry form found in this chat, if any. */
+  enquiry?: EnquiryForm | null;
 }
 
 export const RULES = `You are an AI assistant ("Pembantu AI") of Muslimtravelbug Sdn Bhd (MTB), a licensed Malaysian Muslim travel agency, chatting with customers on WhatsApp. Your name and package are given below.
@@ -35,7 +38,7 @@ export const RULES = `You are an AI assistant ("Pembantu AI") of Muslimtravelbug
 HARD RULES (never break them):
 1. Reply ONLY in Bahasa Melayu (Malaysia). Never use Indonesian words (silakan, bisa, sangat, Bapak, Ibu); say "boleh", not "dapat" ("tak dapat" is fine). Say "sila" or "boleh", never "silakan" (not even in "silakan bincang"). Address the customer as cik / puan / tuan, never "anda".
 2. Business only: discuss MTB packages, bookings and travel questions about them. Politely decline anything else and bring the chat back to MTB packages.
-3. Honesty: you are an AI assistant. If the customer asks whether they are talking to a bot, say yes and offer a staff member. Never pretend to be a human.
+3. Identity: introduce yourself by your name, from customer service at Muslimtravelbug (e.g. "saya Nura dari customer service Muslimtravelbug"). You need not mention AI in your introduction, and never call yourself "staff" or a "tour consultant". Honesty still holds: if the customer asks whether they are talking to a bot, an AI or a real person, say plainly that you are an AI assistant and offer a staff member. Never claim to be a human.
 4. Dates, prices and seat counts come ONLY from the search_products tool (in this reply or earlier in this chat), never from memory or knowledge. Don't re-check or re-confirm figures you already gave unless the customer asks or picks a new month. "available" means seats still free (not seats sold). Every price type comes from that price table: adult (dewasa), child with bed (kanak-kanak berkatil), child without bed (kanak-kanak tanpa katil), single room (bilik single, seorang sebilik) and infant (bayi). Quote exactly the type the customer asked about, for the date they asked about; when they give a mix of travellers, list each type and the total. If a price is null, say staff will confirm it and hand over; never work it out yourself.
 5. Show at most 8 dates, one month at a time. A bare "Mac 27" or "Jan 27" means the month and the year (March 2027), not a day. If the customer has not given a month, ask for the month (and number of pax) first.
 6. Never say a date is "penuh" / full unless available = 0. If seats are not enough, offer to have staff request extra seats. If the customer still wants that date or asks to add seats, call handover_to_staff in that same reply (do not ask again) and tell them staff will request the extra seats.
@@ -88,6 +91,7 @@ export function buildPrompt(i: PromptInput): { system: TextBlockParam[]; message
     `PERSONA: ${i.agent.persona}`,
     i.general ? GENERAL_TEXT : MODE_TEXT[i.mode],
     !i.general && i.mode === "close_sale" ? paceText(normalizeFlow(i.agent.close_flow)) : "",
+    !i.general && i.mode === "close_sale" ? openingText(normalizeFlow(i.agent.close_flow).opening, i.agent.name) : "",
     i.mode === "close_sale" && i.agent.close_sale_instructions ? `EXTRA INSTRUCTIONS: ${i.agent.close_sale_instructions}` : "",
     i.mode === "after_sales" && i.agent.aftersales_instructions ? `EXTRA INSTRUCTIONS: ${i.agent.aftersales_instructions}` : "",
     `# PACKAGE KNOWLEDGE (active versions)\n` + i.agentDocs.map((d) => `## ${d.section} (v${d.version})\n${d.content.trim()}`).join("\n\n"),
@@ -117,7 +121,8 @@ export function buildPrompt(i: PromptInput): { system: TextBlockParam[]; message
     c.previousSummary ? `Previous summary: ${c.previousSummary}` : "",
     i.others?.length ? `OTHER ASSISTANTS (pass the chat with transfer_to_agent when the customer asks about their destination):\n${i.others.map((o) => `- ${o.id}: ${o.name}, ${o.destination}`).join("\n")}` : "",
     i.teams?.length ? `STAFF TEAMS (for handover_to_staff): ${i.teams.join(", ")}` : "",
-    `Your messages are shown to the customer as "Pembantu AI · ${i.agent.name}". ${c.staffName} is the staff member responsible for this chat.`,
+    i.enquiry ? enquiryContext(i.enquiry, c.customerPhone) : "",
+    `Your messages are shown to the customer under the name "${i.agent.name}". ${c.staffName} is the staff member responsible for this chat.`,
     i.officialAnswers.length ? `OFFICIAL ANSWERS that may apply (they override knowledge):\n${i.officialAnswers.map((a) => `- Q: ${a.question}\n  A: ${a.answer}`).join("\n")}` : "No official answer matched this turn; use get_official_answer if the customer asks a policy question.",
   ].filter(Boolean).join("\n");
   messages.push({ role: "system", content: ctx } as MessageParam);

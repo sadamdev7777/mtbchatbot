@@ -192,7 +192,7 @@ export function NewAgentWizard() {
         {step === 1 ? (
           <>
             <h2 className="font-semibold">Name and look (internal)</h2>
-            <p className="text-sm text-muted">Customers see this name: the bot signs as &ldquo;Pembantu AI · name&rdquo;.</p>
+            <p className="text-sm text-muted">Customers see this name on every message. If they ask, the bot says it is an AI assistant.</p>
             <Field label="Agent name" htmlFor="an"><Input id="an" value={look.name} onChange={(e) => setLook({ ...look, name: e.target.value })} /></Field>
             <div role="radiogroup" aria-label="Choose avatar colour" className="flex gap-3">
               {COLOURS.map((c) => <button key={c} type="button" role="radio" aria-checked={look.colour === c} aria-label={`Colour ${c}`} onClick={() => setLook({ ...look, colour: c })}

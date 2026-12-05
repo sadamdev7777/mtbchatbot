@@ -64,7 +64,7 @@ Deno.test("AI messages carry the honest prefix", testOpts, async () => {
   await db().from("conversations").update({ agent_id: "50000000-0000-0000-0000-000000000001", holder_type: "ai" }).eq("id", conv.id);
   const r = await gatewaySend({ conversation_id: conv.id, kind: "text", body: "Waalaikumussalam cik 😊", sender_type: "ai" }, { kind: "service" });
   const { data: m } = await db().from("messages").select("body, sender_type").eq("id", r.message_id).single();
-  assertEquals(m!.body, "*Pembantu AI · Farah*\nWaalaikumussalam cik 😊");
+  assertEquals(m!.body, "*Farah*\nWaalaikumussalam cik 😊");
 });
 
 Deno.test("rule 1: only wa-send/send.ts calls Meta's send methods", () => {

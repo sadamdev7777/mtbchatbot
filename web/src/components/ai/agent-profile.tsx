@@ -106,7 +106,7 @@ export function AgentProfile({ id }: { id: string }) {
           </Card>
           <Card className="flex flex-col gap-3 p-5">
             <h2 className="font-semibold">Names the customer sees</h2>
-            <p className="text-sm text-muted">The bot signs as &ldquo;Pembantu AI · {a.name}&rdquo;. When it says who will follow up, it names the staff member who owns the lead, or this default.</p>
+            <p className="text-sm text-muted">Customers see messages signed &ldquo;{a.name}&rdquo;. If they ask, it says it is an AI assistant. When it says who will follow up, it names the staff member who owns the lead, or this default.</p>
             <Field label="Default staff name" htmlFor="ag-staff">
               <Select id="ag-staff" value={a.default_staff_member_id ?? ""} disabled={!admin} onChange={(e) => patch({ default_staff_member_id: e.target.value || null })}>
                 <option value="">Muslimtravelbug</option>{dir.members.filter((m) => m.status === "active" && m.role !== "accounts").map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
@@ -114,7 +114,7 @@ export function AgentProfile({ id }: { id: string }) {
             </Field>
             <div className="grid gap-2 text-sm sm:grid-cols-2">
               <p className="rounded-lg bg-bubble-out p-3"><strong>*{dir.member(a.default_staff_member_id)?.display_name ?? "Muslimtravelbug"}*</strong><br />Baik puan, saya hold seat dulu.<span className="block text-xs text-muted">When staff replies</span></p>
-              <p className="rounded-lg bg-bubble-out p-3"><strong>*Pembantu AI · {a.name}*</strong><br />Mac 2027 ada beberapa tarikh…<span className="block text-xs text-muted">When AI replies</span></p>
+              <p className="rounded-lg bg-bubble-out p-3"><strong>*{a.name}*</strong><br />Mac 2027 ada beberapa tarikh…<span className="block text-xs text-muted">When AI replies</span></p>
             </div>
             <p className="text-xs text-muted">If the customer asks &ldquo;ni bot ke?&rdquo;, the AI answers honestly and offers to connect them to staff.</p>
           </Card>
@@ -150,7 +150,7 @@ export function AgentProfile({ id }: { id: string }) {
 
       {tab === "train" ? <TrainTab agentId={a.id} agentName={a.name} admin={admin} canTeach={admin || me.role === "team_lead"} /> : null}
 
-      {tab === "close" ? <CloseFlowEditor key={a.id} agentId={a.id} agentName={a.name} stored={a.close_flow} admin={admin} onChanged={load} /> : null}
+      {tab === "close" ? <CloseFlowEditor destination={a.destination} key={a.id} agentId={a.id} agentName={a.name} stored={a.close_flow} admin={admin} onChanged={load} /> : null}
 
       {tab === "close" ? (
         <div className="grid gap-5 lg:grid-cols-2">

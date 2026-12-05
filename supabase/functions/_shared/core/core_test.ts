@@ -46,7 +46,7 @@ Deno.test("work mode resolution", () => {
 });
 
 Deno.test("identity prefixes", () => {
-  assertEquals(aiPrefix("Farah"), "*Pembantu AI · Farah*");
+  assertEquals(aiPrefix("Farah"), "*Farah*");
   assertEquals(withPrefix("*Farah*", "Baik cik"), "*Farah*\nBaik cik");
   assertEquals(withPrefix("*Farah*", "*Farah*\nBaik cik"), "*Farah*\nBaik cik");
 });

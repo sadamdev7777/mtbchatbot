@@ -33,7 +33,7 @@ Deno.test("free follow-up inside the window is written by the AI and sent", test
   if (s.status === "done") {
     const { data: m } = await db().from("messages").select("body, sender_type").eq("conversation_id", conv).eq("direction", "out").single();
     assertEquals(m!.sender_type, "ai");
-    assert(m!.body!.startsWith("*Pembantu AI · Farah*"));
+    assert(m!.body!.startsWith("*Farah*"));
   }
 });
 

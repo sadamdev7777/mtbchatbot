@@ -6,6 +6,7 @@ import type { TravelBoostProvider } from "../providers/travelboost.ts";
 import { type ChatModel, type ContentBlock, type MessageParam, textOf, type ToolUseBlock, type Usage } from "./model.ts";
 import { normalizeFlow } from "./close-flow.ts";
 import { activeLessons, type Lesson, lessonsText } from "./lessons.ts";
+import { type EnquiryForm, parseEnquiryForm } from "./enquiry-form.ts";
 import { buildPrompt, finishedParts, splitReplies, type KnowledgeDoc, type StageMode, type TranscriptMessage } from "./prompt.ts";
 import { type Effects, executeTool, newEffects, TOOL_DEFS } from "./tools.ts";
 
@@ -118,9 +119,13 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
     },
     transcript: i.transcript,
     extraUserInstruction: i.extraUserInstruction,
+    enquiry: latestEnquiry(i.transcript) ?? ((i.conversation.key_details as { enquiry?: EnquiryForm } | null)?.enquiry ?? null),
   });
 
   const effects = newEffects();
+  // Keep the landing-page form with the chat, so it is still known when the message scrolls out of the transcript.
+  const form = latestEnquiry(i.transcript);
+  if (form) effects.keyDetails = { ...effects.keyDetails, enquiry: form };
   const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let cost = 0, model = i.modelName, stopReason: string | null = null, finalText = "";
   const messages: MessageParam[] = [...prompt.messages];
@@ -185,3 +190,13 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
 }
 
 export type { ContentBlock };
+
+/** The most recent landing-page enquiry form among the customer's messages. */
+export function latestEnquiry(t: { direction: string; body: string | null }[]): EnquiryForm | null {
+  for (let n = t.length - 1; n >= 0; n--) {
+    if (t[n].direction !== "in") continue;
+    const f = parseEnquiryForm(t[n].body);
+    if (f) return f;
+  }
+  return null;
+}
