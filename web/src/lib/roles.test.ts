@@ -33,7 +33,7 @@ describe("role routing", () => {
   });
 
   it("shares core rules with Edge Functions", () => {
-    expect(aiPrefix("Farah")).toBe("*Pembantu AI · Farah*");
+    expect(aiPrefix("Farah")).toBe("*Farah*");
     expect(isWindowOpen(new Date(Date.now() - 60_000))).toBe(true);
   });
 });

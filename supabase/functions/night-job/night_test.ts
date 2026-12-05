@@ -24,7 +24,7 @@ Deno.test("night job: audit finds price-without-ask, staff style applied directl
   const { data: conv } = await db().from("conversations").select("id").eq("id", "70000000-0000-0000-0000-000000000001").single();
   const inWindow = new Date(Date.parse(ctx.from) + 3600_000).toISOString();
   await db().from("messages").insert([
-    { company_id: COMPANY, conversation_id: conv!.id, direction: "out", sender_type: "ai", type: "text", status: "sent", body: "*Pembantu AI · Farah*\nTarikh 12 Mac RM1,649 seorang.", created_at: inWindow },
+    { company_id: COMPANY, conversation_id: conv!.id, direction: "out", sender_type: "ai", type: "text", status: "sent", body: "*Farah*\nTarikh 12 Mac RM1,649 seorang.", created_at: inWindow },
     { company_id: COMPANY, conversation_id: "70000000-0000-0000-0000-000000000002", direction: "out", sender_type: "staff", type: "text", status: "sent", body: "*Aqil*\nBaik encik, saya semak dulu ya.", created_at: inWindow },
     { company_id: COMPANY, conversation_id: "70000000-0000-0000-0000-000000000002", direction: "out", sender_type: "staff", type: "text", status: "sent", body: "*Aqil*\nNanti saya hantar link ya", created_at: inWindow },
   ]);

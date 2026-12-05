@@ -17,9 +17,77 @@ export interface CloseFlow {
   handover: { large_group: number | null; discount: boolean; offers_ignored: boolean };
   /** Closing lines the owner wants this agent to use (the bot picks one that fits). */
   phrases: string[];
+  /** The first replies to a website enquiry form, step by step. */
+  opening: Opening;
 }
 
-export const PRESETS: Record<Exclude<FlowStyle, "custom">, Omit<CloseFlow, "phrases" | "style">> = {
+export type OpeningKey = "greet" | "confirm" | "seats" | "itinerary" | "value" | "ask_price" | "custom";
+export interface OpeningStep { key: OpeningKey; on: boolean; /** The owner's wording for this step; the bot adapts names, package and pax. */ text: string }
+export interface Opening {
+  on: boolean;
+  /** Prices are given only after the customer says yes to the price question, or asks about price. */
+  price_after_yes: boolean;
+  steps: OpeningStep[];
+}
+
+export const OPENING_KEYS: OpeningKey[] = ["greet", "confirm", "seats", "itinerary", "value", "ask_price", "custom"];
+
+export const DEFAULT_OPENING: Opening = {
+  on: true,
+  price_after_yes: true,
+  steps: [
+    { key: "greet", on: true, text: "Assalamualaikum & hi, saya {nama ejen} dari customer service Muslimtravelbug 🤗✨" },
+    { key: "confirm", on: true, text: "Berminat dengan pakej {pakej} untuk {bilangan} ya? Baik, sebentar ya saya semakkan untuk tarikh tersebut." },
+    { key: "seats", on: true, text: "Baik puan, untuk tarikh tersebut kita masih ada tempat kosong untuk jumlah pax puan." },
+    { key: "itinerary", on: true, text: "" },
+    { key: "value", on: true, text: "Boleh tengok dulu ya details itinerari kami. Saya sertakan sekali itinerari penuh di bawah." },
+    { key: "ask_price", on: true, text: "Jelas tak puan? Puan berminat untuk saya teruskan dengan details harga? ☺️" },
+  ],
+};
+
+export function normalizeOpening(raw: unknown): Opening {
+  const r = (raw && typeof raw === "object" ? raw : null) as Record<string, any> | null;
+  if (!r || !Array.isArray(r.steps)) return structuredClone(DEFAULT_OPENING);
+  const seen = new Set<string>();
+  const steps: OpeningStep[] = [];
+  for (const x of r.steps.slice(0, 12)) {
+    const key = pick(x?.key, OPENING_KEYS, "custom");
+    if (key !== "custom" && seen.has(key)) continue; // each built-in step once; custom lines as many as needed
+    seen.add(key);
+    const text = String(x?.text ?? "").replace(/[ \t]+/g, " ").trim().slice(0, 400);
+    if (key === "custom" && text.length < 3) continue;
+    steps.push({ key, on: x?.on !== false, text });
+  }
+  return { on: r.on !== false, price_after_yes: r.price_after_yes !== false, steps };
+}
+
+const STEP_DOES: Record<OpeningKey, string> = {
+  greet: "Greet and introduce yourself by name.",
+  confirm: "Confirm the package and the number of travellers from the form. If the form has a departure date, say you are checking that date. If it has NO date, ask which month they plan to travel instead, and stop there until they answer (the steps below continue in your next reply).",
+  seats: "Call search_products for the month of their date with pax from the form, then say whether that date has enough seats. If it is sold out or short of seats, say so plainly and suggest the nearest dates that have enough seats. When they gave only a month, list the dates of that month that have enough seats.",
+  itinerary: "Call send_itinerary_pdf so the full itinerary document is attached to this reply (it arrives right after your text messages). Do not type the day-by-day summary here unless the customer asked for it.",
+  value: "One short message about the package after they have the itinerary. Say only what PACKAGE KNOWLEDGE supports about what is included; never claim everything is included unless the knowledge says so.",
+  ask_price: "Ask whether it is clear and whether they would like you to continue with the price details. Then stop and wait for their answer.",
+  custom: "Say this, in your own natural wording.",
+};
+
+/** The OPENING section of the prompt: how to answer a website enquiry form, in the owner's order and words. */
+export function openingText(o: Opening, agentName: string): string {
+  const steps = o.steps.filter((x) => x.on);
+  if (!o.on || !steps.length) return "";
+  const lines = [
+    "OPENING FLOW (only when CONTEXT shows a WEBSITE ENQUIRY FORM): the form already tells you the package, the travellers and maybe the date, so do NOT start by asking month and pax. Work through these steps in order, starting with your first reply to the form. Skip any step this chat has already covered, and answer a direct question from the customer first if they ask one. Put steps together into at most 4 short messages per turn. The quoted wording is the owner's: keep its tone, and fill in the real name, package, pax and cik/puan/tuan from the form.",
+  ];
+  steps.forEach((x, n) => {
+    const wording = x.text ? ` Owner's wording: "${x.text.replaceAll("{nama ejen}", agentName)}"` : "";
+    lines.push(`${n + 1}. ${STEP_DOES[x.key]}${wording}`);
+  });
+  if (o.price_after_yes) lines.push("During this opening do not state any price. Give prices only after the customer says yes to the price question, or when they ask about price themselves; then give the price types that match their travellers from the price table.");
+  lines.push("After the opening, continue with PACE as usual.");
+  return lines.join("\n");
+}
+
+export const PRESETS: Record<Exclude<FlowStyle, "custom">, Omit<CloseFlow, "phrases" | "style" | "opening">> = {
   soft: { nudge: "on_ask", max_offers: 1, ask_details: "after_agree", think_first: "summary", handover: { large_group: 10, discount: true, offers_ignored: false } },
   balanced: { nudge: "every", max_offers: 2, ask_details: "after_agree", think_first: "summary", handover: { large_group: null, discount: false, offers_ignored: false } },
   active: { nudge: "every", max_offers: 3, ask_details: "after_date", think_first: "summary_call", handover: { large_group: null, discount: false, offers_ignored: true } },
@@ -45,6 +113,7 @@ export function normalizeFlow(raw: unknown): CloseFlow {
       offers_ignored: typeof h.offers_ignored === "boolean" ? h.offers_ignored : base.handover.offers_ignored,
     },
     phrases: (Array.isArray(r.phrases) ? r.phrases : []).map((p) => String(p).replace(/\s+/g, " ").trim()).filter((p) => p.length >= 3 && p.length <= 160).slice(0, 8),
+    opening: normalizeOpening(r.opening),
   };
   flow.style = styleOf(flow);
   return flow;

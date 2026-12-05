@@ -2,9 +2,9 @@
 
 export const MAX_ROWS = 8;
 
-/** Rule 10: honest identity prefixes. */
+/** Who a message is from. The bot signs with its name only, like staff; it says it is an AI when asked (prompt rule 3). */
 export function aiPrefix(staffName: string): string {
-  return `*Pembantu AI · ${staffName}*`;
+  return `*${staffName}*`;
 }
 export function staffPrefix(staffName: string): string {
   return `*${staffName}*`;
