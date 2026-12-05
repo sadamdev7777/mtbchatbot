@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, Toggle } from "@/components/ui/misc";
-import { type CloseFlow, PRESETS, STYLE_INFO, styleOf, toFlow } from "@/lib/close-flow";
+import { type CloseFlow, DEFAULT_OPENING, type Opening, type OpeningStep, PRESETS, STEP_INFO, STYLE_INFO, styleOf, toFlow } from "@/lib/close-flow";
 import { callFunction } from "@/lib/functions";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn, fmtDate } from "@/lib/utils";
@@ -14,9 +14,12 @@ interface Version { id: string; flow: CloseFlow; status: "testing" | "live" | "f
 const isTesting = (v: Version) => v.status === "testing" && Date.now() - Date.parse(v.created_at) < 15 * 60_000;
 
 /** A short customer chat that shows the three moments the flow changes: a question, interest in a date, "let me think". */
+/** The pre-written message customers arrive with from a landing page (most come from Facebook ads). */
+const formSample = (pkg: string, withDate: boolean) => [`*Pertanyaan Pakej Pelancongan*\n\n*Nama:* Puan Zarina Zakaria\n*No Tel:* 0192192344\n*Bilangan Peserta:* 2 Dewasa\n*Pakej:* ${pkg}${withDate ? "\n*Tarikh Perlepasan:* 12 Mac 2027\n*Baki Tempat:* 9+" : ""}`, withDate ? "Ok jelas, boleh teruskan dengan harga" : "Bulan Mac 2027"];
+
 const SAMPLE = ["Ada tarikh Mac 2027 untuk 4 orang?", "11–14 Mac nampak ok. Hotel berapa bintang?", "Ok nanti saya bincang dengan family dulu"];
 
-export function CloseFlowEditor({ agentId, agentName, stored, admin, onChanged }: { agentId: string; agentName: string; stored: unknown; admin: boolean; onChanged: () => void }) {
+export function CloseFlowEditor({ agentId, agentName, destination, stored, admin, onChanged }: { agentId: string; agentName: string; destination?: string | null; stored: unknown; admin: boolean; onChanged: () => void }) {
   const sb = supabaseBrowser();
   const [flow, setFlow] = useState<CloseFlow>(() => toFlow(stored));
   const [phrasesText, setPhrasesText] = useState(() => toFlow(stored).phrases.join("\n"));
@@ -54,11 +57,21 @@ export function CloseFlowEditor({ agentId, agentName, stored, admin, onChanged }
   const latest = versions[0];
   const dirty = JSON.stringify({ ...current(), style: undefined }) !== JSON.stringify({ ...toFlow(stored), style: undefined });
 
-  async function tryIt() {
+  const setOpening = (p: Partial<Opening>) => setFlow((f) => ({ ...f, opening: { ...f.opening, ...p } }));
+  const setStep = (n: number, p: Partial<OpeningStep>) => setOpening({ steps: flow.opening.steps.map((x, i) => i === n ? { ...x, ...p } : x) });
+  const moveStep = (n: number, by: number) => {
+    const steps = [...flow.opening.steps];
+    const to = n + by;
+    if (to < 0 || to >= steps.length) return;
+    [steps[n], steps[to]] = [steps[to], steps[n]];
+    setOpening({ steps });
+  };
+
+  async function tryIt(sample: string[] = SAMPLE) {
     setBusy("try"); setErr(""); setPreview([]);
     const chat: { role: "customer" | "bot"; text: string }[] = [];
     try {
-      for (const msg of SAMPLE) {
+      for (const msg of sample) {
         chat.push({ role: "customer", text: msg });
         setPreview([...chat]);
         const r = await callFunction<{ replies: string[]; handover: { reason: string } | null }>("ai-orchestrator", { action: "sandbox", agent_id: agentId, messages: chat, fixture: true, close_flow_override: current() });
@@ -144,9 +157,59 @@ export function CloseFlowEditor({ agentId, agentName, stored, admin, onChanged }
           <Textarea id="cf-phrases" rows={3} value={phrasesText} disabled={!admin} placeholder="Nak saya bantu tempah tarikh ni?" onChange={(e) => setPhrasesText(e.target.value)} />
         </Field>
 
+        <fieldset className="flex flex-col gap-3 border-t border-line pt-4">
+          <div className="flex items-start justify-between gap-3">
+            <div><legend className="font-semibold">First reply to a website enquiry</legend>
+              <p className="text-sm text-muted">Most customers arrive from an ad with the &ldquo;Pertanyaan Pakej Pelancongan&rdquo; form already filled in. {agentName} follows these steps in this order instead of asking month and pax again.</p></div>
+            <Toggle checked={flow.opening.on} disabled={!admin} label="Use these steps for website enquiries" onChange={(v) => setOpening({ on: v })} />
+          </div>
+          {flow.opening.on ? (
+            <>
+              <ol className="flex flex-col gap-2">
+                {flow.opening.steps.map((st, n) => (
+                  <li key={n} className={cn("rounded-lg border border-line p-3", !st.on && "bg-panel opacity-70")}>
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-chip text-xs font-semibold">{n + 1}</span>
+                      <span className="min-w-0 flex-1 text-sm font-semibold">{STEP_INFO[st.key].label}</span>
+                      {admin ? (
+                        <>
+                          <Button size="sm" variant="ghost" aria-label={`Move ${STEP_INFO[st.key].label} up`} disabled={n === 0} onClick={() => moveStep(n, -1)}>↑</Button>
+                          <Button size="sm" variant="ghost" aria-label={`Move ${STEP_INFO[st.key].label} down`} disabled={n === flow.opening.steps.length - 1} onClick={() => moveStep(n, 1)}>↓</Button>
+                          {st.key === "custom" ? <Button size="sm" variant="ghost" className="text-danger" onClick={() => setOpening({ steps: flow.opening.steps.filter((_, i) => i !== n) })}>Remove</Button>
+                            : <Toggle checked={st.on} label={`${STEP_INFO[st.key].label} on`} onChange={(v) => setStep(n, { on: v })} />}
+                        </>
+                      ) : null}
+                    </div>
+                    <p className="mt-1 text-xs text-muted">{STEP_INFO[st.key].does}</p>
+                    {STEP_INFO[st.key].wording && st.on ? (
+                      <Textarea aria-label={`Wording for ${STEP_INFO[st.key].label}`} className="mt-2" rows={2} maxLength={400} disabled={!admin} value={st.text}
+                        placeholder={st.key === "custom" ? "Type the line to say at this point" : "Leave empty to let the bot word it"} onChange={(e) => setStep(n, { text: e.target.value })} />
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+              {admin ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="secondary" disabled={flow.opening.steps.length >= 12} onClick={() => setOpening({ steps: [...flow.opening.steps, { key: "custom", on: true, text: "" }] })}>Add your own line</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setOpening(structuredClone(DEFAULT_OPENING))}>Reset to default</Button>
+                </div>
+              ) : null}
+              <label className="flex items-start gap-3 text-sm"><Toggle checked={flow.opening.price_after_yes} disabled={!admin} label="Give the price only after the customer says yes" onChange={(v) => setOpening({ price_after_yes: v })} />
+                <span><span className="font-semibold">Give the price only after the customer says yes</span><span className="block text-xs text-muted">If the customer asks about price directly, {agentName} still answers.</span></span></label>
+              <p className="text-xs text-muted">Write the wording the way your staff would. {agentName} fills in the customer&apos;s name, package and pax, and keeps your tone. Use <code>{"{nama ejen}"}</code> for the agent&apos;s name.</p>
+              {admin ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="secondary" disabled={busy !== ""} onClick={() => tryIt(formSample(destination || "pakej ini", true))}>Try: enquiry with a date</Button>
+                  <Button size="sm" variant="secondary" disabled={busy !== ""} onClick={() => tryIt(formSample(destination || "pakej ini", false))}>Try: enquiry without a date</Button>
+                </div>
+              ) : null}
+            </>
+          ) : <p className="text-sm text-muted">Off: {agentName} answers a website enquiry like any other first message.</p>}
+        </fieldset>
+
         {admin ? (
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" onClick={tryIt} disabled={busy !== ""}>{busy === "try" ? "Trying…" : "Try it"}</Button>
+            <Button variant="secondary" onClick={() => tryIt()} disabled={busy !== ""}>{busy === "try" ? "Trying…" : "Try it"}</Button>
             <Button onClick={save} disabled={busy !== "" || testing || !dirty}>{busy === "save" ? "Starting…" : testing ? "Testing…" : "Save and test"}</Button>
             {!dirty && !testing ? <span className="text-xs text-muted">No changes to save.</span> : null}
           </div>
@@ -161,7 +224,7 @@ export function CloseFlowEditor({ agentId, agentName, stored, admin, onChanged }
           </div>
         ) : null}
         {err ? <p role="alert" className="text-sm text-danger">{err}</p> : null}
-        <p className="text-xs text-muted">Always on, whatever the style: prices and seats come from the CRM only, never &ldquo;full&rdquo; unless 0 seats, no discount promises, no urgency wording, and the bot says it is an AI when asked.</p>
+        <p className="text-xs text-muted">Always on, whatever the style: prices and seats come from the CRM only, never &ldquo;full&rdquo; unless 0 seats, no discount promises, no urgency wording, and the bot says it is an AI when a customer asks.</p>
       </Card>
 
       <div className="flex flex-col gap-5">

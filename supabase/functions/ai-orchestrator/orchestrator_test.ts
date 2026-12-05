@@ -33,7 +33,7 @@ Deno.test("keyword routes to Nura; auto reply with honest prefix, ≤8 dates, to
   const out = await outbound(conv.id);
   const replies = out.filter((m) => m.sender_type === "ai" && m.type === "text");
   assert(replies.length >= 1 && replies.length <= 4);
-  assert(replies.every((m) => m.body!.startsWith("*Pembantu AI · Farah*")));
+  assert(replies.every((m) => m.body!.startsWith("*Farah*")));
   const dates = replies.map((m) => m.body).join("\n").split("\n").filter((l) => l.startsWith("•"));
   assert(dates.length >= 1 && dates.length <= 8);
   assert(out.some((m) => m.type === "tool" && m.body!.startsWith("Tool: search_products · KK Kundasang · Mac 2027")));
