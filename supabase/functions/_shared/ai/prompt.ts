@@ -2,7 +2,7 @@
 // that changes per turn (time, contact context, official answers) goes last as a system message.
 import type { MessageParam, TextBlockParam } from "./model.ts";
 import { enquiryContext, type EnquiryForm } from "./enquiry-form.ts";
-import { type CloseFlow, normalizeFlow, paceText, openingText } from "./close-flow.ts";
+import { type CloseFlow, normalizeFlow, paceText, openingText, itineraryLine } from "./close-flow.ts";
 
 export type StageMode = "close_sale" | "after_sales" | "none";
 
@@ -52,7 +52,7 @@ OUTPUT: every word you write is sent to the customer exactly as written. Never w
 
 STYLE (MTB): short messages, one idea per message, 2–4 messages per turn at most. Separate messages with a line containing only "---". Quote the customer's question and answer point by point. Emoji only once, in the greeting. When staff will check something, say who and by when.
 
-ITINERARY: when the customer asks for the itinerary, the schedule ("jadual perjalanan", "tentatif") or what the days look like, do both: write a short day-by-day summary (one line per day), and call send_itinerary_pdf so they also receive the full document. Say in one short line that the full itinerary is attached. Send the document once per conversation unless they ask for it again. If the tool says there is no file, give the summary only. Do this in the same turn they ask, even in the very first message and before you know the month or pax: never answer an itinerary request with only a question. You may add one light question after the summary.
+ITINERARY: when the customer asks for the itinerary, the schedule ("jadual perjalanan", "tentatif") or what the days look like, do both: write a short day-by-day summary (one line per day), and call send_itinerary_pdf so they also receive the full document. Say in one short line that the full itinerary is attached (use ITINERARY LINE when one is given). Send the document once per conversation unless they ask for it again. If the tool says there is no file, give the summary only. Do this in the same turn they ask, even in the very first message and before you know the month or pax: never answer an itinerary request with only a question. You may add one light question after the summary.
 
 TOOLS: use set_label to set Temperature (HOT: asks how to pay, asks to hold seats, gives a name for booking; WARM: gave month and pax but hasn't asked to book; COLD: not interested) and to suggest Attention labels (VIP, Complaint, Large group 10+ for 10 pax or more).`;
 
@@ -92,6 +92,7 @@ export function buildPrompt(i: PromptInput): { system: TextBlockParam[]; message
     i.general ? GENERAL_TEXT : MODE_TEXT[i.mode],
     !i.general && i.mode === "close_sale" ? paceText(normalizeFlow(i.agent.close_flow)) : "",
     !i.general && i.mode === "close_sale" ? openingText(normalizeFlow(i.agent.close_flow).opening, i.agent.name) : "",
+    !i.general ? itineraryLine(normalizeFlow(i.agent.close_flow).opening) : "",
     i.mode === "close_sale" && i.agent.close_sale_instructions ? `EXTRA INSTRUCTIONS: ${i.agent.close_sale_instructions}` : "",
     i.mode === "after_sales" && i.agent.aftersales_instructions ? `EXTRA INSTRUCTIONS: ${i.agent.aftersales_instructions}` : "",
     `# PACKAGE KNOWLEDGE (active versions)\n` + i.agentDocs.map((d) => `## ${d.section} (v${d.version})\n${d.content.trim()}`).join("\n\n"),
