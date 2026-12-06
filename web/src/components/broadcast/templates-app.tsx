@@ -22,6 +22,7 @@ export function TemplatesApp() {
   const [list, setList] = useState<Template[]>([]);
   const [msg, setMsg] = useState("");
   const [form, setForm] = useState({ name: "", category: "MARKETING", language: "ms", body: "", buttons: [""], examples: {} as Record<string, string> });
+  const [open, setOpen] = useState(false);
 
   const load = useCallback(async () => {
     const { data } = await sb.from("templates").select("*").order("name");
@@ -36,7 +37,7 @@ export function TemplatesApp() {
   }
   async function submit(t: Template) {
     setMsg("");
-    try { await callFunction("templates-sync", { action: "submit", template_id: t.id }); setMsg(`${t.name} submitted to Meta for review.`); } catch (e) { setMsg((e as Error).message); }
+    try { await callFunction("templates-sync", { action: "submit", template_id: t.id }); setMsg(`${t.name} was sent to Meta for review. Meta usually answers within a few hours; press "Check status now" to refresh.`); } catch (e) { setMsg((e as Error).message); }
     load();
   }
   async function remove(t: Template) {
@@ -45,15 +46,21 @@ export function TemplatesApp() {
     setMsg(error ? (error.message.startsWith("template_in_use") ? `Can't delete: ${t.name} is used by ${t.used_by.join(", ")}.` : error.message) : `${t.name} deleted.`);
     load();
   }
-  async function create(e: React.FormEvent) {
+  async function create(e: React.FormEvent, thenSubmit = false) {
     e.preventDefault();
     if (!validTemplateName(form.name)) return setMsg("Name must be lowercase letters, numbers and underscores.");
     if (!form.body.trim()) return setMsg("Write the message body.");
     const { components } = buildTemplateComponents(form.body, form.buttons, form.examples);
-    const { error } = await sb.from("templates").insert({
+    if (/^\s*\[[^\]]+\]/.test(form.body) || /\[[^\]]+\]\s*$/.test(form.body)) return setMsg("Meta rejects a message that starts or ends with a variable. Put a word before the first [variable] and after the last one.");
+    const { data: row, error } = await sb.from("templates").insert({
       company_id: me.company_id, name: form.name, category: form.category, language: form.language, components,
       status: admin ? "DRAFT" : "SUGGESTED",
-    });
+    }).select("*").single();
+    if (!error && thenSubmit && admin && row) {
+      setForm({ name: "", category: "MARKETING", language: "ms", body: "", buttons: [""], examples: {} });
+      setOpen(false);
+      return submit(row as Template);
+    }
     setMsg(error ? (error.code === "23505" ? "A template with this name and language exists." : error.message) : admin ? "Draft saved. Submit it to Meta when ready." : "Suggestion sent to the admins.");
     if (!error) setForm({ name: "", category: "MARKETING", language: "ms", body: "", buttons: [""], examples: {} });
     load();
@@ -66,8 +73,16 @@ export function TemplatesApp() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">The only way to message after the 24-hour window. Status synced from Meta every 15 minutes{lastSync ? ` · last sync ${fmtDate(lastSync)} ${fmtTime(lastSync)}` : ""}.</p>
-        {admin ? <Button variant="secondary" onClick={sync}>Sync with Meta</Button> : null}
+        <div className="flex gap-2">
+          {admin ? <Button variant="secondary" onClick={sync}>Check status now</Button> : null}
+          <Button onClick={() => { setOpen(true); setTimeout(() => document.getElementById("t1")?.focus(), 50); }}>{admin ? "New template" : "Suggest a template"}</Button>
+        </div>
       </div>
+      <ol className="grid gap-2 rounded-xl border border-line bg-white p-4 text-sm text-body sm:grid-cols-3">
+        <li><strong className="text-ink">1. Write</strong><span className="block text-muted">Press New template and write the message.</span></li>
+        <li><strong className="text-ink">2. Submit</strong><span className="block text-muted">&ldquo;Save and submit to Meta&rdquo; sends it for review. Status shows PENDING.</span></li>
+        <li><strong className="text-ink">3. Use</strong><span className="block text-muted">When the status is APPROVED it appears under Template in every chat.</span></li>
+      </ol>
       {msg ? <p role="status" className="rounded-lg bg-panel px-3 py-2 text-sm">{msg}</p> : null}
       <Card className="overflow-x-auto">
         <table className="w-full min-w-[800px] text-left text-sm">
@@ -86,7 +101,7 @@ export function TemplatesApp() {
                 <td className="px-3 py-3">
                   {admin ? (
                     <div className="flex gap-1">
-                      {["DRAFT", "REJECTED", "SUGGESTED"].includes(t.status) ? <Button size="sm" onClick={() => submit(t)}>Submit</Button> : null}
+                      {["DRAFT", "REJECTED", "SUGGESTED"].includes(t.status) ? <Button size="sm" onClick={() => submit(t)}>Submit to Meta</Button> : null}
                       <Button size="sm" variant="ghost" onClick={() => remove(t)} disabled={t.used_by.length > 0} title={t.used_by.length ? "In use" : undefined}>Delete</Button>
                     </div>
                   ) : null}
@@ -96,6 +111,7 @@ export function TemplatesApp() {
           </tbody>
         </table>
       </Card>
+      {open ? (
       <Card>
         <CardHeader title={admin ? "New template" : "Suggest a template"} description="Write [nama], [destinasi] etc. They become variables 1, 2… when sent to Meta." />
         <form onSubmit={create} className="grid gap-4 p-5 md:grid-cols-2">
@@ -120,10 +136,15 @@ export function TemplatesApp() {
             <div><Button size="sm" variant="secondary" onClick={() => setForm({ ...form, buttons: [...form.buttons, ""] })} disabled={form.buttons.length >= 10}>+ Button</Button></div>
             <p className="text-xs text-muted">Marketing templates should include a &ldquo;Jangan hantar lagi&rdquo; button so customers can opt out.</p>
             <div className="rounded-lg bg-chat-bg p-3"><p className="whitespace-pre-wrap rounded-lg bg-bubble-out p-3 text-sm">{form.body || "Preview"}</p></div>
-            <div><Button type="submit">{admin ? "Save draft" : "Send suggestion"}</Button></div>
+            <div className="flex flex-wrap gap-2">
+              {admin ? <Button type="button" onClick={(e) => create(e as unknown as React.FormEvent, true)}>Save and submit to Meta</Button> : null}
+              <Button type="submit" variant={admin ? "secondary" : "primary"}>{admin ? "Save as draft" : "Send suggestion"}</Button>
+              <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+            </div>
           </div>
         </form>
       </Card>
+      ) : null}
     </div>
   );
 }
