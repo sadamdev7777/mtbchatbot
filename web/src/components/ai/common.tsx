@@ -12,11 +12,18 @@ export function AiFrame({ title, description, actions, children }: { title: stri
   return <SectionFrame title={title} description={description} tabs={AI_TABS} actions={actions}>{children}</SectionFrame>;
 }
 
-export function AgentAvatar({ name, colour, size = 56 }: { name: string; colour: string; size?: number }) {
+/**
+ * An agent is shown as a person, like the staff they work beside: a head-and-shoulders figure in the
+ * agent's own colour. The small "AI" tag stays, so nobody mistakes an agent for a staff member.
+ */
+export function AgentAvatar({ name: _name, colour, size = 56 }: { name: string; colour: string; size?: number }) {
   return (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }} aria-hidden>
-      <span className="flex h-full w-full items-center justify-center rounded-full font-bold text-white" style={{ background: colour, fontSize: size * 0.36 }}>{initials(name)}</span>
-      <span className="absolute -bottom-0.5 -right-0.5 rounded-full border-2 border-white bg-ai px-1 text-[9px] font-bold text-white">AI</span>
+      <svg viewBox="0 0 48 48" width={size} height={size} className="rounded-full" style={{ background: `color-mix(in srgb, ${colour} 16%, white)` }}>
+        <circle cx="24" cy="19" r="8.5" fill={colour} />
+        <path d="M7 48c0-10.5 7.6-17 17-17s17 6.500 17 17z" fill={colour} />
+      </svg>
+      <span className="absolute -bottom-0.5 -right-0.5 rounded-full border-2 border-white bg-ai px-1 text-[9px] font-bold leading-[14px] text-white">AI</span>
     </span>
   );
 }
