@@ -70,6 +70,7 @@ export function AgentProfile({ id }: { id: string }) {
             {admin && a.status !== "training" ? <Button variant="secondary" onClick={() => patch({ status: a.status === "live" ? "resting" : "live" })}>{a.status === "live" ? "Rest agent" : "Back on duty"}</Button> : null}
             {a.status === "training" && admin ? <Link href={`/ai/new?agent=${a.id}`} className="inline-flex h-10 items-center rounded-lg bg-brand px-4 text-sm font-semibold text-white no-underline hover:text-white">Continue setup</Link> : null}
             <Link href={`/ai/test?agent=${a.id}`} className="inline-flex h-10 items-center rounded-lg border border-input bg-white px-4 text-sm font-semibold text-body no-underline">Test chat</Link>
+            {admin && !(a as { is_general?: boolean }).is_general ? <Link href={`/ai/new?from=${a.id}`} title={`Create an agent for another destination that works like ${a.name}`} className="inline-flex h-10 items-center rounded-lg border border-input bg-white px-4 text-sm font-semibold text-body no-underline">Duplicate</Link> : null}
             <Link href={`/inbox?tab=all`} className="inline-flex h-10 items-center rounded-lg border border-input bg-white px-4 text-sm font-semibold text-body no-underline">View chats</Link>
           </div>
         </div>
