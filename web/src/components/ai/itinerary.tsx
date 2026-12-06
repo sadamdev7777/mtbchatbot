@@ -40,6 +40,17 @@ export function ItineraryUpload() {
   const agent = agents.find((a) => a.id === agentId);
   useEffect(() => { if (agent && !product) setProduct(agent.travelboost_product_ids[0] ?? ""); }, [agent, product]);
 
+  async function fromCrm() {
+    if (!agentId) return setError("Choose the agent first.");
+    setError(""); setBusy("Taking the file from TravelCRM and reading it…");
+    try {
+      const r = await callFunction<{ ok: boolean; itinerary_id?: string; message?: string; error?: string }>("itinerary-extract", { action: "import_from_crm", agent_id: agentId, product_id: product || undefined, force: true });
+      if (r.itinerary_id) return router.push(`/ai/itinerary/${r.itinerary_id}`);
+      setError(r.message ?? r.error ?? "TravelCRM has no itinerary file for this package.");
+    } catch (err) { setError((err as Error).message); }
+    setBusy("");
+  }
+
   async function upload() {
     if (!file || !agentId || !product) return setError("Choose the agent and a file.");
     const list = dateList.split(/[,\s]+/).map((d) => d.trim()).filter(Boolean);
@@ -112,6 +123,13 @@ export function ItineraryUpload() {
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
         <div><Button onClick={upload} disabled={!!busy || !file || !agentId || !product}>{busy || "Upload and read"}</Button>
           {!file && !busy ? <span className="ml-3 text-xs text-muted">Choose a file first.</span> : null}</div>
+        {agent && product ? (
+          <div className="border-t border-line pt-4">
+            <p className="text-sm font-semibold">No file at hand?</p>
+            <p className="text-sm text-muted">Take the itinerary straight from TravelCRM: the file of this package&apos;s next departure.</p>
+            <Button className="mt-2" variant="secondary" onClick={fromCrm} disabled={!!busy}>Use the file from TravelCRM</Button>
+          </div>
+        ) : null}
       </Card>
     </div>
   );
