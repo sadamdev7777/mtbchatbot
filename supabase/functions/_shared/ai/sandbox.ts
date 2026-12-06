@@ -43,6 +43,7 @@ function readOnly(tb: TravelBoostProvider): TravelBoostProvider {
     searchProducts: (q) => tb.searchProducts(q),
     getProduct: (id) => tb.getProduct(id),
     ...(tb.listPackages ? { listPackages: () => tb.listPackages!() } : {}),
+    ...(tb.itineraryForDate ? { itineraryForDate: (id: string) => tb.itineraryForDate!(id) } : {}),
     findCustomer: (p) => tb.findCustomer(p),
     getBooking: (id) => tb.getBooking(id),
     getInvoice: (id) => tb.getInvoice(id),

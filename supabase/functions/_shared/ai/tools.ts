@@ -2,6 +2,7 @@
 // are collected as "effects" and only applied when the reply is committed (rule 4).
 import { capRows, MAX_ROWS, normalizePhone } from "../core/rules.ts";
 import { dayMonthMs, monthLabelMs } from "../core/nlp.ts";
+import { tourName } from "../providers/travelcrm.ts";
 import { db } from "../db.ts";
 import type { TravelBoostProvider } from "../providers/travelboost.ts";
 import type { ToolDef } from "./model.ts";
@@ -11,7 +12,7 @@ const nullable = (type: string, description: string) => ({ type: [type, "null"],
 export const TOOL_DEFS: ToolDef[] = [
   {
     name: "search_products", strict: true,
-    description: "Live departure dates, prices and seats from TravelBoost. The ONLY source for dates, prices and seat counts. Returns at most 8 dates: dates with available >= pax first, then the nearest alternatives. `available` means seats still free. Search one month at a time. Each date carries the MTB price table per person: price_adult, price_child_with_bed, price_child_no_bed, price_single_room (one person alone in a room) and price_infant; null means the table has no such price.",
+    description: "Live departure dates, prices and seats from the booking system. Each row is one date of one tour (the `tour` field names it; a package can hold more than one tour). When a date has more than one group, the row is already the best group for this customer, so never mention groups. The ONLY source for dates, prices and seat counts. Returns at most 8 dates: dates with available >= pax first, then the nearest alternatives. `available` means seats still free. Search one month at a time. Each date carries the MTB price table per person: price_adult, price_child_with_bed, price_child_no_bed, price_single_room (one person alone in a room) and price_infant; null means the table has no such price.",
     input_schema: { type: "object", additionalProperties: false, required: ["destination", "month", "pax"], properties: {
       destination: { type: "string", description: "Destination or package keyword, e.g. 'Kundasang'" },
       month: { type: "string", description: "Month as YYYY-MM" },
@@ -86,8 +87,8 @@ export const TOOL_DEFS: ToolDef[] = [
   },
   {
     name: "send_itinerary_pdf", strict: true,
-    description: "Attach the itinerary file (PDF) of a package to your reply, so the customer receives the document in WhatsApp. Pass the package ID, or an empty string for your own package. The file is sent once per chat: set again=true only when the customer explicitly asks you to send the file again.",
-    input_schema: { type: "object", additionalProperties: false, required: ["product_id", "again"], properties: { product_id: { type: "string" }, again: { type: "boolean" } } },
+    description: "Attach the itinerary file (PDF) to your reply, so the customer receives the document in WhatsApp. When the customer has a departure date (from the enquiry form or chosen in chat), pass that date's group_id from search_products: the file of exactly that date is sent, which matters because one package can hold different tours. Without a date pass group_id as an empty string and the package's main itinerary is sent. product_id: the package ID, or an empty string for your own package. Each tour's file is sent once per chat: set again=true only when the customer explicitly asks you to send the file again.",
+    input_schema: { type: "object", additionalProperties: false, required: ["product_id", "group_id", "again"], properties: { product_id: { type: "string" }, group_id: { type: "string" }, again: { type: "boolean" } } },
   },
   {
     name: "set_travellers", strict: true,
@@ -170,7 +171,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       const rows = capRows(r.rows, MAX_ROWS).map((x) => ({
         group_id: x.group_id, product_id: x.product_id, package: x.product_name, start_date: x.start_date, end_date: x.end_date,
         price_adult: x.price_adult, price_child_with_bed: x.price_child, price_child_no_bed: x.price_child_no_bed ?? null, price_single_room: x.price_single ?? null,
-        price_infant: x.price_infant, available: x.available, deposit: x.deposit,
+        price_infant: x.price_infant, available: x.available, deposit: x.deposit, tour: tourName(x.destination),
       }));
       out = { month: input.month, pax, total_dates_in_month: r.total, exact_matches: r.exactMatches, rows };
       summary = `search_products · ${input.destination || ctx.agent.destination} · ${input.month ? monthLabelMs(input.month) : "any"} · ${rows.length} results`;
@@ -261,21 +262,46 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       break;
     }
     case "send_itinerary_pdf": {
-      // The file the team uploaded for this package; without a matching package ID, this agent's own latest file.
+      const sent = ((ctx.conversation.key_details as { itinerary_sent?: string[] }).itinerary_sent ?? []).concat((e.keyDetails.itinerary_sent as string[] | undefined) ?? []);
+      const already = (tour: string) => !input.again && sent.includes(tour);
+      const refuse = () => { out = { ok: false, note: "This itinerary was already sent earlier in this chat. Do not send or offer it again; point the customer to the file above and answer what they asked. (If they explicitly ask for the file again, call this with again=true.)" }; summary = "send_itinerary_pdf · already sent in this chat"; };
+      const mark = (tour: string) => { e.keyDetails = { ...e.keyDetails, itinerary_sent: [...new Set([...sent, tour])] }; };
+
+      // 1. The customer's own date: TravelCRM keeps one file per departure, so this is always the right tour.
+      const forDate = input.group_id && ctx.tb.itineraryForDate ? await ctx.tb.itineraryForDate(String(input.group_id)).catch(() => null) : null;
+      if (forDate && /^https:\/\//.test(forDate.url)) {
+        if (already(forDate.tour)) { refuse(); break; }
+        try {
+          const res = await fetch(forDate.url);
+          const bytes = new Uint8Array(await res.arrayBuffer());
+          if (!res.ok || bytes.length > 30 * 1024 * 1024 || !(bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46)) throw new Error("not a PDF");
+          const path = `${ctx.companyId}/itineraries/by-date/${String(input.group_id).replace(/\W/g, "")}.pdf`;
+          const { error: up } = await db().storage.from("media").upload(path, bytes, { contentType: "application/pdf", upsert: true });
+          if (up) throw new Error(up.message);
+          e.attachments.push({ path, mime: "application/pdf", filename: itineraryFileName(ctx.agent.destination, "pdf") });
+          mark(forDate.tour);
+          out = { ok: true, tour: forDate.tour, note: "The itinerary of the customer's date is sent right after your text messages. Tell them briefly that you are attaching it; do not paste a link." };
+          summary = `send_itinerary_pdf · ${forDate.tour} · ${forDate.date}`;
+          break;
+        } catch (_err) { /* fall through to the stored file */ }
+      }
+
+      // 2. No date yet: the file stored for this package; without a matching package ID, this agent's own latest file.
       const pick = (col: string, val: string) => db().from("itineraries").select("file_path, file_name").eq("company_id", ctx.companyId)
         .eq(col, val).eq("status", "active").not("file_path", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
       let itin = input.product_id ? (await pick("travelboost_product_id", String(input.product_id))).data : null;
       if (!itin) itin = (await pick("agent_id", ctx.agent.id)).data;
+      if (!itin?.file_path) { out = { error: "No itinerary file for this package yet. Give the day-by-day summary in text and offer to have staff send the file." }; summary = "send_itinerary_pdf · none"; break; }
       if (!input.again) {
-        // Once per chat: the customer already has the file from an earlier reply.
+        // Once per chat: the customer already has a file from an earlier reply.
         const { count } = await db().from("messages").select("id", { count: "exact", head: true }).eq("conversation_id", ctx.conversation.id)
           .eq("direction", "out").eq("type", "document").eq("sender_type", "ai").gt("created_at", new Date(Date.now() - 7 * 86_400_000).toISOString());
-        if (count) { out = { ok: false, note: "The itinerary file was already sent earlier in this chat. Do not send or offer it again; point the customer to the file above and answer what they asked. (If they explicitly ask for the file again, call this with again=true.)" }; summary = "send_itinerary_pdf · already sent in this chat"; break; }
+        if (count || sent.includes("main")) { refuse(); break; }
       }
-      if (!itin?.file_path) { out = { error: "No itinerary file uploaded for this package yet. Give the day-by-day summary in text and offer to have staff send the file." }; summary = "send_itinerary_pdf · none"; break; }
       if (e.attachments.some((a) => a.path === itin!.file_path)) { out = { ok: true, note: "Already attached to this reply." }; summary = "send_itinerary_pdf · already attached"; break; }
       const ext = (itin.file_path.split(".").pop() ?? "pdf").toLowerCase();
       e.attachments.push({ path: itin.file_path, mime: FILE_MIME[ext] ?? "application/octet-stream", filename: itineraryFileName(ctx.agent.destination, ext) });
+      mark("main");
       out = { ok: true, note: "The file is sent to the customer right after your text messages. Tell them briefly that you are attaching it; do not paste a link." };
       summary = `send_itinerary_pdf · ${itin.file_name}`;
       break;
