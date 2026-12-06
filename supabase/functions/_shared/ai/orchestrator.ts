@@ -7,6 +7,7 @@ import { HttpError } from "../http.ts";
 import { gatewaySend } from "../../wa-send/send.ts";
 import { travelBoostFor } from "../providers/travelboost.ts";
 import { type AgentRow, runAgentTurn, type TurnResult } from "./agent.ts";
+import { type EnquiryForm, matchPackage, parseEnquiryForm } from "./enquiry-form.ts";
 import { scheduleCloseSaleFollowups } from "./lifecycle.ts";
 import { type ChatModel, jsonOf, modelFor, textOf } from "./model.ts";
 import type { TranscriptMessage } from "./prompt.ts";
@@ -81,9 +82,12 @@ async function staffNameFor(conv: any, agent: AgentRow): Promise<string> {
   return "Muslimtravelbug";
 }
 
-async function transcriptFor(conversationId: string): Promise<TranscriptMessage[]> {
-  const { data } = await db().from("messages").select("direction, sender_type, body, type, created_at, member:members(display_name)")
-    .eq("conversation_id", conversationId).eq("is_internal_note", false).order("created_at", { ascending: false }).limit(40);
+/** `since`: a new enquiry form starts the chat afresh, so the agent is not shown the previous enquiry. */
+async function transcriptFor(conversationId: string, since?: string | null): Promise<TranscriptMessage[]> {
+  let q = db().from("messages").select("direction, sender_type, body, type, created_at, member:members(display_name)")
+    .eq("conversation_id", conversationId).eq("is_internal_note", false);
+  if (since) q = q.gte("created_at", since);
+  const { data } = await q.order("created_at", { ascending: false }).limit(40);
   return (data ?? []).reverse().map((m: any) => ({ ...m, staff_name: m.member?.display_name ?? null }));
 }
 
@@ -116,7 +120,7 @@ async function route(conv: any, company: any, model: ChatModel | null): Promise<
 
   // Haiku classifies free text only when ad/keywords were inconclusive.
   if ((d.kind === "ask" || (d.kind === "team" && d.via === "fallback")) && model && text.trim().length > 3) {
-    const { data: agents } = await db().from("agents").select("id, name, destination, description, destination_keywords, status").eq("company_id", conv.company_id).neq("status", "resting");
+    const { data: agents } = await db().from("agents").select("id, name, destination, description, destination_keywords, status").eq("company_id", conv.company_id).in("status", isTester(company.settings, conv.contact?.wa_id) ? ["live", "training"] : ["live"]).eq("is_general", false);
     if (agents?.length) {
       const res = await model.call({
         purpose: "router", model: modelName(company.settings, "router"), maxTokens: 300, effort: "low",
@@ -172,6 +176,32 @@ async function route(conv: any, company: any, model: ChatModel | null): Promise<
 // ---------------------------------------------------------------------------
 // Main entry
 // ---------------------------------------------------------------------------
+/** Numbers the owner tests with: for them an agent still in training answers as if it were live. */
+export function isTester(settings: Record<string, unknown> | null | undefined, waId: string | null | undefined): boolean {
+  const list = (settings?.test_numbers ?? []) as unknown;
+  return !!waId && Array.isArray(list) && list.map(String).includes(String(waId));
+}
+
+/**
+ * The agent for the package named in an enquiry form: the package's own agent when it is on duty
+ * (live; in training too for a tester), otherwise the general assistant, so a form about a package
+ * nobody looks after yet is not answered by the agent of a different package.
+ */
+async function agentForForm(companyId: string, form: EnquiryForm, tester: boolean, currentAgentId: string | null): Promise<{ id: string; name: string; team_id: string | null } | null> {
+  const tb = await travelBoostFor(companyId);
+  const pid = tb.packageNames ? matchPackage(form, await tb.packageNames().catch(() => [])) : null;
+  if (!pid) return null; // package not recognised: leave the chat where it is
+  const { data } = await db().from("agents").select("id, name, team_id, status").eq("company_id", companyId).eq("is_general", false)
+    .in("status", tester ? ["live", "training"] : ["live"]).contains("travelboost_product_ids", [pid]).order("status").limit(1);
+  if (data?.[0]) return data[0];
+  if (currentAgentId) {
+    const { data: cur } = await db().from("agents").select("travelboost_product_ids, is_general").eq("id", currentAgentId).maybeSingle();
+    if (cur?.is_general || (cur?.travelboost_product_ids ?? []).includes(pid)) return null;
+  }
+  const { data: general } = await db().from("agents").select("id, name, team_id").eq("company_id", companyId).eq("is_general", true).eq("status", "live").limit(1);
+  return general?.[0] ?? null;
+}
+
 type RunResult = { decision: string; reason?: string; run_id?: string };
 type RunOpts = { claim?: boolean; depth?: number; lease?: { token: string; started: string } };
 const LEASE_MS = 150_000;
@@ -226,6 +256,24 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
     }
   }
   const company = conv.company;
+  const tester = isTester(company.settings, conv.contact?.wa_id);
+  // A new enquiry form starts a new enquiry: it goes to the agent of that package, and what the chat
+  // held about the previous enquiry (travellers, dates, files already sent) no longer applies.
+  if (conv.holder_type !== "staff") {
+    const { data: recent } = await db().from("messages").select("id, body, created_at").eq("conversation_id", conversationId).eq("direction", "in").eq("is_internal_note", false).order("created_at", { ascending: false }).limit(5);
+    const hit = (recent ?? []).map((m) => ({ m, form: parseEnquiryForm(m.body) })).find((x) => x.form);
+    if (hit?.form && (conv.key_details as { enquiry_msg?: string } | null)?.enquiry_msg !== hit.m.id) {
+      const target = await agentForForm(conv.company_id, hit.form, tester, conv.agent_id).catch(() => null);
+      const moved = !!target && target.id !== conv.agent_id;
+      await db().from("conversations").update({
+        key_details: { enquiry: hit.form, enquiry_msg: hit.m.id, enquiry_at: hit.m.created_at },
+        ...(["lead", "booking", "lost"].includes(conv.stage) ? { stage: "lead" } : {}),
+        ...(moved ? { agent_id: target!.id, team_id: target!.team_id ?? conv.team_id, routing_state: "routed", holder_type: "ai", holder_member_id: null, holder_since: new Date().toISOString(), needs_staff: false } : {}),
+      }).eq("id", conversationId);
+      if (moved) await db().rpc("add_system_event", { p_conv: conversationId, p_body: `New enquiry form: routed to ${target!.name}`, p_meta: { kind: "route", agent_id: target!.id, via: "enquiry_form" } });
+      conv = await load();
+    }
+  }
   const model = await modelFor(conv.company_id);
 
   if (!conv.agent_id && conv.routing_state !== "routed") {
@@ -242,7 +290,8 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   const officeHours = (agent as any).schedule?.office_hours ?? company.office_hours;
   let mode = effectiveMode(agent.mode as any, isWithinOfficeHours(new Date(), officeHours, company.timezone), { claudeConnected: !!model });
   if (agent.status === "resting") mode = "off";
-  if (agent.status === "training" && mode === "auto") mode = "assist";
+  // An agent in training only drafts, except for the owner's test numbers, where it answers so it can be tried on real WhatsApp.
+  if (agent.status === "training") mode = tester && conv.holder_type === "ai" ? "auto" : mode === "auto" ? "assist" : mode;
   if (conv.holder_type !== "ai" && mode === "auto") mode = "assist"; // staff holds, or handed over: drafts only
   if (mode === "off" || !model) return { decision: "none", reason: "agent_off" };
 
@@ -261,7 +310,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   };
   const turn = await runAgentTurn({
     model, modelName: modelName(company.settings, "chat", agent.model_chat), tb, agent, conversation: conv, contact: conv.contact,
-    transcript: await transcriptFor(conv.id), labels: (labelRows ?? []).map((l: any) => l.label.name), staffName: await staffNameFor(conv, agent),
+    transcript: await transcriptFor(conv.id, (conv.key_details as { enquiry_at?: string } | null)?.enquiry_at), labels: (labelRows ?? []).map((l: any) => l.label.name), staffName: await staffNameFor(conv, agent),
     onPart,
   });
   const runId = await logRun(conv.company_id, conv.id, agent.id, mode === "auto" ? "reply" : "draft", turn, {

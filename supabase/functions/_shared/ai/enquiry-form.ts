@@ -92,3 +92,34 @@ export function enquiryContext(f: EnquiryForm, waPhone: string | null, confirmed
   ];
   return lines.filter(Boolean).join("\n");
 }
+
+// ---------------------------------------------------------------------------
+// Which package is the form about?
+// ---------------------------------------------------------------------------
+const ALIASES: [RegExp, string][] = [[/kota\s+kinabalu/g, "kk"], [/ha\s*long/g, "halong"], [/turkey|turki\b/g, "turkiye"], [/jepun/g, "japan"], [/eropah/g, "europe"]];
+const FILLER = new Set(["pakej", "package", "dan", "and", "the", "di", "ke", "tour", "trip", "domestik"]);
+
+function words(text: string): string[] {
+  let t = ` ${text.toLowerCase()} `;
+  for (const [re, to] of ALIASES) t = t.replace(re, to);
+  return [...new Set(t.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2 && !FILLER.has(w) && !/^(19|20)\d{2}$/.test(w) && !/^\d{1,2}$/.test(w)))];
+}
+const squashed = (text: string) => words(text).join("");
+
+/**
+ * The package a form's "Pakej" line means. Landing pages write the name a little differently from
+ * the booking system ("4H3M Kota Kinabalu & Kundasang" for "KK & KUNDASANG 2027"), so this scores
+ * how many of the form's words appear in each package's names and takes a clear winner only.
+ */
+export function matchPackage(form: Pick<EnquiryForm, "package" | "destination">, packages: { product_id: string; names: string[] }[]): string | null {
+  const want = words(form.package ?? "");
+  if (want.length < 1) return null;
+  const scored = packages.map((p) => ({
+    id: p.product_id,
+    score: Math.max(0, ...p.names.map((n) => { const hay = squashed(n); return want.filter((w) => hay.includes(w)).length / want.length; })),
+  })).sort((a, b) => b.score - a.score);
+  const [best, second] = scored;
+  if (!best || best.score < 0.5) return null;
+  if (second && best.score - second.score < 0.12) return null; // too close to call: let the normal router decide
+  return best.id;
+}
