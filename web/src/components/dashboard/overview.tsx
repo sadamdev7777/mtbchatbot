@@ -22,6 +22,10 @@ export function rangeDates(r: keyof typeof RANGES): { from: string; to: string }
 }
 export const dur = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`);
 
+interface Destination { agent_id: string; agent: string; destination: string; general: boolean; enquiries: number; deposits: number }
+interface Extra { claude: { spent_rm: number; cap_rm: number | null } | null; destinations: Destination[] }
+const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
+
 export function DashboardOverview() {
   const me = useMe();
   const dir = useDirectory();
@@ -29,8 +33,10 @@ export function DashboardOverview() {
   const [team, setTeam] = useState("");
   const [d, setD] = useState<any>(null);
   const [now, setNow] = useState(0);
+  const [x, setX] = useState<Extra | null>(null);
   useEffect(() => {
     const { from, to } = rangeDates(range);
+    supabaseBrowser().rpc("rpc_dashboard_extra", { p_from: from, p_to: to, p_team: team || null }).then(({ data }) => setX((data as Extra) ?? null));
     supabaseBrowser().rpc("rpc_dashboard", { p_from: from, p_to: to, p_team: team || null }).then(({ data }) => { setD(data); setNow(Date.now()); });
   }, [range, team]);
   const hour = Number(new Date().toLocaleString("en-MY", { hour: "numeric", hour12: false, timeZone: "Asia/Kuala_Lumpur" }));
@@ -50,11 +56,12 @@ export function DashboardOverview() {
       {!d ? <p className="text-sm text-muted">Loading…</p> : (
         <>
           {/* 1. The numbers that matter, first. */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className={cn("grid grid-cols-2 gap-3", x?.claude ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
             <Link href="/inbox?tab=needs" className="no-underline"><Stat label="Needs staff now" value={d.needs_staff} tone={d.needs_staff ? "warn" : undefined} sub={d.needs_staff ? `${d.needs_staff_over_1h} waiting over 1 hour · open inbox` : "Nobody is waiting"} /></Link>
             <Stat label="Incoming chats" value={d.incoming_chats} sub={`${d.incoming_chats - d.incoming_prev >= 0 ? "+" : ""}${d.incoming_chats - d.incoming_prev} vs previous period`} />
             <Stat label="Deposits from chat" value={d.deposits} sub={`${d.deposits_bot} from bot, ${d.deposits - d.deposits_bot} from staff`} />
             <Stat label="First reply time" value={d.first_reply_bot_s ? dur(d.first_reply_bot_s) : "–"} sub={`Bot on average · staff ${d.first_reply_staff_s ? dur(d.first_reply_staff_s) : "–"}`} />
+            {x?.claude ? <SpendTile spent={Number(x.claude.spent_rm)} cap={x.claude.cap_rm == null ? null : Number(x.claude.cap_rm)} /> : null}
           </div>
 
           {/* 2. Who to help first, and how enquiries are turning into deposits. */}
@@ -80,8 +87,11 @@ export function DashboardOverview() {
         </>
       )}
 
-      {/* 3. The AI colleagues on duty. */}
-      <AgentStatusCard />
+      {/* 3. Which destinations turn enquiries into deposits. */}
+      {x ? <DestinationsCard rows={x.destinations} period={RANGES[range].toLowerCase()} /> : null}
+
+      {/* 4. The AI colleagues on duty. */}
+      <AgentStatusCard results={x ? Object.fromEntries(x.destinations.map((r) => [r.agent_id, r])) : undefined} period={RANGES[range].toLowerCase()} />
 
       {d ? (
         <div className="grid gap-5 lg:grid-cols-2">
@@ -113,6 +123,52 @@ function TeamsCard({ teams }: { teams: { id: string; name: string; open: number;
           <tbody className="divide-y divide-line">{busy.map((t) => <tr key={t.id}><td className="px-5 py-2.5 font-medium">{t.name}</td><td className="px-3 py-2.5 text-right tabular-nums">{t.open}</td><td className={cn("px-5 py-2.5 text-right tabular-nums", t.needs_staff ? "font-semibold text-warn-ink" : "text-muted")}>{t.needs_staff}</td></tr>)}</tbody></table>
       ) : <p className="px-5 py-8 text-center text-sm text-muted">No team has an open chat.</p>}
       {quiet > 0 && busy.length ? <p className="border-t border-line px-5 py-3 text-sm text-muted">{quiet} other {quiet === 1 ? "team has" : "teams have"} no open chats.</p> : null}
+    </Card>
+  );
+}
+
+/** Claude's cost this month against the cap the owner set. Always this calendar month, whatever period is chosen. */
+function SpendTile({ spent, cap }: { spent: number; cap: number | null }) {
+  const used = cap ? Math.min(100, pct(spent, cap)) : 0;
+  const tone = cap && used >= 100 ? "bg-danger" : cap && used >= 80 ? "bg-warn" : "bg-brand";
+  return (
+    <Card className={cn("col-span-2 p-4 lg:col-span-1", cap && used >= 80 && "border-warn-line bg-warn-soft")}>
+      <p className="text-[13px] font-medium text-muted">Claude cost this month</p>
+      <p className="mt-1 text-2xl font-bold tabular-nums text-ink">RM{spent.toFixed(spent < 100 ? 2 : 0)}</p>
+      {cap ? (
+        <>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-chip" role="img" aria-label={`${used}% of the monthly cap used`}><div className={cn("h-full rounded-full", tone)} style={{ width: `${Math.max(used, 2)}%` }} /></div>
+          <p className="mt-1 text-xs text-muted">{used}% of the RM{cap.toFixed(0)} cap{used >= 100 ? " · agents are paused" : ""}</p>
+        </>
+      ) : <p className="mt-0.5 text-xs text-muted">No monthly cap set</p>}
+    </Card>
+  );
+}
+
+/** Enquiries and deposits per destination: which ads are turning into money. */
+function DestinationsCard({ rows, period }: { rows: Destination[]; period: string }) {
+  const top = rows.slice(0, 8);
+  const most = Math.max(1, ...top.map((r) => r.enquiries));
+  return (
+    <Card>
+      <CardHeader title="Destinations" description={`Enquiries and deposits by destination, ${period}`} action={<Link href="/dashboard/reports" className="text-sm font-semibold">Reports</Link>} />
+      {top.length === 0 ? <p className="px-5 py-8 text-center text-sm text-muted">No enquiries in this period.</p> : (
+        <table className="w-full text-left text-sm">
+          <thead className="text-xs text-muted"><tr><th className="px-5 py-2 font-medium">Destination</th><th className="hidden px-3 py-2 font-medium sm:table-cell">Enquiries</th><th className="px-3 py-2 text-right font-medium sm:hidden">Enq.</th><th className="px-3 py-2 text-right font-medium">Deposits</th><th className="px-5 py-2 text-right font-medium">Converted</th></tr></thead>
+          <tbody className="divide-y divide-line">
+            {top.map((r) => (
+              <tr key={r.agent_id}>
+                <td className="px-5 py-2.5"><Link href={`/ai/agents/${r.agent_id}`} className="font-medium text-ink no-underline hover:underline">{r.general ? "Other enquiries" : r.destination}</Link><span className="block text-xs text-muted">{r.agent}{r.general ? " · general assistant" : ""}</span></td>
+                <td className="hidden px-3 py-2.5 sm:table-cell"><span className="flex items-center gap-2"><span className="h-2 rounded-full bg-brand/70" style={{ width: `${Math.max(4, (r.enquiries / most) * 100)}%`, maxWidth: "10rem" }} aria-hidden /><span className="tabular-nums">{r.enquiries}</span></span></td>
+                <td className="px-3 py-2.5 text-right tabular-nums sm:hidden">{r.enquiries}</td>
+                <td className={cn("px-3 py-2.5 text-right tabular-nums", r.deposits ? "font-semibold text-success" : "text-muted")}>{r.deposits}</td>
+                <td className="px-5 py-2.5 text-right tabular-nums">{r.enquiries ? `${pct(r.deposits, r.enquiries)}%` : "–"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {rows.length > top.length ? <p className="border-t border-line px-5 py-3 text-sm text-muted">{rows.length - top.length} more with fewer enquiries. See Reports for the full list.</p> : null}
     </Card>
   );
 }
