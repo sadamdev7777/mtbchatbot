@@ -1,5 +1,5 @@
 // AI orchestration: debounce → route → decide mode → run agent → re-check → send / draft / discard.
-import { asksForHuman, effectiveMode, routeFirstMessage, type RoutingRule } from "../core/rules.ts";
+import { isAutoReply, asksForHuman, effectiveMode, routeFirstMessage, type RoutingRule } from "../core/rules.ts";
 import { isWithinOfficeHours, type OfficeHours } from "../core/time.ts";
 import { db } from "../db.ts";
 import { type SendRequest, sendViaGateway } from "../functions.ts";
@@ -172,16 +172,54 @@ async function route(conv: any, company: any, model: ChatModel | null): Promise<
 // ---------------------------------------------------------------------------
 // Main entry
 // ---------------------------------------------------------------------------
-export async function processConversation(conversationId: string, opts: { claim?: boolean; depth?: number } = {}): Promise<{ decision: string; reason?: string; run_id?: string }> {
-  const depth = opts.depth ?? 0;
+type RunResult = { decision: string; reason?: string; run_id?: string };
+type RunOpts = { claim?: boolean; depth?: number; lease?: { token: string; started: string } };
+const LEASE_MS = 150_000;
+
+/**
+ * One reply run at a time per chat. The run holds a lease on the chat; another run that finds it
+ * taken leaves ("busy"). When the holder finishes and a customer message arrived after its last
+ * run started, it runs again, so nothing is left unanswered and nothing is answered twice.
+ */
+export async function processConversation(conversationId: string, opts: RunOpts = {}): Promise<RunResult> {
+  if (opts.lease) return runConversation(conversationId, opts);
   if (opts.claim) {
     const { data: claimed } = await db().from("conversations").update({ ai_pending_since: null }).eq("id", conversationId).not("ai_pending_since", "is", null).select("id");
     if (!claimed?.length) return { decision: "already_handled" };
   }
+  const lease = { token: crypto.randomUUID(), started: new Date().toISOString() };
+  const hold = async () => (await db().from("conversations").update({ ai_run_token: lease.token, ai_run_until: new Date(Date.now() + LEASE_MS).toISOString() })
+    .eq("id", conversationId).or(`ai_run_until.is.null,ai_run_until.lt.${new Date().toISOString()},ai_run_token.eq.${lease.token}`).select("id")).data?.length === 1;
+  if (!(await hold())) return { decision: "busy" };
+  try {
+    let res: RunResult = { decision: "none" };
+    for (let round = 0; round < 3; round++) {
+      res = await runConversation(conversationId, { depth: opts.depth, lease });
+      const { count } = await db().from("messages").select("id", { count: "exact", head: true }).eq("conversation_id", conversationId).eq("direction", "in").gt("created_at", lease.started);
+      if (!count || !(await hold())) break;
+      await sleep(1500); // the customer may still be typing a second line
+    }
+    return res;
+  } finally {
+    await db().from("conversations").update({ ai_run_until: null, ai_run_token: null }).eq("id", conversationId).eq("ai_run_token", lease.token);
+  }
+}
+
+async function runConversation(conversationId: string, opts: RunOpts): Promise<RunResult> {
+  const depth = opts.depth ?? 0;
   const runStartedAt = new Date().toISOString();
+  if (opts.lease) opts.lease.started = runStartedAt;
   const load = async () => (await db().from("conversations").select("*, contact:contacts(*), company:companies(id, settings, office_hours, timezone)").eq("id", conversationId).single()).data;
   let conv = await load();
   if (!conv) return { decision: "none", reason: "not_found" };
+  // A WhatsApp Business away/greeting message is not the customer talking: stay quiet.
+  {
+    const { data: last } = await db().from("messages").select("body, direction").eq("conversation_id", conversationId).eq("is_internal_note", false).in("direction", ["in"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (last && isAutoReply(last.body)) {
+      await db().rpc("add_system_event", { p_conv: conversationId, p_body: "The customer's WhatsApp sent an automatic reply. The bot did not answer it.", p_meta: { kind: "auto_reply" } });
+      return { decision: "none", reason: "customer_auto_reply" };
+    }
+  }
   const company = conv.company;
   const model = await modelFor(conv.company_id);
 
@@ -238,7 +276,7 @@ export async function processConversation(conversationId: string, opts: { claim?
       await db().from("conversations").update({ agent_id: target.id, team_id: target.team_id ?? conv.team_id, holder_type: "ai", holder_member_id: null, holder_since: new Date().toISOString(), routing_state: "routed" }).eq("id", conv.id);
       await db().rpc("add_system_event", { p_conv: conv.id, p_body: `${agent.name} passed the chat to ${target.name}: ${tr.reason}`, p_meta: { kind: "route", agent_id: target.id, via: "transfer" } });
       await finish("rerun", `transferred_to_${target.name}: ${tr.reason}`.slice(0, 200));
-      return processConversation(conversationId, { depth: depth + 1 });
+      return processConversation(conversationId, { depth: depth + 1, lease: opts.lease });
     }
   }
   if (!turn.replies.length && !turn.effects.handover) return finish("none", "empty_reply");
@@ -259,7 +297,7 @@ export async function processConversation(conversationId: string, opts: { claim?
   if (early.stopped) {
     if (early.stopped === "newer_inbound" && !early.ids.length && depth < 2) {
       await finish("rerun", early.stopped);
-      return processConversation(conversationId, { depth: depth + 1 });
+      return processConversation(conversationId, { depth: depth + 1, lease: opts.lease });
     }
     return finish("discarded", early.ids.length ? `stopped_after_${early.ids.length}_messages:${early.stopped}` : early.stopped);
   }
@@ -270,7 +308,7 @@ export async function processConversation(conversationId: string, opts: { claim?
     const check = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: runStartedAt, p_agent: agent.id })).data as string;
     if (check === "newer_inbound" && !sentCount && depth < 2) {
       await finish("rerun", check);
-      return processConversation(conversationId, { depth: depth + 1 });
+      return processConversation(conversationId, { depth: depth + 1, lease: opts.lease });
     }
     if (check !== "ok") return finish("discarded", sentCount ? `stopped_after_${sentCount}_messages:${check}` : check);
     const r = await sendReply({ conversation_id: conv.id, kind: "text", body, sender_type: "ai", agent_id: agent.id, ai_run_id: runId, purpose: "reply" });
