@@ -50,6 +50,18 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
   const mentionList = mentionQuery !== undefined
     ? dir.members.filter((m) => m.status === "active" && m.display_name.toLowerCase().startsWith(mentionQuery.toLowerCase())).slice(0, 6) : [];
 
+  // The agent's draft goes straight into the reply box (once per draft), so there is one place to read, edit and send.
+  const filled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!draft || locked || !windowOpen || mode !== "reply") return;
+    const fresh = !conv.last_inbound_at || Date.parse(draft.created_at) >= Date.parse(conv.last_inbound_at);
+    const key = `${draft.id}:${draft.body.length}`;
+    if (!fresh || filled.current === key) return;
+    filled.current = key;
+    setText((t) => (t.trim() && usedDraft?.id !== draft.id ? t : draft.body));
+    setUsedDraft((u) => (text.trim() && u?.id !== draft.id ? u : draft));
+  }, [draft?.id, draft?.body, locked, windowOpen, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+
   function onType(v: string) {
     setText(v);
     // Rule 3: typing blocks the AI for 2 minutes (refreshed at most every 30s).
@@ -144,6 +156,8 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
   }
 
   const agentName = dir.agent(draft?.agent_id ?? conv.agent_id)?.name ?? "AI";
+  // A draft written before the customer's latest message answers an older question.
+  const staleDraft = !!draft && !!conv.last_inbound_at && Date.parse(draft.created_at) < Date.parse(conv.last_inbound_at);
 
   return (
     <div className="flex flex-col gap-2 border-t border-line bg-white px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 md:gap-2.5 md:px-4 md:py-3">
@@ -176,19 +190,23 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
       ) : null}
 
       {draft && mode === "reply" && !locked ? (
-        <div className="flex flex-col gap-2 rounded-[10px] border border-[#C4B5FD] bg-[#F5F3FF] px-3.5 py-3" aria-label="AI draft">
-          <div className="flex flex-wrap justify-between gap-2 text-xs">
-            <span className="font-bold text-ai-dark">Draft by {agentName}</span>
-            <span className="text-muted">{draft.seat_data?.summary ? `Seats checked in TravelBoost ${fmtTime(draft.seat_data.checked_at ?? draft.created_at)} · ${draft.seat_data.summary}` : `Written ${fmtTime(draft.created_at)}`}</span>
-          </div>
-          <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{draft.body}</p>
-          <div className="flex flex-wrap gap-1.5">
-            <Button size="sm" variant="ai" onClick={() => sendDraft(draft)} disabled={!windowOpen || busy}>{busy ? "Sending…" : "Send draft"}</Button>
-            <Button size="sm" variant="secondary" onClick={() => { setText(draft.body); setUsedDraft(draft); }} disabled={!windowOpen}>Edit first</Button>
-            <Button size="sm" variant="secondary" onClick={rewrite} disabled={rewriting}>{rewriting ? "Rewriting…" : "Rewrite shorter"}</Button>
+        staleDraft ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-warn-line bg-warn-soft px-3 py-2 text-[13px] text-warn-ink" aria-label="AI draft">
+            <span className="min-w-0 flex-1"><strong>{agentName}&apos;s draft is out of date.</strong> The customer has written since it was prepared at {fmtTime(draft.created_at)}.</span>
+            <Button size="sm" variant="secondary" onClick={() => { setText(draft.body); setUsedDraft(draft); }} disabled={!windowOpen}>Use anyway</Button>
             <Button size="sm" variant="ghost" onClick={discardDraft}>Discard</Button>
           </div>
-        </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] border border-[#C4B5FD] bg-[#F5F3FF] px-3 py-2 text-[13px]" aria-label="AI draft">
+            <span className="min-w-0 flex-1">
+              <strong className="text-ai-dark">Draft by {agentName}</strong>
+              <span className="text-muted"> · {usedDraft?.id === draft.id ? "in the box below: edit it or press Send" : "removed from the box"} · {draft.seat_data?.summary ? `seats checked ${fmtTime(draft.seat_data.checked_at ?? draft.created_at)}` : `written ${fmtTime(draft.created_at)}`}</span>
+            </span>
+            {usedDraft?.id !== draft.id ? <Button size="sm" variant="secondary" onClick={() => { setText(draft.body); setUsedDraft(draft); }} disabled={!windowOpen}>Put it back</Button> : null}
+            <Button size="sm" variant="secondary" onClick={rewrite} disabled={rewriting}>{rewriting ? "Rewriting…" : "Rewrite shorter"}</Button>
+            <Button size="sm" variant="ghost" onClick={() => { if (usedDraft?.id === draft.id) { setText(""); setUsedDraft(null); } discardDraft(); }}>Discard</Button>
+          </div>
+        )
       ) : null}
 
       {/* Phone: the most used quick replies as buttons, since typing "/" on a phone keyboard is awkward. */}
@@ -210,11 +228,11 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
         </button>
         <label htmlFor="reply" className="sr-only">{mode === "note" ? "Internal note" : "Message"}</label>
-        <textarea id="reply" ref={taRef} rows={isPhone ? 1 : 2} value={text} disabled={replyDisabled}
+        <textarea id="reply" ref={taRef} rows={usedDraft && text ? (isPhone ? 4 : 5) : isPhone ? 1 : 2} value={text} disabled={replyDisabled}
           onChange={(e) => onType(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !quick.length && !mentionList.length) { e.preventDefault(); send(); } }}
           placeholder={mode === "note" ? "Internal note… use @ to mention" : replyDisabled ? "Free text is disabled" : conv.holder_type === "ai" ? "Type to take over from the bot…" : "Type a reply…"}
-          className={cn("max-h-32 min-h-11 w-full min-w-0 flex-1 resize-none rounded-[22px] border px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 disabled:bg-chip md:rounded-lg md:px-3",
+          className={cn(usedDraft && text ? "max-h-56" : "max-h-32", "min-h-11 w-full min-w-0 flex-1 resize-none rounded-[22px] border px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 disabled:bg-chip md:rounded-lg md:px-3",
             mode === "note" ? "border-warn-line bg-[#FFFDF2] focus:ring-warn-line/50" : "border-input focus:ring-brand/20")} />
         <button type="button" onClick={send} disabled={busy || !text.trim() || replyDisabled} aria-label={mode === "note" ? "Add note" : "Send"}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand text-white disabled:opacity-40 md:hidden">

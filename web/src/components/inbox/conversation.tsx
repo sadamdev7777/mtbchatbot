@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import type { Directory } from "@/lib/directory";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { formatPhone, type Conversation as Conv, type ConversationLabel, type Draft, type Message } from "@/lib/types";
-import { cn, fmtDate } from "@/lib/utils";
+import { cn, fmtDate, waitLabel, waitTone } from "@/lib/utils";
 import { AssignDialog } from "./assign-dialog";
 import { Composer } from "./composer";
 import { CustomerPanel } from "./customer-panel";
@@ -128,7 +128,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
           {/* Phone: a banner only when someone must act. While the bot is simply handling the chat, typing takes over (and ⋯ has Take over). */}
           {conv.needs_staff || heldByOther ? (
             <div className="flex items-center gap-2 border-t border-warn-line bg-warn-soft px-3 py-1.5">
-              <p className="min-w-0 flex-1 text-[13px] leading-snug text-warn-ink">{conv.needs_staff ? <><strong>Needs staff:</strong> {conv.needs_staff_reason}</> : `${holderName} owns this chat`}</p>
+              <p className="min-w-0 flex-1 text-[13px] leading-snug text-warn-ink">{conv.needs_staff ? <><strong>Waiting for staff {waitLabel(conv.needs_staff_since, now)}:</strong> {conv.needs_staff_reason}</> : `${holderName} owns this chat`}</p>
               <Button variant={conv.needs_staff ? "warn" : "secondary"} size="sm" className="h-9 shrink-0 px-3 text-sm" onClick={() => act("rpc_take_over", { p_conv: conv.id })}>Take over</Button>
             </div>
           ) : conv.holder_type === "staff" && agent ? <p className="border-t border-[#A6D8CB] bg-brand-soft px-3 py-2 text-[13px] text-brand-darker">You own this chat. {agent.name} prepares drafts.</p> : null}
@@ -158,9 +158,14 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
           </div>
         </header>
 
-        {conv.holder_type === "ai" && conv.needs_staff ? (
-          <div role="status" className="hidden border-b md:block border-warn-line bg-warn-soft px-5 py-2.5 text-sm text-warn-ink">
-            The bot handed this chat to {dir.team(conv.team_id)?.name ?? "staff"}. Click <strong>Take over</strong> to reply yourself; the bot stops for this chat.
+        {conv.needs_staff && !iHold ? (
+          <div role="status" className={cn("hidden items-center gap-3 border-b px-5 py-2.5 text-sm md:flex", waitTone(conv.needs_staff_since, now) === "ok" ? "border-warn-line bg-warn-soft text-warn-ink" : "border-danger/30 bg-danger-soft text-danger")}>
+            <span className="min-w-0 flex-1">
+              <strong>Waiting for staff {waitLabel(conv.needs_staff_since, now)}</strong>
+              {conv.holder_type !== "staff" ? <> · nobody in {dir.team(conv.team_id)?.name ?? "the team"} has picked this up</> : <> · assigned to {holderName}</>}
+              <span className="block truncate text-body">{conv.needs_staff_reason}</span>
+            </span>
+            <Button variant="warn" size="sm" className="shrink-0" onClick={() => act("rpc_take_over", { p_conv: conv.id })}>Take over</Button>
           </div>
         ) : iHold && agent ? (
           <div role="status" className="hidden flex-wrap justify-between gap-3 border-b border-[#A6D8CB] md:flex bg-brand-soft px-5 py-2.5 text-sm text-brand-darker">

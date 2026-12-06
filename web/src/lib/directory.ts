@@ -20,7 +20,7 @@ async function load(): Promise<Directory> {
     sb.from("members").select("id, display_name, role, status, avatar_color, last_seen_at, on_leave_until, email").order("display_name"),
     sb.from("teams").select("*").order("name"),
     sb.from("team_members").select("team_id, member_id"),
-    sb.from("agents").select("id, name, avatar_color, description, team_id, mode, status, default_staff_member_id").order("name"),
+    sb.from("agents").select("id, name, avatar_color, description, destination, is_general, team_id, mode, status, default_staff_member_id").order("name"),
     sb.from("labels").select("*").order("name"),
     sb.from("channels").select("id, display_name, phone_display"),
     sb.from("quick_replies").select("*").order("shortcut"),

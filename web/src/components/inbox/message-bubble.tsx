@@ -59,7 +59,9 @@ export function MessageBubble({ m, dir, onTeach }: { m: Message; dir: Directory;
     const mentions: string[] = m.meta?.mentions ?? [];
     return (
       <div className="self-stretch rounded-lg border border-dashed border-[#EAAA08] bg-[#FFF8D6] px-3 py-2.5 text-[13px] text-[#713B12]">
-        <strong>Internal note · {who}:</strong> <span className="whitespace-pre-wrap">{m.body}</span>
+        {/^AI summary:/i.test(m.body ?? "") && !m.sender_member_id
+          ? <><strong>AI summary for staff:</strong> <span className="whitespace-pre-wrap">{(m.body ?? "").replace(/^AI summary:\s*/i, "")}</span></>
+          : <><strong>Internal note · {who}:</strong> <span className="whitespace-pre-wrap">{m.body}</span></>}
         {mentions.length ? <span className="ml-1 text-[11px]">({mentions.map((id) => "@" + (dir.member(id)?.display_name ?? "?")).join(", ")})</span> : null}
         <span className="ml-2 text-[11px] opacity-70">{fmtTime(m.created_at)}</span>
       </div>

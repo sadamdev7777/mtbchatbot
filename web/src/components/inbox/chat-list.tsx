@@ -7,7 +7,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { STAGES, type Conversation } from "@/lib/types";
 import { MobileBell } from "@/components/shell/app-shell";
 import { PhoneSetup } from "@/components/shell/phone-setup";
-import { labelStyle, cn, timeAgo } from "@/lib/utils";
+import { labelStyle, cn, timeAgo, waitLabel, waitTone } from "@/lib/utils";
 
 export type InboxTab = "mine" | "team" | "needs" | "bot" | "unassigned" | "all";
 // Four tabs in one row; "My team" and "Unassigned" are narrower views under Filters.
@@ -112,13 +112,13 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
         <input id="q" type="search" placeholder="Search name or number" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })}
           className="h-10 rounded-lg border border-input px-3 text-sm" />
         {f.q.trim() ? <p className="text-xs text-muted">Searching all chats, closed ones too.</p> : null}
-        <div role="tablist" aria-label="Filter chats" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
+        <div role="tablist" aria-label="Filter chats" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:gap-1 md:px-0">
           {TABS.map((t) => {
             const on = tab === t.key;
             const warn = t.key === "needs";
             return (
               <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => setTab(t.key)}
-                className={cn("h-9 shrink-0 rounded-full border px-3.5 text-[13px] md:h-8 md:px-3",
+                className={cn("h-9 shrink-0 whitespace-nowrap rounded-full border px-3.5 text-[13px] md:h-8 md:px-2.5",
                   on && warn ? "border-warn bg-warn-soft font-semibold text-warn-ink"
                     : on ? "border-brand bg-brand-soft font-semibold text-brand-darker"
                     : "border-input bg-white font-medium text-body")}>
@@ -184,7 +184,7 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
                   </span>
                   <span className={cn("mt-0.5 block truncate text-sm md:text-[13px]", waiting ? "font-semibold text-ink" : "text-muted")}>{r.last_message_preview?.replace(/^\*[^*\n]+\*\n/, "") ?? ""}</span>
                   <span className="mt-1.5 flex flex-wrap gap-1">
-                    {r.needs_staff ? <span className="rounded bg-warn-soft px-1.5 py-0.5 text-[11px] font-semibold text-warn-ink">Needs staff · {waitMin}m</span> : null}
+                    {r.needs_staff ? <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-semibold", waitTone(r.needs_staff_since, now) === "lost" ? "bg-danger-soft text-danger" : "bg-warn-soft text-warn-ink")}>Needs staff · {waitLabel(r.needs_staff_since, now)}</span> : null}
                     {waiting && !r.needs_staff ? <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[11px] font-semibold text-brand-darker">Waiting {waitedText}</span> : null}
                     {temp ? <span className="rounded px-1.5 py-0.5 text-[11px] font-bold" style={labelStyle(temp.colour)}>{temp.name}</span> : null}
                     {r.status === "closed" ? <span className="rounded bg-chip px-1.5 py-0.5 text-[11px] font-semibold text-muted">Closed</span> : null}
