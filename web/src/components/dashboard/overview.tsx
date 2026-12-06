@@ -47,36 +47,24 @@ export function DashboardOverview() {
           {me.role !== "staff" ? <label className="text-[13px] font-semibold">Team <Select value={team} onChange={(e) => setTeam(e.target.value)} className="h-9 w-40"><option value="">All teams</option>{dir?.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></label> : null}
         </div>
       </div>
-      {isAdmin(me.role) ? <SetupCard /> : null}
-      <AgentStatusCard />
       {!d ? <p className="text-sm text-muted">Loading…</p> : (
         <>
+          {/* 1. The numbers that matter, first. */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Link href="/inbox?tab=needs" className="no-underline"><Stat label="Needs staff now" value={d.needs_staff} tone={d.needs_staff ? "warn" : undefined} sub={d.needs_staff ? `${d.needs_staff_over_1h} waiting over 1 hour · open inbox` : "Nobody is waiting"} /></Link>
             <Stat label="Incoming chats" value={d.incoming_chats} sub={`${d.incoming_chats - d.incoming_prev >= 0 ? "+" : ""}${d.incoming_chats - d.incoming_prev} vs previous period`} />
-            <Link href="/inbox?tab=needs" className="no-underline"><Stat label="Needs staff" value={d.needs_staff} tone={d.needs_staff ? "warn" : undefined} sub={`${d.needs_staff_over_1h} waiting over 1 hour · open inbox`} /></Link>
-            <Stat label="First reply time (staff)" value={d.first_reply_staff_s ? dur(d.first_reply_staff_s) : "–"} sub={`Bot: ${d.first_reply_bot_s ? dur(d.first_reply_bot_s) : "–"} on average`} />
             <Stat label="Deposits from chat" value={d.deposits} sub={`${d.deposits_bot} from bot, ${d.deposits - d.deposits_bot} from staff`} />
+            <Stat label="First reply time" value={d.first_reply_bot_s ? dur(d.first_reply_bot_s) : "–"} sub={`Bot on average · staff ${d.first_reply_staff_s ? dur(d.first_reply_staff_s) : "–"}`} />
           </div>
+
+          {/* 2. Who to help first, and how enquiries are turning into deposits. */}
           <div className="grid gap-5 lg:grid-cols-2">
             <Card>
-              <CardHeader title="Funnel" description="From incoming chat to deposit" />
-              <div className="p-5"><HBars label="Funnel" data={d.funnel} />
-                {d.priced_no_link ? <p className="mt-3 text-sm text-muted">{d.priced_no_link} {d.priced_no_link === 1 ? "chat" : "chats"} got a price but never reached the booking link. The night audit will review them.</p> : null}</div>
-            </Card>
-            <Card>
-              <CardHeader title="Bot vs staff" description="Who handled the chats in this period" />
-              <div className="flex flex-col gap-3 p-5 text-sm">
-                <ShareBar a={{ label: "Bot only", n: d.bot_only }} b={{ label: "Handed to staff", n: d.handed_to_staff }} />
-                <ul className="flex flex-col gap-1">{d.handover_reasons.map((r: any) => <li key={r.reason} className="flex justify-between gap-3"><span>{r.reason}</span><strong>{r.n}</strong></li>)}
-                  <li className="flex justify-between gap-3"><span>Messages failed to send</span><strong>{d.failed_messages}</strong></li></ul>
-              </div>
-            </Card>
-            <Card>
-              <CardHeader title="Waiting longest for staff" action={<Link href="/inbox?tab=needs" className="text-sm font-semibold">View all</Link>} />
+              <CardHeader title="Waiting longest for staff" description="Customers the bot handed over" action={<Link href="/inbox?tab=needs" className="text-sm font-semibold">View all</Link>} />
               <ul className="divide-y divide-line">
-                {d.waiting_longest.length === 0 ? <li className="px-5 py-6 text-center text-sm text-muted">Nobody is waiting.</li> : null}
+                {d.waiting_longest.length === 0 ? <li className="px-5 py-8 text-center text-sm text-muted">Nobody is waiting for staff.</li> : null}
                 {d.waiting_longest.map((w: any) => (
-                  <li key={w.id}><Link href={`/inbox?c=${w.id}`} className="flex justify-between gap-3 px-5 py-3 text-sm text-ink no-underline">
+                  <li key={w.id}><Link href={`/inbox?c=${w.id}`} className="flex justify-between gap-3 px-5 py-3 text-sm text-ink no-underline hover:bg-panel">
                     <span className="min-w-0"><strong>{w.name}</strong><span className="block truncate text-muted">{w.why}</span></span>
                     <span className="shrink-0 text-right"><span className={cn("font-semibold", now - Date.parse(w.since) > 3600_000 ? "text-danger" : "text-warn-ink")}>{timeAgo(w.since, now)}</span><span className="block text-xs text-muted">{w.team}</span></span>
                   </Link></li>
@@ -84,13 +72,47 @@ export function DashboardOverview() {
               </ul>
             </Card>
             <Card>
-              <CardHeader title="Per team" />
-              <table className="w-full text-left text-sm"><thead className="text-xs text-muted"><tr><th className="px-5 py-2">Team</th><th className="px-3 py-2">Open</th><th className="px-3 py-2">Needs staff</th></tr></thead>
-                <tbody className="divide-y divide-line">{d.teams.map((t: any) => <tr key={t.id}><td className="px-5 py-2">{t.name}</td><td className="px-3 py-2">{t.open}</td><td className={cn("px-3 py-2", t.needs_staff ? "font-semibold text-warn-ink" : "")}>{t.needs_staff}</td></tr>)}</tbody></table>
+              <CardHeader title="Funnel" description="From incoming chat to deposit" action={<Link href="/dashboard/reports" className="text-sm font-semibold">Reports</Link>} />
+              <div className="p-5"><HBars label="Funnel" data={d.funnel} />
+                {d.priced_no_link ? <p className="mt-3 text-sm text-muted">{d.priced_no_link} {d.priced_no_link === 1 ? "chat" : "chats"} got a price but never reached the booking link. The night audit will review them.</p> : null}</div>
             </Card>
           </div>
         </>
       )}
+
+      {/* 3. The AI colleagues on duty. */}
+      <AgentStatusCard />
+
+      {d ? (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <Card>
+            <CardHeader title="Bot and staff" description="Who handled the chats in this period" />
+            <div className="flex flex-col gap-3 p-5 text-sm">
+              <ShareBar a={{ label: "Bot only", n: d.bot_only }} b={{ label: "Handed to staff", n: d.handed_to_staff }} />
+              <ul className="flex flex-col gap-1">{d.handover_reasons.map((r: any) => <li key={r.reason} className="flex justify-between gap-3"><span>{r.reason}</span><strong className="tabular-nums">{r.n}</strong></li>)}
+                <li className={cn("flex justify-between gap-3", d.failed_messages ? "text-danger" : "")}><span>Messages failed to send</span><strong className="tabular-nums">{d.failed_messages}</strong></li></ul>
+            </div>
+          </Card>
+          <TeamsCard teams={d.teams} />
+        </div>
+      ) : null}
+      {isAdmin(me.role) ? <SetupCard /> : null}
     </div>
+  );
+}
+
+/** Teams that have something open, busiest first. Quiet teams are counted, not listed. */
+function TeamsCard({ teams }: { teams: { id: string; name: string; open: number; needs_staff: number }[] }) {
+  const busy = teams.filter((t) => t.open > 0 || t.needs_staff > 0).sort((a, b) => b.needs_staff - a.needs_staff || b.open - a.open);
+  const quiet = teams.length - busy.length;
+  return (
+    <Card>
+      <CardHeader title="Teams" description="Open chats by staff team" />
+      {busy.length ? (
+        <table className="w-full text-left text-sm"><thead className="text-xs text-muted"><tr><th className="px-5 py-2 font-medium">Team</th><th className="px-3 py-2 text-right font-medium">Open</th><th className="px-5 py-2 text-right font-medium">Needs staff</th></tr></thead>
+          <tbody className="divide-y divide-line">{busy.map((t) => <tr key={t.id}><td className="px-5 py-2.5 font-medium">{t.name}</td><td className="px-3 py-2.5 text-right tabular-nums">{t.open}</td><td className={cn("px-5 py-2.5 text-right tabular-nums", t.needs_staff ? "font-semibold text-warn-ink" : "text-muted")}>{t.needs_staff}</td></tr>)}</tbody></table>
+      ) : <p className="px-5 py-8 text-center text-sm text-muted">No team has an open chat.</p>}
+      {quiet > 0 && busy.length ? <p className="border-t border-line px-5 py-3 text-sm text-muted">{quiet} other {quiet === 1 ? "team has" : "teams have"} no open chats.</p> : null}
+    </Card>
   );
 }
