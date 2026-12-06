@@ -35,6 +35,34 @@ export function matchesDestination(destination: string, ...names: string[]): boo
   return words.length > 0 && words.every((w) => hay.includes(w));
 }
 
+/**
+ * The tour a departure belongs to, without the internal group label. MTB opens a second group
+ * ("GROUP 🅰️", "GROUP 🅱️") when one date sells well: same tour, same itinerary, and the customer
+ * never needs to know there are two.
+ */
+export function tourName(code: string | null | undefined): string {
+  return String(code ?? "").toUpperCase().replace(/\s*\b(GROUP|GRP|KUMPULAN)\b.*$/u, "").replace(/\s+-\s+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * One row per tour per date. When a date has several groups of the same tour, keep the best one
+ * for this customer: the cheapest group that still has enough seats, otherwise the one with the
+ * most seats left.
+ */
+export function bestGroupPerDate(rows: ProductDate[], pax: number): ProductDate[] {
+  const byDate = new Map<string, ProductDate[]>();
+  for (const r of rows) {
+    const key = `${r.product_id}|${tourName(r.destination)}|${r.start_date}`;
+    byDate.set(key, [...(byDate.get(key) ?? []), r]);
+  }
+  return [...byDate.values()].map((list) => {
+    const enough = list.filter((r) => r.available >= pax);
+    return enough.length
+      ? enough.sort((a, b) => a.price_adult - b.price_adult || b.available - a.available)[0]
+      : list.sort((a, b) => b.available - a.available || a.price_adult - b.price_adult)[0];
+  });
+}
+
 export function toProductDates(pkgs: CrmPackage[]): ProductDate[] {
   const out: ProductDate[] = [];
   for (const p of pkgs) {
@@ -117,7 +145,7 @@ export class TravelCrmSource implements TravelBoostProvider {
     if (ids.length) rows = rows.filter((r) => ids.includes(r.product_id));
     else if (q.destination) rows = rows.filter((r) => matchesDestination(q.destination!, r.product_name, r.destination));
     if (q.month) rows = rows.filter((r) => r.start_date.startsWith(q.month!));
-    rows = rows.filter((r) => Date.parse(r.start_date) > Date.now()).sort((a, b) => a.start_date.localeCompare(b.start_date));
+    rows = bestGroupPerDate(rows.filter((r) => Date.parse(r.start_date) > Date.now()), pax).sort((a, b) => a.start_date.localeCompare(b.start_date));
     const total = rows.length;
     const enough = rows.filter((r) => r.available >= pax);
     const short = rows.filter((r) => r.available < pax && r.available > 0).sort((a, b) => b.available - a.available);
@@ -134,10 +162,27 @@ export class TravelCrmSource implements TravelBoostProvider {
     const groups = (p?.groups ?? []).filter((g) => g.itinerary && g.departureDate && g.departureDate >= today).sort((a, b) => a.departureDate.localeCompare(b.departureDate));
     if (!groups.length) return null;
     const count = new Map<string, number>();
-    for (const g of groups) count.set(g.code, (count.get(g.code) ?? 0) + 1);
+    for (const g of groups) count.set(tourName(g.code), (count.get(tourName(g.code)) ?? 0) + 1);
     const tours = [...count.entries()].sort((a, b) => b[1] - a[1]).map(([code]) => code);
-    const g = groups.find((x) => x.code === tours[0])!;
-    return { url: g.itinerary!, date: g.departureDate, tour: g.code, tours };
+    const g = groups.find((x) => tourName(x.code) === tours[0])!;
+    return { url: g.itinerary!, date: g.departureDate, tour: tours[0], tours };
+  }
+
+  async itineraryForDate(groupId: string): Promise<{ url: string; tour: string; date: string } | null> {
+    const g = (await this.packages()).flatMap((p) => p.groups ?? []).find((x) => String(x.id) === groupId);
+    return g?.itinerary ? { url: g.itinerary, tour: tourName(g.code), date: g.departureDate } : null;
+  }
+
+  /** Every tour inside a package, with one file to read and the future dates it covers (most dates first). */
+  async toursOf(productId: string): Promise<{ tour: string; url: string; date: string; dates: string[] }[]> {
+    const p = (await this.packages()).find((x) => String(x.id) === productId);
+    const today = new Date().toISOString().slice(0, 10);
+    const by = new Map<string, CrmGroup[]>();
+    for (const g of (p?.groups ?? []).filter((g) => g.itinerary && g.departureDate >= today).sort((a, b) => a.departureDate.localeCompare(b.departureDate))) {
+      by.set(tourName(g.code), [...(by.get(tourName(g.code)) ?? []), g]);
+    }
+    return [...by.entries()].map(([tour, gs]) => ({ tour, url: gs[0].itinerary!, date: gs[0].departureDate, dates: [...new Set(gs.map((g) => g.departureDate))] }))
+      .sort((a, b) => b.dates.length - a.dates.length);
   }
 
   async listPackages(): Promise<PackageSummary[]> {
