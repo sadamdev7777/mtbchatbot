@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "@std/assert";
-import { enquiryContext, parseEnquiryForm, samePhone } from "./enquiry-form.ts";
+import { enquiryContext, matchPackage, parseEnquiryForm, samePhone } from "./enquiry-form.ts";
 import { DEFAULT_OPENING, normalizeFlow, normalizeOpening, openingText } from "./close-flow.ts";
 
 const WITH_DATE = `Pertanyaan Pakej Pelancongan
@@ -89,4 +89,22 @@ Deno.test("a WhatsApp Business away message is not the customer", async () => {
   assert(!isAutoReply("ok nanti saya bincang dengan family dulu"));
   assert(!isAutoReply("Saya nak booking untuk tarikh 6 Mei"));
   assert(!isAutoReply("tak online"));
+});
+
+Deno.test("the form's package is matched to the booking system's package", () => {
+  const pk = [
+    { product_id: "341", names: ["01. DOMESTIK - KK & KUNDASANG 2027", "4H3M KK & KUNDASANG"] },
+    { product_id: "342", names: ["02. DOMESTIK - MABUL & SEMPORNA 2027", "4H3M MABUL & SEMPORNA"] },
+    { product_id: "285", names: ["13. VIETNAM - HANOI, SAPA & HALONG BAY 2027", "5H4M HANOI & SAPA FANSIPAN", "5H4M HANOI, SAPA & HA LONG BAY (CAT CAT VILLAGE)"] },
+    { product_id: "284", names: ["11. VIETNAM - DA NANG, HOI AN & BANA HILLS 2027", "4H3M DA NANG, HOI AN & BANA HILLS"] },
+    { product_id: "283", names: ["41. TURKIYE - TURKIYE CLASSIC 2027", "9H7M EKSPLORASI TURKIYE EMIRATES (MUSIM BUNGA)"] },
+    { product_id: "291", names: ["19. JEPUN - 6H4M TOKYO, MT FUJI & HAKONE 2027", "6H4M TOKYO, MT FUJI & HAKONE"] },
+    { product_id: "438", names: ["19.1 JEPUN - 7H5M TOKYO & MT FUJI (OD) 2027", "7H5M TOKYO & MT FUJI"] },
+  ];
+  assertEquals(matchPackage({ package: "4H3M Kota Kinabalu & Kundasang", destination: "Sabah" }, pk), "341");
+  assertEquals(matchPackage({ package: "5H4M Hanoi, Sapa & Ha Long Bay (Alpine Coaster) 2026", destination: "Vietnam" }, pk), "285");
+  assertEquals(matchPackage({ package: "9H7M Turki Classic", destination: "Turki" }, pk), "283");
+  assertEquals(matchPackage({ package: "7H5M Tokyo & Mt Fuji", destination: "Jepun" }, pk), "438");
+  assertEquals(matchPackage({ package: "Pakej Umrah Ramadan", destination: "Makkah" }, pk), null);
+  assertEquals(matchPackage({ package: null, destination: "Sabah" }, pk), null);
 });

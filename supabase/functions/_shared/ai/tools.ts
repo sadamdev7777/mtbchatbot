@@ -307,12 +307,8 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       let itin = input.product_id ? (await pick("travelboost_product_id", String(input.product_id))).data : null;
       if (!itin) itin = (await pick("agent_id", ctx.agent.id)).data;
       if (!itin?.file_path) { out = { error: "No itinerary file for this package yet. Give the day-by-day summary in text and offer to have staff send the file." }; summary = "send_itinerary_pdf · none"; break; }
-      if (!input.again) {
-        // Once per chat: the customer already has a file from an earlier reply.
-        const { count } = await db().from("messages").select("id", { count: "exact", head: true }).eq("conversation_id", ctx.conversation.id)
-          .eq("direction", "out").eq("type", "document").eq("sender_type", "ai").gt("created_at", new Date(Date.now() - 7 * 86_400_000).toISOString());
-        if (count || sent.includes("main")) { refuse(); break; }
-      }
+      // Once per enquiry: the customer already has a file from an earlier reply.
+      if (!input.again && sent.length) { refuse(); break; }
       if (e.attachments.some((a) => a.path === itin!.file_path)) { out = { ok: true, note: "Already attached to this reply." }; summary = "send_itinerary_pdf · already attached"; break; }
       const ext = (itin.file_path.split(".").pop() ?? "pdf").toLowerCase();
       e.attachments.push({ path: itin.file_path, mime: FILE_MIME[ext] ?? "application/octet-stream", filename: itineraryFileName(ctx.agent.destination, ext) });

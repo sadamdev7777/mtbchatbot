@@ -57,6 +57,8 @@ export interface TravelBoostProvider {
   itineraryForDate?(groupId: string): Promise<{ url: string; tour: string; date: string } | null>;
   /** The tours inside one package (a package can hold several: different airline, season or length). */
   toursOf?(productId: string): Promise<{ tour: string; url: string; date: string; dates: string[]; group_id: string; airline: string | null; price_adult_from: number }[]>;
+  /** Every package with the names it goes by (package name and tour names), to recognise a package from free text. */
+  packageNames?(): Promise<{ product_id: string; names: string[] }[]>;
   /** Every package that has future dates (for the general assistant). */
   listPackages?(): Promise<PackageSummary[]>;
 }

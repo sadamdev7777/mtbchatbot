@@ -202,6 +202,12 @@ export class TravelCrmSource implements TravelBoostProvider {
       .sort((a, b) => b.dates.length - a.dates.length);
   }
 
+  async packageNames(): Promise<{ product_id: string; names: string[] }[]> {
+    const today = new Date().toISOString().slice(0, 10);
+    return (await this.packages()).filter((p) => (p.groups ?? []).some((g) => g.departureDate >= today))
+      .map((p) => ({ product_id: String(p.id), names: [p.name, ...new Set((p.groups ?? []).filter((g) => g.departureDate >= today).map((g) => tourName(g.code)))] }));
+  }
+
   async listPackages(): Promise<PackageSummary[]> {
     return summarisePackages(toProductDates(await this.packages()));
   }
