@@ -18,7 +18,6 @@ export function CustomerPanel({ conv, dir, labels, stageEditable }: { conv: Conv
 
   const contact = conv.contact!;
   const agent = dir.agent(conv.agent_id);
-  const waited = conv.needs_staff_since ? Math.floor((now - Date.parse(conv.needs_staff_since)) / 60000) : 0;
   const kd = conv.key_details ?? {};
   const pax = kd.adults !== undefined ? `${kd.adults} adults${kd.children ? `, ${kd.children} children` : ""}` : kd.pax ? String(kd.pax) : "–";
 
@@ -31,6 +30,7 @@ export function CustomerPanel({ conv, dir, labels, stageEditable }: { conv: Conv
     const { error } = await sb.rpc("rpc_remove_label", { p_conv: conv.id, p_label: id });
     setErr(error?.message ?? "");
   }
+  const [confirmDeposit, setConfirmDeposit] = useState(false);
   async function setStage(stage: string) {
     const { error } = await sb.rpc("rpc_set_stage", { p_conv: conv.id, p_stage: stage });
     setErr(error?.message ?? "");
@@ -53,21 +53,20 @@ export function CustomerPanel({ conv, dir, labels, stageEditable }: { conv: Conv
           ) : <span className="rounded-full bg-chip px-2.5 py-0.5 font-bold text-body">{stageLabel(conv.stage)}</span>}
         </div>
         {stageEditable && ["lead", "booking"].includes(conv.stage) ? (
-          <button type="button" onClick={() => setStage("deposit")} className="inline-flex h-10 items-center justify-center rounded-lg bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark">Mark deposit received</button>
+          confirmDeposit ? (
+            <div className="flex flex-col gap-2 rounded-lg border border-line bg-panel p-2.5">
+              <p className="text-xs text-body">Has {contact.name ?? "this customer"} paid the deposit? This counts on the dashboard and moves the agent to after-sales.</p>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => { setConfirmDeposit(false); setStage("deposit"); }} className="inline-flex h-9 flex-1 items-center justify-center rounded-lg bg-brand px-3 text-[13px] font-semibold text-white hover:bg-brand-dark">Yes, deposit received</button>
+                <button type="button" onClick={() => setConfirmDeposit(false)} className="inline-flex h-9 items-center justify-center rounded-lg border border-input bg-white px-3 text-[13px] font-semibold">Cancel</button>
+              </div>
+            </div>
+          ) : <button type="button" onClick={() => setConfirmDeposit(true)} className="self-end text-[13px] font-semibold text-brand-darker underline-offset-2 hover:underline">Mark deposit received</button>
         ) : null}
-        <p className="text-xs text-muted">{stageEditable ? (["deposit", "full_payment"].includes(conv.stage) ? "Counted as a deposit on the dashboard. The agent now helps with after-sales." : "Press this when the customer has paid the deposit. It counts on the dashboard and moves the agent to after-sales.") : "Automatic from the booking system."}</p>
         <Row k="Chat status" v={conv.status === "waiting_customer" ? "Waiting for customer" : conv.status === "closed" ? "Closed" : "Open"} />
         <Row k="Team" v={dir.team(conv.team_id)?.name ?? "Unassigned"} />
-        <Row k="Agent" v={agent ? `${agent.name}${agent.description ? ` · ${agent.description}` : ""}` : "–"} />
+        <Row k="Agent" v={agent ? `${agent.name}${agent.is_general ? " (general assistant)" : agent.destination ? ` · ${agent.destination}` : ""}` : "–"} />
       </div>
-
-      {conv.needs_staff ? (
-        <div role="note" className="flex flex-col gap-1 rounded-[10px] border border-warn-line bg-warn-soft p-3">
-          <p className="text-[13px] font-bold text-warn-ink">Needs staff · {waited} min</p>
-          <p className="text-[13px] leading-normal text-body">Reason: {conv.needs_staff_reason}</p>
-          <p className="text-xs text-muted">Clears itself when staff replies or takes over</p>
-        </div>
-      ) : null}
 
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
@@ -85,10 +84,11 @@ export function CustomerPanel({ conv, dir, labels, stageEditable }: { conv: Conv
             ) : null}
           </div>
         </div>
+        {labels.length === 0 ? <p className="text-xs text-muted">No labels yet.</p> : null}
         <div className="grid grid-cols-[80px_minmax(0,1fr)] items-start gap-x-2 gap-y-1.5 text-xs">
           {GROUPS.map((g) => {
             const items = labels.map((cl) => ({ cl, l: dir.label(cl.label_id)! })).filter((x) => x.l?.group === g.key);
-            if (g.key === "custom" && !items.length) return null;
+            if (!items.length) return null;
             return (
               <div key={g.key} className="contents">
                 <span className="pt-0.5 text-muted">{g.label}</span>

@@ -5,8 +5,24 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** First letter of up to two words. Emoji, symbols and punctuation in a WhatsApp name are skipped ("£ MOHAMMAD BALAL" → "MB"). */
 export function initials(name: string | null | undefined): string {
-  return (name ?? "?").split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("") || "?";
+  const words = (name ?? "").split(/\s+/).map((w) => w.match(/[\p{L}\p{N}]/u)?.[0]).filter(Boolean) as string[];
+  return words.slice(0, 2).map((c) => c.toUpperCase()).join("") || "?";
+}
+
+/** How long someone has waited, readable at a glance: "12m", "4h 43m", "1d 14h". */
+export function waitLabel(since: string | null | undefined, now = Date.now()): string {
+  if (!since) return "";
+  const m = Math.max(0, Math.floor((now - Date.parse(since)) / 60_000));
+  if (m < 60) return `${m}m`;
+  if (m < 1440) return `${Math.floor(m / 60)}h ${m % 60}m`;
+  return `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
+}
+/** Waiting an hour is late; waiting a day is a customer we have probably lost. */
+export function waitTone(since: string | null | undefined, now = Date.now()): "ok" | "late" | "lost" {
+  const m = since ? (now - Date.parse(since)) / 60_000 : 0;
+  return m >= 1440 ? "lost" : m >= 60 ? "late" : "ok";
 }
 
 export function rm(n: number | null | undefined): string {

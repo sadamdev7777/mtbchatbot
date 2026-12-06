@@ -22,7 +22,7 @@ export const TOOL_DEFS: ToolDef[] = [
   },
   {
     name: "get_package_info", strict: true,
-    description: "Inclusions, exclusions, hotels, the itinerary for a day, and the itinerary PDF link for a TravelBoost product.",
+    description: "What a package includes and does not include (flights, hotels, meals), its hotels and its programme by day, taken from the package own itinerary file. Works for any package ID from search_products or list_packages. Call it before you hand a question about what is included, or what happens on a given day, to staff.",
     input_schema: { type: "object", additionalProperties: false, required: ["product_id", "topic"], properties: {
       product_id: { type: "string" }, topic: nullable("string", "Optional focus, e.g. 'hari 2', 'hotel', 'termasuk'"),
     } },
@@ -186,7 +186,15 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       if (!p) { out = { error: "Product not found" }; break; }
       const day = Number(String(input.topic ?? "").match(/\d+/)?.[0] ?? 0);
       const { data: itin } = await db().from("itineraries").select("file_path").eq("company_id", ctx.companyId).eq("travelboost_product_id", p.id).eq("status", "active").order("created_at", { ascending: false }).limit(1).maybeSingle();
-      out = { ...p, itinerary: day ? p.itinerary.filter((d) => d.day === day) : p.itinerary, itinerary_pdf_available: !!itin?.file_path || !!p.itinerary_pdf_url };
+      // What MTB's own itinerary says about this package (programme by day, included, not included), read from the
+      // package's itinerary file. This is how the general assistant answers for a package whose agent is not on duty yet.
+      const { data: notes } = await db().from("knowledge_docs").select("section, content").eq("company_id", ctx.companyId).eq("scope", "agent").eq("status", "active").like("section", `itinerary_${p.id}%`).limit(6);
+      let room = 9000;
+      const itineraryNotes = (notes ?? []).map((n) => { const text = String(n.content ?? "").slice(0, Math.max(0, room)); room -= text.length; return text; }).filter(Boolean);
+      out = {
+        ...p, itinerary: day ? p.itinerary.filter((d) => d.day === day) : p.itinerary, itinerary_pdf_available: !!itin?.file_path || !!p.itinerary_pdf_url,
+        ...(itineraryNotes.length ? { from_the_itinerary_file: itineraryNotes, note: itineraryNotes.length > 1 ? "This package has more than one tour; each text names its tour and dates. Use the one that fits the customer's date, or say it depends on the date." : "Use this for what is included, not included and the programme by day. If the answer is not in it, say you will check with staff rather than guess." } : {}),
+      };
       summary = `get_package_info · ${p.name}${input.topic ? ` · ${input.topic}` : ""}`;
       break;
     }
