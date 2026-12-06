@@ -8,6 +8,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Card } from "@/components/ui/misc";
 import { useDirectory } from "@/lib/directory";
 import { callFunction } from "@/lib/functions";
+import { suggestAgentNames } from "@/lib/agent-names";
 import { destinationFromPackage, keywordsFromDestination, type PackageSummary } from "@/lib/packages";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn, fmtDate } from "@/lib/utils";
@@ -45,6 +46,18 @@ export function NewAgentWizard() {
   }
   const source = catalogue?.source ?? "the booking system";
   const [look, setLook] = useState({ name: "", colour: COLOURS[0], staff: "" });
+  // "Works like": copy the flow, wording and lessons of an agent that already performs well.
+  const [copyFrom, setCopyFrom] = useState(params.get("from") ?? "");
+  const [others, setOthers] = useState<{ id: string; name: string; destination: string | null; team_id: string | null; is_general: boolean }[]>([]);
+  useEffect(() => {
+    sb.from("agents").select("id, name, destination, team_id, is_general").order("name").then(({ data }) => {
+      const list = (data ?? []) as typeof others;
+      setOthers(list);
+      const src = list.find((x) => x.id === params.get("from"));
+      if (src?.team_id) setPkg((p) => p.team ? p : { ...p, team: src.team_id! });
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const nameIdeas = suggestAgentNames([...others.map((o) => o.name), ...(dir?.members ?? []).map((m) => m.display_name)]);
   const [knowledge, setKnowledge] = useState("");
   const [pastChats, setPastChats] = useState("");
   const [drafts, setDrafts] = useState<{ id: string; question: string; answer: string }[]>([]);
@@ -93,13 +106,18 @@ export function NewAgentWizard() {
       company_id: me.company_id, name: look.name.trim(), avatar_color: look.colour, default_staff_member_id: look.staff || null, team_id: pkg.team || null,
       destination: pkg.destination, description: pkg.destination, travelboost_product_ids: pkg.products.split(",").map((s) => s.trim()).filter(Boolean),
       destination_keywords: pkg.keywords.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean), mode: "assist", status: "training",
-      persona: `${look.name.trim()} ialah pembantu AI Muslimtravelbug untuk pakej ${pkg.destination}. Mesra, ringkas dan jelas.`,
+      persona: `${look.name.trim()} dari customer service Muslimtravelbug, menjaga pakej ${pkg.destination}. Mesra, ringkas dan jelas.`,
     };
     if (agentId) await sb.from("agents").update(row).eq("id", agentId);
     else {
       const { data, error } = await sb.from("agents").insert(row).select("id").single();
       if (error) return setMsg(error.code === "23505" ? "An agent with this name exists." : error.message);
       setAgentId(data.id);
+      if (copyFrom) {
+        const r = await fetch("/api/agents/copy-setup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from: copyFrom, to: data.id }) });
+        const j = await r.json();
+        setMsg(r.ok ? `Copied ${j.from}'s close-sale flow, opening steps${j.lessons ? ` and ${j.lessons} lesson(s)` : ""}. Check the wording that is specific to the package in the Close sale tab.` : `Agent created, but the setup could not be copied: ${j.error}`);
+      }
     }
     setStep(2);
   }
@@ -186,6 +204,14 @@ export function NewAgentWizard() {
             {check ? <p className={check.ok ? "text-sm text-success" : "text-sm text-danger"}>{check.text}</p> : null}
             <Field label="Destination name" htmlFor="w-dest"><Input id="w-dest" value={pkg.destination} onChange={(e) => setPkg({ ...pkg, destination: e.target.value })} /></Field>
             <Field label="Router keywords" htmlFor="w-kw" hint="Comma separated, e.g. semporna, mabul, sipadan"><Input id="w-kw" value={pkg.keywords} onChange={(e) => setPkg({ ...pkg, keywords: e.target.value })} /></Field>
+            {!agentId ? (
+              <Field label="Works like" htmlFor="w-copy" hint="Copies that agent's close-sale flow, opening steps, closing lines and lessons. Package knowledge and the itinerary are not copied.">
+                <Select id="w-copy" value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
+                  <option value="">Start from the defaults</option>
+                  {others.filter((o) => !o.is_general).map((o) => <option key={o.id} value={o.id}>{o.name}{o.destination ? ` (${o.destination})` : ""}</option>)}
+                </Select>
+              </Field>
+            ) : null}
             <Field label="Hands over to team" htmlFor="w-team"><Select id="w-team" value={pkg.team} onChange={(e) => setPkg({ ...pkg, team: e.target.value })}><option value="">Choose…</option>{dir.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></Field>
           </>
         ) : null}
@@ -194,6 +220,11 @@ export function NewAgentWizard() {
             <h2 className="font-semibold">Name and look (internal)</h2>
             <p className="text-sm text-muted">Customers see this name on every message. If they ask, the bot says it is an AI assistant.</p>
             <Field label="Agent name" htmlFor="an"><Input id="an" value={look.name} onChange={(e) => setLook({ ...look, name: e.target.value })} /></Field>
+            {!look.name.trim() && nameIdeas.length ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm"><span className="text-muted">Suggestions:</span>
+                {nameIdeas.map((n) => <button key={n} type="button" className="rounded-full bg-chip px-3 py-1 font-semibold hover:bg-brand-soft" onClick={() => setLook({ ...look, name: n })}>{n}</button>)}
+              </div>
+            ) : null}
             <div role="radiogroup" aria-label="Choose avatar colour" className="flex gap-3">
               {COLOURS.map((c) => <button key={c} type="button" role="radio" aria-checked={look.colour === c} aria-label={`Colour ${c}`} onClick={() => setLook({ ...look, colour: c })}
                 className={cn("rounded-full p-0.5", look.colour === c ? "ring-2 ring-brand ring-offset-2" : "")}><AgentAvatar name={look.name || "?"} colour={c} size={44} /></button>)}
