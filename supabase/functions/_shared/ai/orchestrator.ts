@@ -135,6 +135,14 @@ async function route(conv: any, company: any, model: ChatModel | null): Promise<
     }
   }
 
+  // A rule that points at an agent still in training (or resting) must not swallow the chat: that agent
+  // only drafts, so the customer would get no reply. Treat it as unmatched, except for the owner's test numbers.
+  if (d.kind === "agent" && d.via !== "classifier") {
+    const { data: target } = await db().from("agents").select("status").eq("id", d.agentId).maybeSingle();
+    const onDuty = target?.status === "live" || (target?.status === "training" && isTester(company.settings, conv.contact?.wa_id));
+    if (!onDuty) d = { kind: "none" };
+  }
+
   // Nothing matched: the general assistant takes it (when one is on duty) instead of the destination buttons or a staff queue.
   let viaGeneral = false;
   if (d.kind === "ask" || (d.kind === "team" && d.via === "fallback") || d.kind === "none") {
