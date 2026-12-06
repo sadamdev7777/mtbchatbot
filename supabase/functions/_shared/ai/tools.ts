@@ -86,8 +86,18 @@ export const TOOL_DEFS: ToolDef[] = [
   },
   {
     name: "send_itinerary_pdf", strict: true,
-    description: "Attach the itinerary file (PDF) of a package to your reply, so the customer receives the document in WhatsApp. Pass the package ID, or an empty string for your own package.",
-    input_schema: { type: "object", additionalProperties: false, required: ["product_id"], properties: { product_id: { type: "string" } } },
+    description: "Attach the itinerary file (PDF) of a package to your reply, so the customer receives the document in WhatsApp. Pass the package ID, or an empty string for your own package. The file is sent once per chat: set again=true only when the customer explicitly asks you to send the file again.",
+    input_schema: { type: "object", additionalProperties: false, required: ["product_id", "again"], properties: { product_id: { type: "string" }, again: { type: "boolean" } } },
+  },
+  {
+    name: "set_travellers", strict: true,
+    description: "Record who is travelling, every time the customer tells you or corrects it (a child turns out to be an infant, a child needs a bed or not, someone is added or dropped). This record replaces the enquiry form and is what totals and the booking link must use. Give the full breakdown each time, not only the change.",
+    input_schema: { type: "object", additionalProperties: false, required: ["adults", "children_with_bed", "children_no_bed", "children_bed_unknown", "infants", "note"], properties: {
+      adults: { type: "integer" }, children_with_bed: { type: "integer" }, children_no_bed: { type: "integer" },
+      children_bed_unknown: { type: "integer", description: "Children whose bed choice the customer has not given yet" },
+      infants: { type: "integer", description: "Under 2 years old" },
+      note: { type: "string", description: "Ages or anything else the customer said, e.g. 'anak 5 tahun berkatil, bayi 1 tahun 5 bulan'" },
+    } },
   },
 ];
 
@@ -119,6 +129,15 @@ const FILE_MIME: Record<string, string> = {
 export function itineraryFileName(destination: string | null | undefined, ext: string): string {
   const d = (destination ?? "").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
   return `Itinerari${d ? ` ${d}` : ""} - Muslimtravelbug.${ext}`;
+}
+
+export interface Travellers { adults: number; children_with_bed: number; children_no_bed: number; children_bed_unknown: number; infants: number; note: string }
+
+/** "2 adults, 1 child with bed, 1 infant". */
+export function travellersLabel(t: Travellers): string {
+  const part = (n: number, one: string, many: string) => n ? `${n} ${n === 1 ? one : many}` : "";
+  return [part(t.adults, "adult", "adults"), part(t.children_with_bed, "child with bed", "children with bed"), part(t.children_no_bed, "child without bed", "children without bed"),
+    part(t.children_bed_unknown, "child (bed not decided)", "children (bed not decided)"), part(t.infants, "infant", "infants")].filter(Boolean).join(", ") || "nobody yet";
 }
 
 export interface ToolContext {
@@ -232,12 +251,27 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       out = { ok: true };
       summary = `schedule_followup · ${input.step_key}`;
       break;
+    case "set_travellers": {
+      const n = (v: unknown) => Math.max(0, Math.min(200, Math.round(Number(v) || 0)));
+      const t = { adults: n(input.adults), children_with_bed: n(input.children_with_bed), children_no_bed: n(input.children_no_bed), children_bed_unknown: n(input.children_bed_unknown), infants: n(input.infants), note: String(input.note ?? "").slice(0, 200) };
+      const seats = t.adults + t.children_with_bed + t.children_no_bed + t.children_bed_unknown + t.infants;
+      e.keyDetails = { ...e.keyDetails, travellers: t, pax: seats };
+      out = { ok: true, travellers: t, total_people: seats };
+      summary = `set_travellers · ${travellersLabel(t)}`;
+      break;
+    }
     case "send_itinerary_pdf": {
       // The file the team uploaded for this package; without a matching package ID, this agent's own latest file.
       const pick = (col: string, val: string) => db().from("itineraries").select("file_path, file_name").eq("company_id", ctx.companyId)
         .eq(col, val).eq("status", "active").not("file_path", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
       let itin = input.product_id ? (await pick("travelboost_product_id", String(input.product_id))).data : null;
       if (!itin) itin = (await pick("agent_id", ctx.agent.id)).data;
+      if (!input.again) {
+        // Once per chat: the customer already has the file from an earlier reply.
+        const { count } = await db().from("messages").select("id", { count: "exact", head: true }).eq("conversation_id", ctx.conversation.id)
+          .eq("direction", "out").eq("type", "document").eq("sender_type", "ai").gt("created_at", new Date(Date.now() - 7 * 86_400_000).toISOString());
+        if (count) { out = { ok: false, note: "The itinerary file was already sent earlier in this chat. Do not send or offer it again; point the customer to the file above and answer what they asked. (If they explicitly ask for the file again, call this with again=true.)" }; summary = "send_itinerary_pdf · already sent in this chat"; break; }
+      }
       if (!itin?.file_path) { out = { error: "No itinerary file uploaded for this package yet. Give the day-by-day summary in text and offer to have staff send the file." }; summary = "send_itinerary_pdf · none"; break; }
       if (e.attachments.some((a) => a.path === itin!.file_path)) { out = { ok: true, note: "Already attached to this reply." }; summary = "send_itinerary_pdf · already attached"; break; }
       const ext = (itin.file_path.split(".").pop() ?? "pdf").toLowerCase();

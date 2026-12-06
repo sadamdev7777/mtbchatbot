@@ -77,14 +77,15 @@ export function samePhone(a: string | null | undefined, b: string | null | undef
 }
 
 /** The per-turn context lines about the form. */
-export function enquiryContext(f: EnquiryForm, waPhone: string | null): string {
+export function enquiryContext(f: EnquiryForm, waPhone: string | null, confirmed?: string | null): string {
   const lines = [
-    "WEBSITE ENQUIRY FORM (the customer filled this on our landing page, then was sent to WhatsApp; treat every value as given by the customer and do not ask for it again):",
+    "WEBSITE ENQUIRY FORM (the customer filled this on our landing page, then was sent to WhatsApp; these are the starting values, do not ask for them again; whatever the customer says later in the chat replaces them):",
     f.name ? `- Name: ${f.name}` : "",
     f.package ? `- Package: ${f.package}` : "",
     f.destination ? `- Destination: ${f.destination}` : "",
-    f.pax_text ? `- Travellers: ${f.pax_text} (use pax = ${f.total || "unknown"} for seat checks)` : "- Travellers: not given; ask",
-    f.pax.children_unspecified ? `- The form does not say whether the ${f.pax.children_unspecified} child(ren) need a bed: ask this only when you get to prices.` : "",
+    confirmed ? `- Travellers in the form: ${f.pax_text ?? "not given"}. This is OUT OF DATE: the customer has since told you ${confirmed}. Use that, never the form.`
+      : f.pax_text ? `- Travellers: ${f.pax_text} (use pax = ${f.total || "unknown"} for seat checks)` : "- Travellers: not given; ask",
+    !confirmed && f.pax.children_unspecified ? `- The form does not say whether the ${f.pax.children_unspecified} child(ren) need a bed, or their ages: ask this only when you get to prices.` : "",
     f.date ? `- Departure date chosen: ${f.date_text} (${f.date})` : "- Departure date: none chosen in the form",
     f.seats_text ? `- "Baki Tempat: ${f.seats_text}" is what the page showed when they filled the form. It may be out of date: check seats with search_products before saying anything about availability.` : "",
     f.phone && waPhone && !samePhone(f.phone, waPhone) ? `- The phone number in the form (${f.phone}) is different from this WhatsApp number (+${waPhone}). Do not raise it now. When you collect booking details, ask which number MTB should use for the booking.` : "",

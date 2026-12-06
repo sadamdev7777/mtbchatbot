@@ -32,7 +32,7 @@ async function aiFollowup(conv: any, agent: AgentRow, hint: string): Promise<str
   const turn = await runAgentTurn({
     model, modelName: modelName(conv.company.settings, "chat", agent.model_chat), tb, agent, conversation: conv, contact: conv.contact,
     transcript: (msgs ?? []).reverse() as any, labels: [], staffName: await staffName(conv, agent), maxToolRounds: 2,
-    extraUserInstruction: `FOLLOW-UP TASK (from MTB systems, not the customer): the customer has gone quiet. Write ONE short, warm follow-up message in Malaysian Malay that checks in and offers help with their trip plan. No pressure, no urgency, and do not ask for booking details. Never mention weather. HINT: ${hint}`,
+    extraUserInstruction: `FOLLOW-UP TASK (from MTB systems, not the customer): the customer has gone quiet. Read the chat first and write ONE short, warm follow-up message in Malaysian Malay that fits where the chat stopped. If you already sent a booking form link, remind them gently that the form is ready whenever they are and offer help with it; do not ask how their plans are going as if nothing was agreed. Otherwise check in and offer help with their trip plan. No pressure, no urgency, and do not ask for booking details. Never mention weather. HINT: ${hint}`,
   });
   if (turn.costUsd > 0) await addClaudeSpend(conv.company_id, turn.costUsd);
   await db().from("ai_runs").insert({ company_id: conv.company_id, conversation_id: conv.id, agent_id: agent.id, purpose: "followup", model: turn.model,
