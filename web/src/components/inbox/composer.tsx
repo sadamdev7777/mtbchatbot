@@ -21,7 +21,6 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
   const [rewriting, setRewriting] = useState(false);
   const lastTyping = useRef(0);
   const fileRef = useRef<HTMLInputElement>(null);
-  const cameraRef = useRef<HTMLInputElement>(null);
   // One line of text on a phone (the field grows no taller than a few lines), two on desktop.
   const [isPhone, setIsPhone] = useState(false);
   useEffect(() => { setIsPhone(window.matchMedia("(max-width: 767px)").matches); }, []);
@@ -219,10 +218,6 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
       ) : null}
 
       <div className="relative flex items-end gap-1.5 md:block">
-        <button type="button" aria-label="Take a photo" disabled={replyDisabled || mode === "note" || busy} onClick={() => cameraRef.current?.click()}
-          className="flex h-11 w-9 shrink-0 items-center justify-center rounded-lg text-body disabled:opacity-40 md:hidden">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
-        </button>
         <button type="button" aria-label="Attach file" disabled={replyDisabled || mode === "note" || busy} onClick={() => fileRef.current?.click()}
           className="flex h-11 w-9 shrink-0 items-center justify-center rounded-lg text-body disabled:opacity-40 md:hidden">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
@@ -257,7 +252,6 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
       </div>
       {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
       <input ref={fileRef} type="file" className="hidden" onChange={(e) => e.target.files?.[0] && attach(e.target.files[0])} />
-      <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => e.target.files?.[0] && attach(e.target.files[0])} />
       <div className="hidden flex-wrap items-center justify-between gap-2 md:flex">
         <div className="flex gap-1.5">
           <button type="button" aria-label="Attach file" disabled={replyDisabled || mode === "note" || busy} onClick={() => fileRef.current?.click()}
