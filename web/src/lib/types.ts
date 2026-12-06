@@ -31,7 +31,7 @@ export interface Message {
 
 export interface Member { id: string; display_name: string; role: string; status: string; avatar_color: string; last_seen_at: string | null; on_leave_until: string | null; email: string }
 export interface Team { id: string; name: string; is_general: boolean; lead_member_id: string | null }
-export interface Agent { id: string; name: string; avatar_color: string; description: string | null; team_id: string | null; mode: string; status: string; default_staff_member_id: string | null }
+export interface Agent { id: string; name: string; avatar_color: string; description: string | null; destination?: string | null; is_general?: boolean; team_id: string | null; mode: string; status: string; default_staff_member_id: string | null }
 export interface Label { id: string; group: "temperature" | "source" | "attention" | "custom"; name: string; colour: string; single_per_chat: boolean }
 export interface ConversationLabel { id: string; conversation_id: string; label_id: string; set_by_type: string; set_by_member_id: string | null; set_by_agent_id: string | null; reason: string | null; confirmed: boolean }
 export interface Template { id: string; name: string; category: string; language: string; status: string; rejection_reason: string | null; components: any[]; used_by: string[]; meta_template_id: string | null; last_synced_at: string | null }
