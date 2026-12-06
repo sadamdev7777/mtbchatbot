@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { formatDuration, isWindowOpen, windowRemainingMs } from "@core/time.ts";
+import { isWindowOpen, windowRemainingMs } from "@core/time.ts";
 import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
 import type { Directory } from "@/lib/directory";
@@ -110,7 +110,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
             {onBack ? <button type="button" onClick={onBack} aria-label="Back to inbox" className="flex h-11 w-11 items-center justify-center rounded-lg text-lg hover:bg-chip">←</button> : null}
             <div className="min-w-0 flex-1">
               <p className="truncate text-[15px] font-bold">{contact.name ?? `+${contact.wa_id}`}</p>
-              <p className="truncate text-xs text-muted">{conv.key_details?.destination ? `${conv.key_details.destination} · ` : ""}{windowOpen ? `window ${formatDuration(remaining)} left` : "window closed"} · {holderName}</p>
+              <p className="truncate text-xs text-muted">{conv.key_details?.destination ? `${conv.key_details.destination} · ` : ""}{holderName}</p>
             </div>
             <button type="button" onClick={() => setPanelOpen(true)} aria-label="Customer profile" className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-chip">ⓘ</button>
             <details className="relative" ref={menuRef}>
@@ -138,8 +138,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
             <div className="min-w-0">
               <p className="truncate text-base font-bold">{contact.name ?? `+${contact.wa_id}`}</p>
               <p className="text-[13px] text-muted">
-                {formatPhone(contact.wa_id)} · {channel?.display_name ?? "WhatsApp"} ·{" "}
-                <span className={cn(!windowOpen && "font-semibold text-danger")}>{windowOpen ? `24-hour window: ${formatDuration(remaining)} left` : "24-hour window closed"}</span>
+                {formatPhone(contact.wa_id)} · {channel?.display_name ?? "WhatsApp"}
               </p>
               <p className="text-[13px] text-muted">Owner: <strong className="text-ink">{holderName}</strong>
                 {viewers.length ? <span className="ml-2">· {viewers.map((v) => v.name).join(", ")} viewing</span> : null}</p>
@@ -190,7 +189,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
           <div ref={bottom} />
         </div>
 
-        <Composer conv={conv} dir={dir} locked={heldByOther} lockedBy={heldByOther ? holderName : undefined} windowOpen={windowOpen}
+        <Composer conv={conv} dir={dir} locked={heldByOther} lockedBy={heldByOther ? holderName : undefined} windowOpen={windowOpen} windowLeftMs={remaining}
           draft={draft} onOpenTemplates={() => setTplOpen(true)} onSent={() => { loadConv(); loadDraft(); }} />
       </section>
 
