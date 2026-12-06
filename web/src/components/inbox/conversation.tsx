@@ -87,7 +87,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   const contact = conv.contact!;
   const windowOpen = isWindowOpen(conv.last_inbound_at, new Date(now));
   const remaining = windowRemainingMs(conv.last_inbound_at, new Date(now));
-  const holderName = conv.holder_type === "staff" ? dir.member(conv.holder_member_id)?.display_name : conv.holder_type === "ai" ? `${dir.agent(conv.agent_id)?.name ?? "AI"} (AI)` : "Nobody";
+  const holderName = conv.holder_type === "staff" ? dir.member(conv.holder_member_id)?.display_name : conv.holder_type === "ai" ? `${dir.agent(conv.agent_id)?.name ?? "AI"} (AI)` : "Not assigned";
   const heldByOther = conv.holder_type === "staff" && conv.holder_member_id !== me.member_id;
   const iHold = conv.holder_type === "staff" && conv.holder_member_id === me.member_id;
   const agent = dir.agent(conv.agent_id);
@@ -128,7 +128,9 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
           {/* Phone: a banner only when someone must act. While the bot is simply handling the chat, typing takes over (and ⋯ has Take over). */}
           {conv.needs_staff || heldByOther ? (
             <div className="flex items-center gap-2 border-t border-warn-line bg-warn-soft px-3 py-1.5">
-              <p className="min-w-0 flex-1 text-[13px] leading-snug text-warn-ink">{conv.needs_staff ? <><strong>Waiting for staff {waitLabel(conv.needs_staff_since, now)}:</strong> {conv.needs_staff_reason}</> : `${holderName} owns this chat`}</p>
+              <p className="min-w-0 flex-1 text-[13px] leading-snug text-warn-ink">{conv.needs_staff
+                ? <><strong className="block">Waiting for staff {waitLabel(conv.needs_staff_since, now)}</strong><span className="block truncate">{conv.needs_staff_reason}</span></>
+                : `${holderName} owns this chat`}</p>
               <Button variant={conv.needs_staff ? "warn" : "secondary"} size="sm" className="h-9 shrink-0 px-3 text-sm" onClick={() => act("rpc_take_over", { p_conv: conv.id })}>Take over</Button>
             </div>
           ) : conv.holder_type === "staff" && agent ? <p className="border-t border-[#A6D8CB] bg-brand-soft px-3 py-2 text-[13px] text-brand-darker">You own this chat. {agent.name} prepares drafts.</p> : null}

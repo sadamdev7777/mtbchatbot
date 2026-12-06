@@ -101,12 +101,17 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-xl font-bold"><span className="md:hidden">Chats</span><span className="hidden md:inline">Inbox</span></h1>
           <span className="ml-auto md:hidden"><MobileBell /></span>
-          <label htmlFor="chan" className="sr-only">Number</label>
-          <select id="chan" value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}
-            className="h-9 rounded-lg border border-input bg-white px-2 text-[13px] font-medium">
-            <option value="">All numbers</option>
-            {dir.channels.map((c) => <option key={c.id} value={c.id}>{c.display_name}</option>)}
-          </select>
+          {/* Only worth showing when there is more than one WhatsApp number to choose from. */}
+          {dir.channels.length > 1 ? (
+            <>
+              <label htmlFor="chan" className="sr-only">Number</label>
+              <select id="chan" value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}
+                className="h-9 rounded-lg border border-input bg-white px-2 text-[13px] font-medium">
+                <option value="">All numbers</option>
+                {dir.channels.map((c) => <option key={c.id} value={c.id}>{c.display_name}</option>)}
+              </select>
+            </>
+          ) : null}
         </div>
         <label htmlFor="q" className="sr-only">Search chats</label>
         <input id="q" type="search" placeholder="Search name or number" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })}
@@ -149,17 +154,6 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
           </div>
         </details>
       </div>
-      {(() => {
-        const urgent = rows.find((r) => r.needs_staff);
-        return urgent ? (
-          <div role="alert" className="md:hidden"><button type="button" onClick={() => onSelect(urgent.id)}
-            className="flex w-full items-center justify-between gap-2 border-b border-warn-line bg-warn-soft px-4 py-3 text-left text-sm text-warn-ink">
-            <span className="min-w-0"><strong className="block truncate">Needs staff · {urgent.contact.name ?? urgent.contact.wa_id}</strong>
-              <span className="block truncate">{urgent.needs_staff_reason}</span></span>
-            <span className="shrink-0 font-semibold">Open</span>
-          </button></div>
-        ) : null;
-      })()}
       <PhoneSetup />
       <ul className="min-h-0 flex-1 overflow-y-auto" aria-label="Chats">
         {rows.length === 0 ? <li className="p-6 text-center text-sm text-muted">No chats here.</li> : null}
