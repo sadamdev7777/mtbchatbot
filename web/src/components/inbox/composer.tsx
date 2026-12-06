@@ -162,11 +162,11 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
   return (
     <div className="flex flex-col gap-2 border-t border-line bg-white px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 md:gap-2.5 md:px-4 md:py-3">
       <div className="flex items-center justify-between gap-2">
-      <div role="tablist" aria-label="Message type" className="flex gap-1">
+      <div role="tablist" aria-label="Message type" className="flex shrink-0 gap-1">
         {(["reply", "note"] as const).map((k) => (
           <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)} disabled={k === "reply" && locked}
-            className={cn("h-8 px-2.5 text-[13px] disabled:opacity-40", mode === k ? "border-b-2 border-brand font-semibold text-brand-darker" : "font-medium text-muted")}>
-            {k === "reply" ? "Reply" : "Internal note"}
+            className={cn("h-8 shrink-0 whitespace-nowrap px-2.5 text-[13px] disabled:opacity-40", mode === k ? "border-b-2 border-brand font-semibold text-brand-darker" : "font-medium text-muted")}>
+            {k === "reply" ? "Reply" : <><span className="md:hidden">Note</span><span className="hidden md:inline">Internal note</span></>}
           </button>
         ))}
       </div>
@@ -284,9 +284,11 @@ function WindowPill({ open, leftMs }: { open: boolean; leftMs: number }) {
   const tone = !open ? "bg-danger-soft text-danger" : mins <= 60 ? "bg-danger-soft text-danger" : mins <= 240 ? "bg-warn-soft text-warn-ink" : "bg-chip text-body";
   return (
     <span role="status" title="After the customer's last message you can reply freely for 24 hours. When it closes, only Meta-approved templates can be sent."
-      className={cn("inline-flex h-7 min-w-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold", tone)}>
+      className={cn("inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold", tone)}>
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden className="shrink-0"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-      <span className="truncate">{open ? <><span className="hidden sm:inline">Free reply closes in </span><span className="sm:hidden">Closes in </span><span className="tabular-nums">{left}</span></> : "24-hour window closed · templates only"}</span>
+      <span className="whitespace-nowrap">{open
+        ? <><span className="hidden md:inline">Free reply closes in </span><span className="tabular-nums">{left}</span><span className="md:hidden"> left</span></>
+        : <><span className="md:hidden">Window closed</span><span className="hidden md:inline">24-hour window closed · templates only</span></>}</span>
     </span>
   );
 }
