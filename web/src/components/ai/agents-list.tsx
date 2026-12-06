@@ -34,7 +34,7 @@ export function AgentsList() {
   }, []);
 
   return (
-    <AiFrame title="AI Team" description="One agent looks after one package, from close sale to after-sales. Click to open everything it knows."
+    <AiFrame title="AI Team" description="One agent looks after one destination, from close sale to after-sales. Click to open everything it knows."
       actions={isAdmin(me.role) ? <Link href="/ai/new" className="inline-flex h-10 items-center rounded-lg bg-brand px-4 text-sm font-semibold text-white no-underline hover:text-white">Hire new agent</Link> : null}>
       <Card className="flex flex-wrap items-center justify-between gap-3 p-5">
         <div>
@@ -64,7 +64,7 @@ export function AgentsList() {
         {isAdmin(me.role) ? (
           <Link href="/ai/new" className="no-underline">
             <Card className="flex h-full flex-col items-center justify-center gap-1 border-dashed p-5 text-center text-ink">
-              <p className="font-semibold">Agent for a new package</p>
+              <p className="font-semibold">Agent for a new destination</p>
               <p className="text-sm text-muted">Pick a package from the CRM, upload the itinerary</p>
             </Card>
           </Link>
