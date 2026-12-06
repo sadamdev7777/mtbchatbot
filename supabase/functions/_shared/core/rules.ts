@@ -283,3 +283,15 @@ export function decayTemperature(current: "HOT" | "WARM" | "COLD", lastInboundAt
   if (current === "HOT" && lastInboundAt && now.getTime() - lastInboundAt.getTime() >= 7 * 86400000) return "WARM";
   return current;
 }
+
+/**
+ * A WhatsApp Business "away" or "greeting" message set on the customer's own phone, not something
+ * they typed. Answering it makes the bot talk to a machine.
+ */
+export function isAutoReply(text: string | null | undefined): boolean {
+  const t = (text ?? "").toLowerCase();
+  if (t.length < 25) return false;
+  return /balasan automatik|auto[- ]?reply|automatic reply|mesej automatik|automated message/.test(t)
+    || /(sedang |sekarang )?(tidak|tak|x) (online|dapat membalas|dapat dihubungi)|di luar waktu (kerja|pejabat|operasi)|outside (of )?(office|business|working) hours|currently (unavailable|away|offline)|out of (the )?office/.test(t)
+      && /akan (balas|membalas|reply|hubungi)|will (reply|respond|get back)|secepat mungkin|as soon as/.test(t);
+}

@@ -71,3 +71,22 @@ Deno.test("opening steps: defaults, edits and the prompt text", () => {
   assert(!text.includes("do not state any price"));
   assertEquals(openingText({ ...o, on: false }, "Nura"), "");
 });
+
+Deno.test("what the customer says later replaces the form", async () => {
+  const { travellersLabel } = await import("./tools.ts");
+  const f = parseEnquiryForm(NO_DATE)!;
+  const said = travellersLabel({ adults: 2, children_with_bed: 1, children_no_bed: 0, children_bed_unknown: 0, infants: 1, note: "" });
+  assertEquals(said, "2 adults, 1 child with bed, 1 infant");
+  const ctx = enquiryContext(f, "60199337361", said);
+  assert(ctx.includes("OUT OF DATE"));
+  assert(!ctx.includes("use pax = 6"));
+});
+
+Deno.test("a WhatsApp Business away message is not the customer", async () => {
+  const { isAutoReply } = await import("../core/rules.ts");
+  assert(isAutoReply("Hai ! Saya Sakinah dari Tour Consultant ✈️\nSekarang saya sedang tidak online atau di luar waktu kerja, tapi jangan risau, saya akan balas mesej anda sebaik sahaja saya kembali."));
+  assert(isAutoReply("This is an automatic reply. We will get back to you soon."));
+  assert(!isAutoReply("ok nanti saya bincang dengan family dulu"));
+  assert(!isAutoReply("Saya nak booking untuk tarikh 6 Mei"));
+  assert(!isAutoReply("tak online"));
+});

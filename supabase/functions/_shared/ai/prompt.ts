@@ -2,6 +2,7 @@
 // that changes per turn (time, contact context, official answers) goes last as a system message.
 import type { MessageParam, TextBlockParam } from "./model.ts";
 import { enquiryContext, type EnquiryForm } from "./enquiry-form.ts";
+import { type Travellers, travellersLabel } from "./tools.ts";
 import { type CloseFlow, normalizeFlow, paceText, openingText, itineraryLine } from "./close-flow.ts";
 
 export type StageMode = "close_sale" | "after_sales" | "none";
@@ -52,7 +53,11 @@ OUTPUT: every word you write is sent to the customer exactly as written. Never w
 
 STYLE (MTB): short messages, one idea per message, 2–4 messages per turn at most. Separate messages with a line containing only "---". Quote the customer's question and answer point by point. Emoji only once, in the greeting. When staff will check something, say who and by when.
 
-ITINERARY: when the customer asks for the itinerary, the schedule ("jadual perjalanan", "tentatif") or what the days look like, do both: write a short day-by-day summary (one line per day), and call send_itinerary_pdf so they also receive the full document. Say in one short line that the full itinerary is attached (use ITINERARY LINE when one is given). Send the document once per conversation unless they ask for it again. If the tool says there is no file, give the summary only. Do this in the same turn they ask, even in the very first message and before you know the month or pax: never answer an itinerary request with only a question. You may add one light question after the summary.
+TRAVELLERS: keep one consistent record of who is travelling. Whenever the customer tells you or corrects it (ages, an infant under 2, bed or no bed, more or fewer people), call set_travellers with the full breakdown. Before you give a total or create the booking link, use TRAVELLERS CONFIRMED IN THIS CHAT; if something needed for the price is still missing (a child's bed choice), ask only for that. Never ask again a question the customer has already answered in this chat, and never switch silently to different numbers: if a new answer contradicts the record, say what you have and confirm in one short question.
+
+BOOKING DETAILS: when you take the booking, settle the travellers first. Ask for the lead guest's name, IC and email in a turn that asks nothing else.
+
+ITINERARY: when the customer asks for the itinerary, the schedule ("jadual perjalanan", "tentatif") or what the days look like, do both: write a short day-by-day summary (one line per day), and call send_itinerary_pdf so they also receive the full document. Say in one short line that the full itinerary is attached (use ITINERARY LINE when one is given). Send the document once per conversation unless they ask for it again; once it has been sent, do not offer "jadual penuh" or the file again as a next step. If the tool says there is no file, give the summary only. Do this in the same turn they ask, even in the very first message and before you know the month or pax: never answer an itinerary request with only a question. You may add one light question after the summary.
 
 TOOLS: use set_label to set Temperature (HOT: asks how to pay, asks to hold seats, gives a name for booking; WARM: gave month and pax but hasn't asked to book; COLD: not interested) and to suggest Attention labels (VIP, Complaint, Large group 10+ for 10 pax or more).`;
 
@@ -111,6 +116,8 @@ export function buildPrompt(i: PromptInput): { system: TextBlockParam[]; message
   if (!messages.length || messages.at(-1)!.role !== "user") messages.push({ role: "user", content: "(No new customer message.)" });
 
   const c = i.context;
+  const tv = (c.keyDetails as { travellers?: Travellers }).travellers;
+  const travellers = tv ? `${travellersLabel(tv)}${tv.note ? ` (${tv.note})` : ""}` : null;
   const ctx = [
     "CONTEXT FOR THIS TURN (from MTB systems, not written by the customer):",
     `Now (Malaysia time): ${c.now}`,
@@ -122,7 +129,8 @@ export function buildPrompt(i: PromptInput): { system: TextBlockParam[]; message
     c.previousSummary ? `Previous summary: ${c.previousSummary}` : "",
     i.others?.length ? `OTHER ASSISTANTS (pass the chat with transfer_to_agent when the customer asks about their destination):\n${i.others.map((o) => `- ${o.id}: ${o.name}, ${o.destination}`).join("\n")}` : "",
     i.teams?.length ? `STAFF TEAMS (for handover_to_staff): ${i.teams.join(", ")}` : "",
-    i.enquiry ? enquiryContext(i.enquiry, c.customerPhone) : "",
+    travellers ? `TRAVELLERS CONFIRMED IN THIS CHAT: ${travellers}. Use exactly this for every total and for the booking link. Do not ask about it again.` : "",
+    i.enquiry ? enquiryContext(i.enquiry, c.customerPhone, travellers) : "",
     `Your messages are shown to the customer under the name "${i.agent.name}". ${c.staffName} is the staff member responsible for this chat.`,
     i.officialAnswers.length ? `OFFICIAL ANSWERS that may apply (they override knowledge):\n${i.officialAnswers.map((a) => `- Q: ${a.question}\n  A: ${a.answer}`).join("\n")}` : "No official answer matched this turn; use get_official_answer if the customer asks a policy question.",
   ].filter(Boolean).join("\n");
