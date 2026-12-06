@@ -7,7 +7,7 @@ import { type Booking, type Customer, type Invoice, type LockLink, type PackageS
 interface CrmGroup {
   id: number; code: string; departureDate: string; travelDate?: string; flight?: string | null;
   price: { adult: number; children?: number; childrenNoBed?: number; infant?: number; single?: number; discount?: number };
-  capacity: number; available: number; itinerary?: string | null; bookingUrl?: string | null;
+  capacity: number; available: number; itinerary?: string | null; bookingUrl?: string | null; airline?: string | null;
 }
 interface CrmPackage { id: number; name: string; code: string; deposit?: number; groups: CrmGroup[] }
 
@@ -63,6 +63,18 @@ export function bestGroupPerDate(rows: ProductDate[], pax: number): ProductDate[
   });
 }
 
+const AIRLINES: Record<string, string> = { "air-asia-x": "AirAsia X", "air-asia": "AirAsia", "airasia": "AirAsia", "emirates": "Emirates", "turkish-airlines": "Turkish Airlines", "malaysia-airlines": "Malaysia Airlines", "batik-air": "Batik Air", "qatar-airways": "Qatar Airways", "etihad": "Etihad", "saudia": "Saudia", "singapore-airlines": "Singapore Airlines" };
+
+/** TravelCRM names the airline by its logo file: ".../airlines/air-asia-x.svg" → "AirAsia X". */
+export function airlineName(logo: string | null | undefined): string | undefined {
+  const key = String(logo ?? "").split("/").pop()?.replace(/\.\w+$/, "").toLowerCase();
+  if (!key) return undefined;
+  return AIRLINES[key] ?? key.split("-").map((w) => w[0]?.toUpperCase() + w.slice(1)).join(" ");
+}
+
+/** "airasia", "Air Asia X" and "AirAsia X" are the same thing to a customer. */
+const squash = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
+
 export function toProductDates(pkgs: CrmPackage[]): ProductDate[] {
   const out: ProductDate[] = [];
   for (const p of pkgs) {
@@ -76,6 +88,7 @@ export function toProductDates(pkgs: CrmPackage[]): ProductDate[] {
         ...(Number(g.price?.childrenNoBed) > 0 ? { price_child_no_bed: Number(g.price!.childrenNoBed) } : {}),
         ...(Number(g.price?.single) > 0 ? { price_single: Number(g.price!.single) } : {}),
         available: Math.max(0, Number(g.available ?? 0)), deposit: Number(p.deposit ?? 0),
+        ...(airlineName(g.airline) ? { airline: airlineName(g.airline) } : {}),
       });
     }
   }
@@ -137,7 +150,7 @@ export class TravelCrmSource implements TravelBoostProvider {
     return this.cache;
   }
 
-  async searchProducts(q: { destination?: string; product_ids?: string[]; month?: string; pax?: number }): Promise<SearchResult> {
+  async searchProducts(q: { destination?: string; product_ids?: string[]; month?: string; pax?: number; airline?: string }): Promise<SearchResult> {
     const pax = q.pax ?? 1;
     let rows = toProductDates(await this.packages());
     // Agent product IDs only apply when they are TravelCRM package IDs (numbers).
@@ -145,6 +158,7 @@ export class TravelCrmSource implements TravelBoostProvider {
     if (ids.length) rows = rows.filter((r) => ids.includes(r.product_id));
     else if (q.destination) rows = rows.filter((r) => matchesDestination(q.destination!, r.product_name, r.destination));
     if (q.month) rows = rows.filter((r) => r.start_date.startsWith(q.month!));
+    if (q.airline?.trim()) rows = rows.filter((r) => squash(r.airline ?? "").includes(squash(q.airline!)) || squash(q.airline!).includes(squash(r.airline ?? "~")));
     rows = bestGroupPerDate(rows.filter((r) => Date.parse(r.start_date) > Date.now()), pax).sort((a, b) => a.start_date.localeCompare(b.start_date));
     const total = rows.length;
     const enough = rows.filter((r) => r.available >= pax);
