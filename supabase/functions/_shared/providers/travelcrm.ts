@@ -188,14 +188,17 @@ export class TravelCrmSource implements TravelBoostProvider {
   }
 
   /** Every tour inside a package, with one file to read and the future dates it covers (most dates first). */
-  async toursOf(productId: string): Promise<{ tour: string; url: string; date: string; dates: string[] }[]> {
+  async toursOf(productId: string): Promise<{ tour: string; url: string; date: string; dates: string[]; group_id: string; airline: string | null; price_adult_from: number }[]> {
     const p = (await this.packages()).find((x) => String(x.id) === productId);
     const today = new Date().toISOString().slice(0, 10);
     const by = new Map<string, CrmGroup[]>();
     for (const g of (p?.groups ?? []).filter((g) => g.itinerary && g.departureDate >= today).sort((a, b) => a.departureDate.localeCompare(b.departureDate))) {
       by.set(tourName(g.code), [...(by.get(tourName(g.code)) ?? []), g]);
     }
-    return [...by.entries()].map(([tour, gs]) => ({ tour, url: gs[0].itinerary!, date: gs[0].departureDate, dates: [...new Set(gs.map((g) => g.departureDate))] }))
+    return [...by.entries()].map(([tour, gs]) => ({
+      tour, url: gs[0].itinerary!, date: gs[0].departureDate, dates: [...new Set(gs.map((g) => g.departureDate))], group_id: String(gs[0].id),
+      airline: airlineName(gs[0].airline) ?? null, price_adult_from: Math.min(...gs.map((g) => Number(g.price?.adult ?? 0)).filter((n) => n > 0)),
+    }))
       .sort((a, b) => b.dates.length - a.dates.length);
   }
 

@@ -287,7 +287,21 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
         } catch (_err) { /* fall through to the stored file */ }
       }
 
-      // 2. No date yet: the file stored for this package; without a matching package ID, this agent's own latest file.
+      // 2. No date yet, and this package holds several tours whose itineraries differ: the customer chooses first.
+      if (!forDate && ctx.tb.toursOf) {
+        const pid = String(input.product_id || ctx.agent.travelboost_product_ids.find((x) => /^\d+$/.test(x)) || "");
+        const { data: perTour } = pid ? await db().from("itineraries").select("applies_to").eq("company_id", ctx.companyId).eq("travelboost_product_id", pid).eq("status", "active") : { data: null };
+        if ((perTour ?? []).filter((x) => Array.isArray(x.applies_to)).length > 1) {
+          const tours = (await ctx.tb.toursOf(pid).catch(() => [])).map((t) => ({ tour: t.tour, airline: t.airline, price_adult_from: t.price_adult_from, dates: t.dates.length, first_date: t.date, group_id: t.group_id }));
+          if (tours.length > 1) {
+            out = { ok: false, choose_first: true, tours, note: "This package has more than one tour and their itineraries differ (the schedule follows the flight and the dates), so no file was sent. Tell the customer briefly what the options are and why the itinerary depends on it, and ask which one they want; if they want the cheapest, suggest the option with the lowest price_adult_from. When they choose, call this tool again with the group_id of that option. Follow EXTRA INSTRUCTIONS on how to present the options (for example by airline)." };
+            summary = `send_itinerary_pdf · ${tours.length} tours, customer chooses first`;
+            break;
+          }
+        }
+      }
+
+      // 3. No date yet: the file stored for this package; without a matching package ID, this agent's own latest file.
       const pick = (col: string, val: string) => db().from("itineraries").select("file_path, file_name").eq("company_id", ctx.companyId)
         .eq(col, val).eq("status", "active").not("file_path", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
       let itin = input.product_id ? (await pick("travelboost_product_id", String(input.product_id))).data : null;
