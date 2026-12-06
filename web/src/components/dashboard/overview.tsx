@@ -42,15 +42,15 @@ export function DashboardOverview() {
   const hour = Number(new Date().toLocaleString("en-MY", { hour: "numeric", hour12: false, timeZone: "Asia/Kuala_Lumpur" }));
   const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4 md:gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-lg font-semibold">{greet}, {me.display_name}</p>
+          <p className="text-base font-semibold md:text-lg">{greet}, {me.display_name}</p>
           <p className="text-sm text-muted">{new Date().toLocaleDateString("en-MY", { weekday: "long", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kuala_Lumpur" })} · {me.role === "staff" ? "your chats" : me.role === "team_lead" ? "your teams" : "all teams"}</p>
         </div>
-        <div className="flex gap-2">
-          <label className="text-[13px] font-semibold">Period <Select value={range} onChange={(e) => setRange(e.target.value as keyof typeof RANGES)} className="h-9 w-40">{Object.entries(RANGES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></label>
-          {me.role !== "staff" ? <label className="text-[13px] font-semibold">Team <Select value={team} onChange={(e) => setTeam(e.target.value)} className="h-9 w-40"><option value="">All teams</option>{dir?.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></label> : null}
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+          <label className="text-[13px] font-semibold">Period <Select value={range} onChange={(e) => setRange(e.target.value as keyof typeof RANGES)} className="h-9 w-full sm:w-40">{Object.entries(RANGES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></label>
+          {me.role !== "staff" ? <label className="text-[13px] font-semibold">Team <Select value={team} onChange={(e) => setTeam(e.target.value)} className="h-9 w-full sm:w-40"><option value="">All teams</option>{dir?.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></label> : null}
         </div>
       </div>
       {!d ? <p className="text-sm text-muted">Loading…</p> : (

@@ -70,7 +70,7 @@ export function AgentsList() {
 
       {/* What answers a chat before any package agent: the router, then the general assistant. */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="flex items-center justify-between gap-3 p-5">
+        <Card className="flex items-center justify-between gap-3 p-4 md:p-5">
           <div className="min-w-0">
             <h2 className="font-semibold">Router</h2>
             <p className="text-sm text-muted">Sends each new chat to the right agent. An enquiry form goes to its package&apos;s agent automatically{routes.length ? `; plus ${routes.map((r) => `${r.n} ${r.type}`).join(", ")} rule(s)` : ""}.</p>
@@ -79,8 +79,8 @@ export function AgentsList() {
         </Card>
         {general.map((a) => (
           <Link key={a.id} href={`/ai/agents/${a.id}`} aria-label={`Open ${a.name}'s profile`} className="no-underline">
-            <Card className="flex h-full items-center gap-3 p-5 text-ink transition-shadow hover:shadow-md">
-              <AgentAvatar name={a.name} colour={a.avatar_color} />
+            <Card className="flex h-full items-center gap-3 p-4 text-ink transition-shadow hover:shadow-md md:p-5">
+              <AgentAvatar name={a.name} colour={a.avatar_color} size={44} />
               <div className="min-w-0 flex-1">
                 <p className="font-semibold">{a.name} <span className="font-normal text-muted">· general assistant</span></p>
                 <p className="text-sm text-muted">Answers any enquiry that has no live agent yet, with dates and prices from the CRM.</p>
@@ -96,7 +96,7 @@ export function AgentsList() {
         <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by status">
           {([["all", "All"], ["live", "Live"], ["training", "In training"]] as [Filter, string][]).map(([key, label]) => (
             <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}
-              className={cn("inline-flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold", filter === key ? "border-brand bg-brand-soft text-brand-dark" : "border-input bg-white text-body hover:bg-panel")}>
+              className={cn("inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold md:h-10 md:gap-2 md:px-4 md:text-sm", filter === key ? "border-brand bg-brand-soft text-brand-dark" : "border-input bg-white text-body hover:bg-panel")}>
               {label}<span className="tabular-nums text-muted">{total[key]}</span>
             </button>
           ))}
@@ -106,9 +106,9 @@ export function AgentsList() {
 
       {/* Jump to a country */}
       {countries.length > 3 ? (
-        <nav aria-label="Countries" className="flex flex-wrap gap-2">
+        <nav aria-label="Countries" className="-mx-3 flex gap-2 overflow-x-auto px-3 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
           {countries.map((c) => (
-            <a key={c.name} href={`#${slug(c.name)}`} className="inline-flex items-center gap-1.5 rounded-full bg-chip px-3 py-1.5 text-sm font-semibold text-body no-underline hover:bg-brand-soft">
+            <a key={c.name} href={`#${slug(c.name)}`} className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-chip px-3 py-1.5 text-[13px] font-semibold text-body no-underline hover:bg-brand-soft md:text-sm">
               {c.live ? <span aria-hidden className="h-2 w-2 rounded-full bg-success" /> : null}{c.name}<span className="tabular-nums font-normal text-muted">{c.list.length}</span>
             </a>
           ))}
@@ -131,8 +131,8 @@ export function AgentsList() {
               const n = counts[a.id];
               return (
                 <Link key={a.id} href={`/ai/agents/${a.id}`} aria-label={`Open ${a.name}'s profile`} className="no-underline">
-                  <Card className={cn("flex h-full items-center gap-3 p-4 text-ink transition-shadow hover:shadow-md", a.status === "live" && "border-brand/40")}>
-                    <AgentAvatar name={a.name} colour={a.avatar_color} />
+                  <Card className={cn("flex h-full items-center gap-3 p-3 text-ink transition-shadow hover:shadow-md md:p-4", a.status === "live" && "border-brand/40")}>
+                    <AgentAvatar name={a.name} colour={a.avatar_color} size={44} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold" title={a.destination ?? undefined}>{a.destination ?? a.description ?? a.name}</p>
                       <p className="truncate text-sm text-muted">{a.name}{a.status === "live" ? ` · ${MODE_LABEL[a.mode]}` : ""}{n && n.close + n.after > 0 ? ` · ${n.close + n.after} open ${n.close + n.after === 1 ? "chat" : "chats"}` : ""}</p>

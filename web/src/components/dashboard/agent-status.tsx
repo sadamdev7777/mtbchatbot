@@ -47,14 +47,14 @@ export function AgentStatusCard({ results, period }: { results?: Record<string, 
       {d.claude !== "connected" ? <p role="status" className="mx-5 mt-4 rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn-ink">Claude is not connected or its last test failed. Agents cannot write real replies until it works (Settings › Integrations).</p> : null}
       {d.cap_reached ? <p role="status" className="mx-5 mt-4 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">This month&apos;s Claude budget is used up. All agents are paused until next month or until the cap is raised.</p> : null}
       {onDuty.length ? (
-        <ul className="grid gap-3 p-5 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid gap-3 p-3 sm:grid-cols-2 md:p-5 xl:grid-cols-3">
           {onDuty.map((a) => {
             const n = NOW[a.now_mode];
             return (
               <li key={a.id}>
-                <Link href={`/ai/agents/${a.id}`} aria-label={`Open ${a.name}'s profile`} className="flex h-full flex-col gap-3 rounded-xl border border-line p-4 text-sm text-ink no-underline transition-shadow hover:shadow-md">
+                <Link href={`/ai/agents/${a.id}`} aria-label={`Open ${a.name}'s profile`} className="flex h-full flex-col gap-2.5 rounded-xl border border-line p-3 text-sm md:gap-3 md:p-4 text-ink no-underline transition-shadow hover:shadow-md">
                   <span className="flex items-center gap-3">
-                    <AgentAvatar name={a.name} colour={a.avatar_color} size={48} />
+                    <AgentAvatar name={a.name} colour={a.avatar_color} size={44} />
                     <span className="min-w-0">
                       <strong className="block truncate text-base">{a.name}</strong>
                       <span className="block truncate text-muted">{a.subtitle ?? "AI agent"}</span>
