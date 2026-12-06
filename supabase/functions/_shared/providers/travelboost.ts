@@ -22,6 +22,8 @@ export interface ProductDate {
   /** Child sharing the parents' bed, and one person in a room alone. Absent when the price table has no such price. */
   price_child_no_bed?: number; price_single?: number;
   available: number; deposit: number;
+  /** The airline of this departure, when the booking system names it. */
+  airline?: string;
 }
 export interface Product {
   id: string; name: string; destination: string; days: number; inclusions: string[]; exclusions: string[];
@@ -43,7 +45,7 @@ export interface SearchResult { rows: ProductDate[]; total: number; exactMatches
 
 export interface TravelBoostProvider {
   readonly mode: "real" | "mock";
-  searchProducts(q: { destination?: string; product_ids?: string[]; month?: string; pax?: number }): Promise<SearchResult>;
+  searchProducts(q: { destination?: string; product_ids?: string[]; month?: string; pax?: number; airline?: string }): Promise<SearchResult>;
   getProduct(id: string): Promise<Product | null>;
   findCustomer(phone: string): Promise<Customer | null>;
   getBooking(id: string): Promise<Booking | null>;
