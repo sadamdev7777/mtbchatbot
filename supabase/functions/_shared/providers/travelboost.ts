@@ -51,6 +51,8 @@ export interface TravelBoostProvider {
   createLockLink(i: { group_id: string; pax: number; lead_name: string; lead_phone: string; lead_email?: string | null }): Promise<LockLink>;
   recordPayment(invoiceId: string, p: { amount: number; paid_at: string; reference: string; method: string }): Promise<Invoice>;
   updatePassengers(bookingId: string, passengers: Passenger[]): Promise<Booking>;
+  /** The itinerary file of one departure date, when the booking system keeps one per date. */
+  itineraryForDate?(groupId: string): Promise<{ url: string; tour: string; date: string } | null>;
   /** Every package that has future dates (for the general assistant). */
   listPackages?(): Promise<PackageSummary[]>;
 }
