@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { AppSetupCard } from "@/components/shell/app-setup";
 import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
 import { Avatar, Card, Stat } from "@/components/ui/misc";
@@ -45,6 +46,8 @@ export function MoreScreen() {
           <Stat label="With the bot" value={n.bot} />
         </div>
       ) : null}
+
+      <AppSetupCard />
 
       <Card className="flex flex-col divide-y divide-line text-[15px]">
         <Link href="/notifications" className="flex min-h-12 items-center justify-between px-4 font-semibold no-underline">Notifications<span aria-hidden>›</span></Link>

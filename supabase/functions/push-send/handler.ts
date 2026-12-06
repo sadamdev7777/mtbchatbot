@@ -11,7 +11,8 @@ export async function pushNotification(notificationId: string, now = new Date())
   const { data: pref } = await db().from("notification_prefs").select("push").eq("member_id", n.member_id).eq("event", n.event).maybeSingle();
   if (pref && !pref.push) return { status: "pref_off", sent: 0 };
   const quiet = n.member?.push_quiet_hours as { start: string; end: string } | null;
-  if (quiet?.start && quiet?.end && isQuietHours(now, { start: quiet.start, end: quiet.end })) return { status: "personal_quiet_hours", sent: 0 };
+  // A test alert the member asked for themselves is sent even during their quiet hours.
+  if (n.event !== "test_alert" && quiet?.start && quiet?.end && isQuietHours(now, { start: quiet.start, end: quiet.end })) return { status: "personal_quiet_hours", sent: 0 };
 
   const { data: subs } = await db().from("push_subscriptions").select("*").eq("member_id", n.member_id);
   if (!subs?.length) return { status: "no_subscription", sent: 0 };
