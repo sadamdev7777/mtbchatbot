@@ -174,10 +174,11 @@ export function ItineraryReview({ id }: { id: string }) {
   async function activate() {
     await saveAll();
     setBusy(true);
-    setMsg({ ok: true, text: "Running the agent's test scenarios with this itinerary…" });
+    setMsg({ ok: true, text: "Saving your answers into what the bot knows…" });
     try {
-      const r = await callFunction<{ scenarios: { passed: number; total: number } }>("itinerary-extract", { action: "activate", itinerary_id: id });
-      setMsg({ ok: true, text: `Activated for the bot. Scenarios ${r.scenarios.passed}/${r.scenarios.total} passed.` });
+      const r = await callFunction<{ ok: boolean; message?: string; scenarios?: { passed: number; total: number }; scenarios_skipped?: boolean }>("itinerary-extract", { action: "activate", itinerary_id: id });
+      if (!r.ok) setMsg({ ok: false, text: r.message ?? "Not activated." });
+      else setMsg({ ok: true, text: r.scenarios_skipped ? "Saved. The bot now uses this itinerary with your answers. (Test scenarios run when the agent is approved to go live.)" : `Activated for the bot. Scenarios ${r.scenarios?.passed}/${r.scenarios?.total} passed.` });
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
     setBusy(false);
     load();
@@ -202,7 +203,11 @@ export function ItineraryReview({ id }: { id: string }) {
           <h1 className="text-2xl font-bold">{it.file_name ?? "Itinerary"}</h1>
           <p className="text-sm text-muted">Linked to package {it.travelboost_product_id} · {it.applies_to === "all" ? "all dates" : `${it.applies_to.length} dates`} · status <strong>{it.status.replace("_", " ")}</strong></p>
         </div>
-        <Button onClick={activate} disabled={busy || it.status === "active" || it.status === "extracting" || answered < qs.length}>Activate for bot</Button>
+        <div className="flex flex-col items-end gap-1">
+          <Button onClick={activate} disabled={busy || it.status === "extracting" || answered < qs.length}>{it.status === "active" ? "Update the bot with these answers" : "Activate for bot"}</Button>
+          {answered < qs.length ? <p className="text-xs text-muted">Answer the remaining {qs.length - answered} question(s) first.</p>
+            : it.status === "active" ? <p className="max-w-xs text-right text-xs text-muted">The bot already uses this itinerary. Press this after you change an answer.</p> : null}
+        </div>
       </header>
       <ol aria-label="Steps" className="flex flex-wrap gap-2 text-sm">
         {steps.map((s, i) => <li key={s} className={cn("rounded-full px-3 py-1", i < stepIdx ? "bg-success-soft text-success" : i === stepIdx ? "bg-brand text-white" : "bg-chip text-muted")}>{i + 1} · {s}</li>)}

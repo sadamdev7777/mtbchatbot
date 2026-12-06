@@ -115,17 +115,26 @@ async function activate(itineraryId: string, memberId: string | null, force = fa
   const { data: qs } = await db().from("itinerary_questions").select("question, answer").eq("itinerary_id", it.id);
   const open = (qs ?? []).filter((q) => !q.answer?.trim());
   if (open.length) throw new HttpError(409, "questions_open", `${open.length} question(s) still need an answer`);
-  const section = `itinerary_${it.travelboost_product_id}`;
-  const content = itineraryMarkdown(it.extracted as Extracted, (qs ?? []) as { question: string; answer: string }[], it.applies_to, it.travelboost_product_id);
-  // run the agent's scenarios with the new itinerary first
-  const run = await runAllScenarios(it.company_id, it.agent_id, { knowledge: "live", knowledge_override: [{ scope: "agent", section, content }], context: "itinerary_activation" });
+  // An itinerary that is already in use (imported from TravelCRM, or activated before) keeps its place in the
+  // agent's knowledge: same section and heading, so a package with one itinerary per tour does not lose its siblings.
+  const { data: prev } = it.knowledge_doc_id ? await db().from("knowledge_docs").select("section, content").eq("id", it.knowledge_doc_id).maybeSingle() : { data: null };
+  const section = prev?.section ?? `itinerary_${it.travelboost_product_id}`;
+  let content = itineraryMarkdown(it.extracted as Extracted, (qs ?? []) as { question: string; answer: string }[], it.applies_to, it.travelboost_product_id);
+  const oldHeading = String(prev?.content ?? "").split("\n")[0];
+  if (oldHeading.startsWith("# Itinerary")) content = [oldHeading, ...content.split("\n").slice(1)].join("\n");
+  // An agent still in training answers no customers, so its test scenarios are run when it is approved, not here.
+  const { data: ag } = await db().from("agents").select("status").eq("id", it.agent_id).maybeSingle();
+  const training = ag?.status === "training";
+  const run = training ? { passed: 0, total: 0 } : await runAllScenarios(it.company_id, it.agent_id, { knowledge: "live", knowledge_override: [{ scope: "agent", section, content }], context: "itinerary_activation" });
   if (run.passed < run.total && !force) return { ok: false, error: "scenarios_failed", message: `${run.total - run.passed} scenario(s) failed; not activated`, run };
   const { data: v } = await db().from("knowledge_docs").select("version").eq("company_id", it.company_id).eq("scope", "agent").eq("agent_id", it.agent_id).eq("section", section).order("version", { ascending: false }).limit(1).maybeSingle();
   const { data: doc } = await db().from("knowledge_docs").insert({ company_id: it.company_id, scope: "agent", agent_id: it.agent_id, section, version: (v?.version ?? 0) + 1, status: "draft", content, source: "itinerary", created_by: memberId }).select("id").single();
   await db().rpc("activate_knowledge", { p_doc: doc!.id, p_member: memberId });
-  await db().from("itineraries").update({ status: "archived" }).eq("agent_id", it.agent_id).eq("travelboost_product_id", it.travelboost_product_id).eq("status", "active").neq("id", it.id);
+  if (it.applies_to === "all") {
+    await db().from("itineraries").update({ status: "archived" }).eq("agent_id", it.agent_id).eq("travelboost_product_id", it.travelboost_product_id).eq("status", "active").neq("id", it.id);
+  }
   await db().from("itineraries").update({ status: "active", knowledge_doc_id: doc!.id }).eq("id", it.id);
-  return { ok: true, activated: true, scenarios: { passed: run.passed, total: run.total } };
+  return { ok: true, activated: true, scenarios: { passed: run.passed, total: run.total }, scenarios_skipped: training };
 }
 
 // ---------------------------------------------------------------------------
