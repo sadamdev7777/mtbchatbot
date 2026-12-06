@@ -8,8 +8,8 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import type { Conversation, Draft } from "@/lib/types";
 import { cn, fmtTime } from "@/lib/utils";
 
-export function Composer({ conv, dir, locked, lockedBy, windowOpen, draft, onOpenTemplates, onSent }: {
-  conv: Conversation; dir: Directory; locked: boolean; lockedBy?: string; windowOpen: boolean; draft: Draft | null;
+export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs, draft, onOpenTemplates, onSent }: {
+  conv: Conversation; dir: Directory; locked: boolean; lockedBy?: string; windowOpen: boolean; windowLeftMs?: number; draft: Draft | null;
   onOpenTemplates: () => void; onSent: () => void;
 }) {
   const me = useMe();
@@ -156,7 +156,10 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, draft, onOpe
           </button>
         ))}
       </div>
-        <button type="button" onClick={onOpenTemplates} disabled={locked} className="h-8 rounded-lg px-2.5 text-[13px] font-semibold text-brand-darker disabled:opacity-40 md:hidden">Template</button>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <WindowPill open={windowOpen} leftMs={windowLeftMs ?? 0} />
+          <button type="button" onClick={onOpenTemplates} disabled={locked} className="h-8 shrink-0 rounded-lg px-2.5 text-[13px] font-semibold text-brand-darker disabled:opacity-40 md:hidden">Template</button>
+        </div>
       </div>
 
       {locked && lockedBy ? (
@@ -249,5 +252,23 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, draft, onOpe
         <Button onClick={send} disabled={busy || !text.trim() || replyDisabled} className="h-11 min-w-24 text-[15px] md:h-10 md:min-w-20 md:text-sm">{mode === "note" ? "Add note" : "Send"}</Button>
       </div>
     </div>
+  );
+}
+
+/**
+ * WhatsApp lets a business write freely for 24 hours after the customer's last message; after that
+ * only approved templates go through. Shown beside where staff type, because that is where it matters.
+ * Calm while there is plenty of time, amber in the last 4 hours, red in the last hour and when closed.
+ */
+function WindowPill({ open, leftMs }: { open: boolean; leftMs: number }) {
+  const mins = Math.max(0, Math.floor(leftMs / 60_000));
+  const left = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
+  const tone = !open ? "bg-danger-soft text-danger" : mins <= 60 ? "bg-danger-soft text-danger" : mins <= 240 ? "bg-warn-soft text-warn-ink" : "bg-chip text-body";
+  return (
+    <span role="status" title="After the customer's last message you can reply freely for 24 hours. When it closes, only Meta-approved templates can be sent."
+      className={cn("inline-flex h-7 min-w-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold", tone)}>
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden className="shrink-0"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+      <span className="truncate">{open ? <><span className="hidden sm:inline">Free reply closes in </span><span className="sm:hidden">Closes in </span><span className="tabular-nums">{left}</span></> : "24-hour window closed · templates only"}</span>
+    </span>
   );
 }
