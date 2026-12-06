@@ -188,8 +188,13 @@ export async function processConversation(conversationId: string, opts: RunOpts 
     if (!claimed?.length) return { decision: "already_handled" };
   }
   const lease = { token: crypto.randomUUID(), started: new Date().toISOString() };
-  const hold = async () => (await db().from("conversations").update({ ai_run_token: lease.token, ai_run_until: new Date(Date.now() + LEASE_MS).toISOString() })
-    .eq("id", conversationId).or(`ai_run_until.is.null,ai_run_until.lt.${new Date().toISOString()},ai_run_token.eq.${lease.token}`).select("id")).data?.length === 1;
+  const hold = async () => {
+    const { data, error } = await db().from("conversations").update({ ai_run_token: lease.token, ai_run_until: new Date(Date.now() + LEASE_MS).toISOString() })
+      .eq("id", conversationId).or(`ai_run_until.is.null,ai_run_until.lt."${new Date().toISOString()}",ai_run_token.eq.${lease.token}`).select("id");
+    // If the lease itself cannot be read or written, answer anyway: a rare double reply is better than a silent bot.
+    if (error) { console.error("ai lease", conversationId, error.message); return true; }
+    return data?.length === 1;
+  };
   if (!(await hold())) return { decision: "busy" };
   try {
     let res: RunResult = { decision: "none" };
