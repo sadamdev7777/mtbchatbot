@@ -24,7 +24,7 @@ const NOW: Record<AgentStatus["now_mode"], { label: string; dot: string; text: s
  * doing and how busy they are. Agents still in training are counted, not listed, so a long team
  * does not push the day's numbers off the screen.
  */
-export function AgentStatusCard() {
+export function AgentStatusCard({ results, period }: { results?: Record<string, { enquiries: number; deposits: number }>; period?: string } = {}) {
   const [d, setD] = useState<Data | null>(null);
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -64,6 +64,12 @@ export function AgentStatusCard() {
                     <span className={cn("inline-flex items-center gap-1.5 font-semibold", n.text)}><span aria-hidden className={cn("h-2 w-2 rounded-full", n.dot)} />{n.label}</span>
                     <span className="block text-xs text-muted">{a.last_active ? `Last reply ${timeAgo(a.last_active, now)} ago` : "No replies yet"}{a.now_mode !== "auto" && a.why ? ` · ${a.why}` : ""}</span>
                   </span>
+                  {results?.[a.id]?.enquiries ? (
+                    <span className="rounded-lg bg-panel px-3 py-2 text-xs text-muted">
+                      <strong className="text-sm text-ink">{results[a.id].deposits} of {results[a.id].enquiries}</strong> enquiries became a deposit{period ? `, ${period}` : ""}
+                      <span className="ml-1 font-semibold text-success">({Math.round((results[a.id].deposits / results[a.id].enquiries) * 100)}%)</span>
+                    </span>
+                  ) : null}
                   <span className="mt-auto grid grid-cols-3 gap-2 border-t border-line pt-3 text-center text-xs text-muted">
                     <span><strong className="block text-lg tabular-nums text-ink">{a.replies_today}</strong>replies today</span>
                     <span><strong className="block text-lg tabular-nums text-ink">{a.open_chats}</strong>open chats</span>
