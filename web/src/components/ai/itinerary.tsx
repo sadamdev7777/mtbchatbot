@@ -8,6 +8,7 @@ import { Field, Input, Select } from "@/components/ui/input";
 import { Card, CardHeader } from "@/components/ui/misc";
 import { useDirectory } from "@/lib/directory";
 import { callFunction } from "@/lib/functions";
+import type { PackageSummary } from "@/lib/packages";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
@@ -25,11 +26,22 @@ export function ItineraryUpload() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   useEffect(() => { sb.from("agents").select("id, name, travelboost_product_ids").order("name").then(({ data }) => setAgents(data ?? [])); }, [sb]);
+  // Package names from the booking system, so nobody has to recognise a package by its ID.
+  const [packages, setPackages] = useState<PackageSummary[]>([]);
+  const [drag, setDrag] = useState(false);
+  useEffect(() => { callFunction<{ packages: PackageSummary[] }>("tb-webhook", { action: "packages" }).then((r) => setPackages(r.packages ?? [])).catch(() => {}); }, []);
+  const pkgName = (id: string) => packages.find((p) => p.product_id === id)?.name ?? null;
+  const pickFile = (f: File | null | undefined) => {
+    if (!f) return;
+    if (!/\.(pdf|docx)$/i.test(f.name) && !f.type.startsWith("image/")) return setError("Use a PDF, a Word file (.docx) or an image.");
+    if (f.size > 20 * 1024 * 1024) return setError("The file is larger than 20 MB.");
+    setError(""); setFile(f);
+  };
   const agent = agents.find((a) => a.id === agentId);
   useEffect(() => { if (agent && !product) setProduct(agent.travelboost_product_ids[0] ?? ""); }, [agent, product]);
 
   async function upload() {
-    if (!file || !agentId || !product) return setError("Choose the agent, the package and a file.");
+    if (!file || !agentId || !product) return setError("Choose the agent and a file.");
     const list = dateList.split(/[,\s]+/).map((d) => d.trim()).filter(Boolean);
     if (dates === "specific") {
       if (!list.length) return setError("Type at least one departure date, or choose All dates of this package.");
@@ -56,18 +68,50 @@ export function ItineraryUpload() {
       <Card className="flex flex-col gap-4 p-5">
         <Field label="Agent" htmlFor="it-agent"><Select id="it-agent" value={agentId} onChange={(e) => { setAgentId(e.target.value); setProduct(""); }}>
           <option value="">Choose…</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
-        <Field label="Package ID (TravelCRM or TravelBoost)" htmlFor="it-prod"><Input id="it-prod" list="it-products" value={product} onChange={(e) => setProduct(e.target.value)} />
-          <datalist id="it-products">{agent?.travelboost_product_ids.map((p) => <option key={p} value={p} />)}</datalist></Field>
+        {agent ? (
+          agent.travelboost_product_ids.length > 1 ? (
+            <Field label="Package" htmlFor="it-prod" hint={`${agent.name} looks after more than one package. Choose the one this itinerary belongs to.`}>
+              <Select id="it-prod" value={product} onChange={(e) => setProduct(e.target.value)}>
+                {agent.travelboost_product_ids.map((p) => <option key={p} value={p}>{pkgName(p) ?? `Package ${p}`}</option>)}
+              </Select>
+            </Field>
+          ) : agent.travelboost_product_ids.length === 1 ? (
+            <div>
+              <p className="text-[13px] font-semibold text-body">Package</p>
+              <p className="mt-1 rounded-lg bg-panel px-3 py-2.5 text-sm"><span className="font-semibold">{pkgName(product) ?? "Loading the package name…"}</span><span className="ml-2 text-xs text-muted">ID {product}</span></p>
+            </div>
+          ) : <p role="alert" className="rounded-lg bg-warn-soft p-3 text-sm text-warn-ink">{agent.name} has no package linked yet. Link one in the agent&apos;s Profile tab first.</p>
+        ) : null}
         <fieldset className="flex flex-col gap-2 text-sm"><legend className="mb-1 text-[13px] font-semibold text-body">Applies to</legend>
           <label className="flex items-center gap-2"><input type="radio" name="it-applies" value="all" checked={dates === "all"} onChange={() => setDates("all")} /> All dates of this package</label>
           <label className="flex items-center gap-2"><input type="radio" name="it-applies" value="specific" checked={dates === "specific"} onChange={() => setDates("specific")} /> Specific departure dates</label>
           {dates === "specific" ? <Input aria-label="Departure dates" placeholder="2027-03-04, 2027-03-11" value={dateList} onChange={(e) => setDateList(e.target.value)} /> : null}
         </fieldset>
-        <Field label="File (PDF, Word or image)" htmlFor="it-file" hint="Claude reads it and organises it by day. Prices and seat counts in the file are ignored: they always come live from TravelCRM or TravelBoost.">
-          <input id="it-file" type="file" accept=".pdf,.docx,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-        </Field>
+        <div>
+          <p className="text-[13px] font-semibold text-body">Itinerary file</p>
+          <label htmlFor="it-file" onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+            onDrop={(e) => { e.preventDefault(); setDrag(false); pickFile(e.dataTransfer.files?.[0]); }}
+            className={cn("mt-1 flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed px-4 py-8 text-center transition-colors", drag ? "border-brand bg-brand-soft" : file ? "border-brand bg-panel" : "border-input bg-white hover:bg-panel")}>
+            {file ? (
+              <>
+                <span className="text-sm font-semibold">{file.name}</span>
+                <span className="text-xs text-muted">{(file.size / 1024 / 1024).toFixed(1)} MB · ready to upload</span>
+                <span className="inline-flex h-10 items-center rounded-lg border border-input bg-white px-4 text-sm font-semibold">Choose a different file</span>
+              </>
+            ) : (
+              <>
+                <span className="inline-flex h-11 items-center rounded-lg bg-brand px-5 text-sm font-semibold text-white">Choose file</span>
+                <span className="text-sm text-muted">or drag the file here</span>
+                <span className="text-xs text-muted">PDF, Word (.docx) or image, up to 20 MB</span>
+              </>
+            )}
+            <input id="it-file" type="file" accept=".pdf,.docx,image/*" className="sr-only" onChange={(e) => pickFile(e.target.files?.[0])} />
+          </label>
+          <p className="mt-2 text-xs text-muted">This is also the file customers receive when they ask for the itinerary. Claude reads it and organises it by day. Prices and seat counts in the file are ignored: they always come live from the booking system.</p>
+        </div>
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
-        <div><Button onClick={upload} disabled={!!busy}>{busy || "Upload and read"}</Button></div>
+        <div><Button onClick={upload} disabled={!!busy || !file || !agentId || !product}>{busy || "Upload and read"}</Button>
+          {!file && !busy ? <span className="ml-3 text-xs text-muted">Choose a file first.</span> : null}</div>
       </Card>
     </div>
   );
