@@ -8,6 +8,7 @@ import { addClaudeSpend, modelName } from "../_shared/ai/orchestrator.ts";
 import { jsonOf, modelFor, type ModelCall } from "../_shared/ai/model.ts";
 import { runAllScenarios } from "../_shared/ai/scenarios.ts";
 import { travelBoostFor } from "../_shared/providers/travelboost.ts";
+import { TravelCrmSource } from "../_shared/providers/travelcrm.ts";
 
 export interface Extracted {
   days: { day: number; route: string; activities: string[]; meals: string[]; hotel: string | null }[];
@@ -128,6 +129,60 @@ async function activate(itineraryId: string, memberId: string | null, force = fa
 }
 
 // ---------------------------------------------------------------------------
+// Import the itinerary file straight from TravelCRM
+// ---------------------------------------------------------------------------
+const MAX_FILE = 30 * 1024 * 1024;
+
+/**
+ * Takes one itinerary file of the agent's package from TravelCRM, stores it, has Claude read it,
+ * and (for an agent still in training) makes it the agent's itinerary without the scenario run:
+ * nothing is customer-facing until the agent is approved, and approval has its own tests.
+ */
+async function importFromCrm(companyId: string, agentId: string, productId: string | undefined, memberId: string | null, force: boolean) {
+  const { data: agent } = await db().from("agents").select("id, name, status, destination, travelboost_product_ids").eq("id", agentId).single();
+  const pid = productId ?? (agent?.travelboost_product_ids ?? []).find((x: string) => /^\d+$/.test(x));
+  if (!agent || !pid) throw new HttpError(400, "no_package", "This agent has no TravelCRM package linked");
+  if (!force) {
+    const { data: have } = await db().from("itineraries").select("id, status").eq("agent_id", agentId).eq("travelboost_product_id", pid).not("file_path", "is", null).in("status", ["active", "ready", "needs_answers", "extracting"]).limit(1).maybeSingle();
+    if (have) return { ok: true, skipped: "already_has_itinerary", itinerary_id: have.id, status: have.status };
+  }
+  const tb = await travelBoostFor(companyId);
+  if (!(tb instanceof TravelCrmSource)) throw new HttpError(400, "not_travelcrm", "Importing itinerary files works with TravelCRM only");
+  const pick = await tb.itineraryFile(pid);
+  if (!pick) return { ok: false, error: "no_file", message: "TravelCRM has no itinerary file on any future date of this package" };
+  if (!/^https:\/\//.test(pick.url)) throw new HttpError(400, "bad_url", "The itinerary link is not an https link");
+  const res = await fetch(pick.url, { redirect: "follow" });
+  if (!res.ok) return { ok: false, error: "download_failed", message: `TravelCRM answered ${res.status} for the itinerary file` };
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length > MAX_FILE) return { ok: false, error: "too_large", message: "The itinerary file is larger than 30 MB" };
+  const isPdf = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46; // %PDF
+  if (!isPdf) return { ok: false, error: "not_pdf", message: "The itinerary link did not return a PDF file" };
+  const fileName = `${(agent.destination || pick.tour || "itinerary").replace(/[^\w.-]+/g, "_").slice(0, 60)}_${pick.date}.pdf`;
+  const path = `${companyId}/itineraries/${crypto.randomUUID()}-${fileName}`;
+  const { error: up } = await db().storage.from("media").upload(path, bytes, { contentType: "application/pdf" });
+  if (up) throw new HttpError(500, "storage", up.message);
+  const { data: row, error } = await db().from("itineraries").insert({ company_id: companyId, agent_id: agentId, travelboost_product_id: pid, applies_to: "all", file_path: path, file_name: fileName, uploaded_by: memberId }).select("id").single();
+  if (error) throw new HttpError(500, "db", error.message);
+  await extract(row.id);
+  const { data: it } = await db().from("itineraries").select("status, error_text, extracted").eq("id", row.id).single();
+  let activated = false;
+  if (it?.extracted && agent.status === "training") {
+    const { data: qs } = await db().from("itinerary_questions").select("question, answer").eq("itinerary_id", row.id);
+    const section = `itinerary_${pid}`;
+    const content = itineraryMarkdown(it.extracted as Extracted, ((qs ?? []) as { question: string; answer: string }[]).filter((q) => q.answer?.trim()), "all", pid);
+    const { data: v } = await db().from("knowledge_docs").select("version").eq("company_id", companyId).eq("scope", "agent").eq("agent_id", agentId).eq("section", section).order("version", { ascending: false }).limit(1).maybeSingle();
+    const { data: doc } = await db().from("knowledge_docs").insert({ company_id: companyId, scope: "agent", agent_id: agentId, section, version: (v?.version ?? 0) + 1, status: "draft", content, source: "itinerary", created_by: memberId }).select("id").single();
+    if (doc) {
+      await db().rpc("activate_knowledge", { p_doc: doc.id, p_member: memberId });
+      await db().from("itineraries").update({ status: "archived" }).eq("agent_id", agentId).eq("travelboost_product_id", pid).eq("status", "active").neq("id", row.id);
+      await db().from("itineraries").update({ status: "active", knowledge_doc_id: doc.id }).eq("id", row.id);
+      activated = true;
+    }
+  }
+  return { ok: !!it?.extracted, itinerary_id: row.id, status: activated ? "active" : it?.status, error: it?.error_text ?? undefined, date: pick.date, tour: pick.tour, other_tours: pick.tours.slice(1), open_questions: (await db().from("itinerary_questions").select("id", { count: "exact", head: true }).eq("itinerary_id", row.id).is("answer", null)).count ?? 0 };
+}
+
+// ---------------------------------------------------------------------------
 // Wizard helpers
 // ---------------------------------------------------------------------------
 const MOCK_SCENARIOS = [
@@ -213,6 +268,9 @@ export const handler = handle(async (req) => {
     case "generate_scenarios":
       await own("agents", body.agent_id);
       return json({ ok: true, created: await generateScenarios(companyId, body.agent_id) });
+    case "import_from_crm":
+      await own("agents", body.agent_id);
+      return json(await importFromCrm(companyId, body.agent_id, body.product_id ? String(body.product_id) : undefined, memberId, !!body.force));
     case "past_chats":
       await own("agents", body.agent_id);
       return json({ ok: true, drafts: await importPastChats(companyId, body.agent_id, String(body.text ?? "")) });
