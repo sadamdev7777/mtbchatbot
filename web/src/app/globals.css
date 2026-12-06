@@ -70,6 +70,9 @@ a:hover { color: var(--color-brand-dark); }
 :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 /* Phones: the page never slides sideways or bounces, and inputs are 16px so iOS does not zoom in when one is tapped. */
 @media (max-width: 767px) {
+  /* Phone: one step tighter everywhere. Every padding, gap and control height is a multiple of
+     --spacing, so this makes the whole app about 12% more compact without touching text sizes. */
+  :root { --spacing: 0.22rem; }
   html, body { overflow-x: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
   input, textarea, select { font-size: 16px !important; }
   button, a, label, summary { touch-action: manipulation; }

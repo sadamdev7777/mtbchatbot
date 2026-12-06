@@ -23,10 +23,10 @@ export function Card({ className, children, ...props }: React.HTMLAttributes<HTM
 
 export function CardHeader({ title, description, action }: { title: React.ReactNode; description?: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
-      <div>
-        <h2 className="text-base font-semibold text-ink">{title}</h2>
-        {description ? <p className="mt-0.5 text-sm text-muted">{description}</p> : null}
+    <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3 md:px-5 md:py-4">
+      <div className="min-w-0">
+        <h2 className="text-[15px] font-semibold text-ink md:text-base">{title}</h2>
+        {description ? <p className="mt-0.5 text-[13px] text-muted md:text-sm">{description}</p> : null}
       </div>
       {action}
     </div>
@@ -49,8 +49,8 @@ export function PageHeader({ title, description, actions }: { title: string; des
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-bold text-ink">{title}</h1>
-        {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
+        <h1 className="text-xl font-bold text-ink md:text-2xl">{title}</h1>
+        {description ? <p className="mt-0.5 text-[13px] text-muted md:mt-1 md:text-sm">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
     </div>
@@ -88,9 +88,9 @@ export function Empty({ title, children }: { title: string; children?: React.Rea
 
 export function Stat({ label, value, sub, tone }: { label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: "warn" | "brand" }) {
   return (
-    <Card className={cn("p-4", tone === "warn" && "border-warn-line bg-warn-soft")}>
-      <p className="text-[13px] font-medium text-muted">{label}</p>
-      <p className={cn("mt-1 text-2xl font-bold", tone === "warn" ? "text-warn-ink" : "text-ink")}>{value}</p>
+    <Card className={cn("h-full p-3 md:p-4", tone === "warn" && "border-warn-line bg-warn-soft")}>
+      <p className="text-xs font-medium text-muted md:text-[13px]">{label}</p>
+      <p className={cn("mt-0.5 text-xl font-bold tabular-nums md:mt-1 md:text-2xl", tone === "warn" ? "text-warn-ink" : "text-ink")}>{value}</p>
       {sub ? <p className="mt-0.5 text-xs text-muted">{sub}</p> : null}
     </Card>
   );
