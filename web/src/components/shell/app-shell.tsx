@@ -140,6 +140,12 @@ const ICONS: Record<string, React.ReactNode> = {
 
 /** Phone bottom bar: Chats, Needs staff (with its count), More. Accounts get Payments and Notifications instead of chats. */
 function MobileNav({ role, needs, payments }: { role: Me["role"]; needs: number; payments: number }) {
+  // The number on the home-screen icon: chats waiting for staff.
+  useEffect(() => {
+    const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+    if (needs > 0) nav.setAppBadge?.(needs).catch(() => {});
+    else nav.clearAppBadge?.().catch(() => {});
+  }, [needs]);
   const pathname = usePathname();
   const tab = useSearchParams().get("tab");
   const { unread } = useNotifications();
