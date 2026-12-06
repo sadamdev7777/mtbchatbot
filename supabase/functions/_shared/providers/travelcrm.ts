@@ -124,6 +124,22 @@ export class TravelCrmSource implements TravelBoostProvider {
     return { rows: capRows([...enough, ...short], MAX_ROWS), total, exactMatches: enough.length };
   }
 
+  /**
+   * One itinerary file to stand for a package. Each departure has its own file; this takes the next
+   * departure of the tour that has the most dates in the package (a package can hold more than one tour).
+   */
+  async itineraryFile(productId: string): Promise<{ url: string; date: string; tour: string; tours: string[] } | null> {
+    const p = (await this.packages()).find((x) => String(x.id) === productId);
+    const today = new Date().toISOString().slice(0, 10);
+    const groups = (p?.groups ?? []).filter((g) => g.itinerary && g.departureDate && g.departureDate >= today).sort((a, b) => a.departureDate.localeCompare(b.departureDate));
+    if (!groups.length) return null;
+    const count = new Map<string, number>();
+    for (const g of groups) count.set(g.code, (count.get(g.code) ?? 0) + 1);
+    const tours = [...count.entries()].sort((a, b) => b[1] - a[1]).map(([code]) => code);
+    const g = groups.find((x) => x.code === tours[0])!;
+    return { url: g.itinerary!, date: g.departureDate, tour: g.code, tours };
+  }
+
   async listPackages(): Promise<PackageSummary[]> {
     return summarisePackages(toProductDates(await this.packages()));
   }
