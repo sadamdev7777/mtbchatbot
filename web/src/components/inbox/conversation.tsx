@@ -197,7 +197,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
       {teach ? <TeachDialog m={teach} messages={messages} dir={dir} agentId={conv?.agent_id ?? null} onClose={() => setTeach(null)} /> : null}
       <div className={cn("w-80 shrink-0", panelOpen ? "fixed inset-0 z-40 w-full bg-white xl:static xl:w-80" : "hidden xl:block")}>
         {panelOpen ? <div className="flex justify-end border-b border-line p-2 xl:hidden"><Button variant="ghost" onClick={() => setPanelOpen(false)}>Close</Button></div> : null}
-        <CustomerPanel conv={conv} dir={dir} labels={labels} stageEditable={flags.travelboost !== "connected"} />
+        <CustomerPanel conv={conv} dir={dir} labels={labels} stageEditable />
       </div>
 
       <TemplatePicker open={tplOpen} onClose={() => setTplOpen(false)} conversationId={conv.id} customerName={contact.name ?? "Cik"}

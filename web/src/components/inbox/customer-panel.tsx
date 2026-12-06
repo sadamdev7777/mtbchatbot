@@ -52,7 +52,10 @@ export function CustomerPanel({ conv, dir, labels, stageEditable }: { conv: Conv
             </select>
           ) : <span className="rounded-full bg-chip px-2.5 py-0.5 font-bold text-body">{stageLabel(conv.stage)}</span>}
         </div>
-        <p className="text-xs text-muted">{stageEditable ? "TravelBoost is not connected: change the stage by hand." : "Automatic from TravelBoost. Deposit received = Deposit."}</p>
+        {stageEditable && ["lead", "booking"].includes(conv.stage) ? (
+          <button type="button" onClick={() => setStage("deposit")} className="inline-flex h-10 items-center justify-center rounded-lg bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-dark">Mark deposit received</button>
+        ) : null}
+        <p className="text-xs text-muted">{stageEditable ? (["deposit", "full_payment"].includes(conv.stage) ? "Counted as a deposit on the dashboard. The agent now helps with after-sales." : "Press this when the customer has paid the deposit. It counts on the dashboard and moves the agent to after-sales.") : "Automatic from the booking system."}</p>
         <Row k="Chat status" v={conv.status === "waiting_customer" ? "Waiting for customer" : conv.status === "closed" ? "Closed" : "Open"} />
         <Row k="Team" v={dir.team(conv.team_id)?.name ?? "Unassigned"} />
         <Row k="Agent" v={agent ? `${agent.name}${agent.description ? ` · ${agent.description}` : ""}` : "–"} />
