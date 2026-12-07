@@ -1,0 +1,18 @@
+import { describe, expect, it } from "vitest";
+import { describeItinerary, tourFromFile } from "./attach-menu";
+
+describe("itinerary picker labels", () => {
+  it("reads the tour out of a file name", () => {
+    expect(tourFromFile("6H4M_BEIJING_TEMBOK_BESAR_CHINA_MUSIM_BUNGA__2027-03-24.pdf")).toBe("6H4M Beijing Tembok Besar China Musim Bunga");
+  });
+  it("names a whole-package file after the package", () => {
+    const d = describeItinerary({ id: "1", destination: "Bali & Nusa Penida", file_name: "Bali_Nusa_Penida_2027-04-08.pdf", file_path: "c/itineraries/x.pdf", applies_to: "all" });
+    expect(d).toMatchObject({ title: "Bali & Nusa Penida", detail: "All dates", filename: "Bali & Nusa Penida.pdf", mime: "application/pdf" });
+  });
+  it("names a per-tour file after the tour and shows its dates", () => {
+    const d = describeItinerary({ id: "2", destination: "Beijing Tembok Besar", file_name: "5H3M_BEIJING_MUSIM_SEJUK__2027-01-09.pdf", file_path: "c/itineraries/y.pdf", applies_to: ["2027-01-16", "2027-01-09"] });
+    expect(d.title).toBe("Beijing Tembok Besar");
+    expect(d.detail).toBe("5H3M Beijing Musim Sejuk · 2 dates, 9 Jan 2027 to 16 Jan 2027");
+    expect(d.filename).toBe("5H3M Beijing Musim Sejuk.pdf");
+  });
+});
