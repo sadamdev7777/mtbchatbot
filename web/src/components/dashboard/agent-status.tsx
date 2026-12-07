@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { AgentAvatar } from "@/components/ai/common";
 import { Card, CardHeader } from "@/components/ui/misc";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { cn, timeAgo } from "@/lib/utils";
+import { cn, timeAgo, ago } from "@/lib/utils";
 
 interface AgentStatus {
   id: string; name: string; avatar_color: string; subtitle: string | null;
@@ -62,7 +62,7 @@ export function AgentStatusCard({ results, period }: { results?: Record<string, 
                   </span>
                   <span>
                     <span className={cn("inline-flex items-center gap-1.5 font-semibold", n.text)}><span aria-hidden className={cn("h-2 w-2 rounded-full", n.dot)} />{n.label}</span>
-                    <span className="block text-xs text-muted">{a.last_active ? `Last reply ${timeAgo(a.last_active, now)} ago` : "No replies yet"}{a.now_mode !== "auto" && a.why ? ` · ${a.why}` : ""}</span>
+                    <span className="block text-xs text-muted">{a.last_active ? `Last reply ${ago(a.last_active, now)}` : "No replies yet"}{a.now_mode !== "auto" && a.why ? ` · ${a.why}` : ""}</span>
                   </span>
                   {results?.[a.id]?.enquiries ? (
                     <span className="rounded-lg bg-panel px-3 py-2 text-xs text-muted">

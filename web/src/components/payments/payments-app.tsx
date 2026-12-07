@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Badge, Card, CardHeader, Empty, Stat } from "@/components/ui/misc";
 import { callFunction } from "@/lib/functions";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { cn, fmtDate, fmtTime, rm, timeAgo } from "@/lib/utils";
+import { cn, fmtDate, fmtTime, rm, timeAgo, ago } from "@/lib/utils";
 
 interface PV {
   id: string; booking_ref: string | null; invoice_amount: number | null; lead_guest_name: string | null; receipt_media_path: string | null;
@@ -74,7 +74,7 @@ export function PaymentsApp() {
           <h1 className="text-2xl font-bold">Payment verification</h1>
           <p className="mt-1 text-sm text-muted">{inbox?.status === "connected" ? "AI checks bank notification emails every 5 minutes and matches them with receipts in chat. Anything that doesn't fully match comes here." : "Bank email is not connected: accounts verifies every receipt here."}</p>
         </div>
-        <p className="text-sm text-muted">{inbox?.last_synced_at ? `Bank email: last checked ${timeAgo(inbox.last_synced_at)} ago` : "Bank email: not checked yet"}</p>
+        <p className="text-sm text-muted">{inbox?.last_synced_at ? `Bank email: last checked ${ago(inbox.last_synced_at)}` : "Bank email: not checked yet"}</p>
       </header>
       {msg ? <p role="status" className="rounded-lg bg-panel px-3 py-2 text-sm">{msg}</p> : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
