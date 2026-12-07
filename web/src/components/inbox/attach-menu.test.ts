@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeItinerary, tourFromFile } from "./attach-menu";
+import { datesByMonth, describeItinerary, tourFromFile } from "./attach-menu";
 
 describe("itinerary picker labels", () => {
   it("reads the tour out of a file name", () => {
@@ -14,5 +14,9 @@ describe("itinerary picker labels", () => {
     expect(d.title).toBe("Beijing Tembok Besar");
     expect(d.detail).toBe("5H3M Beijing Musim Sejuk · 2 dates, 9 Jan 2027 to 16 Jan 2027");
     expect(d.filename).toBe("5H3M Beijing Musim Sejuk.pdf");
+    expect(d.range).toBe("2 dates, 9 Jan 2027 to 16 Jan 2027");
+  });
+  it("groups the dates by month", () => {
+    expect(datesByMonth(["2027-04-07", "2027-03-31", "2027-03-24"])).toEqual([["Mar 2027", ["24", "31"]], ["Apr 2027", ["7"]]]);
   });
 });
