@@ -145,7 +145,7 @@ export function StaffSettings() {
           <thead className="border-b border-line bg-panel text-xs font-semibold text-muted"><tr><th className="px-4 py-3">Menu</th>{(["owner", "admin", "team_lead", "staff", "accounts"] as Role[]).map((r) => <th key={r} className="px-3 py-3">{ROLE_LABEL[r]}</th>)}</tr></thead>
           <tbody>{MATRIX.map((row) => <tr key={row[0]} className="border-b border-line last:border-0">{row.map((c, i) => <td key={i} className={i ? "px-3 py-2.5" : "px-4 py-2.5 font-semibold"}>{c}</td>)}</tr>)}</tbody>
         </table>
-        <p className="px-5 py-4 text-xs text-muted">Owner and Admin must use 2-step verification. Deactivated staff cannot sign in; their chat history stays, and they can be reactivated at any time.</p>
+        <p className="px-5 py-4 text-xs text-muted">Everyone signs in with email and password. Deactivated staff cannot sign in; their chat history stays, and they can be reactivated at any time.</p>
       </Card>
       <InviteDialog open={invite} teams={teams} onClose={() => { setInvite(false); load(); }} />
       {link ? <Dialog open onClose={() => setLink(null)} title={`Setup link for ${link.name}`}><SetupLink {...link} /></Dialog> : null}
