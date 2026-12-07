@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMe } from "@/components/shell/me-context";
+import { AttachMenu, describeItinerary, type ItineraryFile } from "@/components/inbox/attach-menu";
 import { Button } from "@/components/ui/button";
 import type { Directory } from "@/lib/directory";
 import { callFunction } from "@/lib/functions";
@@ -135,6 +136,22 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
     }
   }
 
+  /** Sends an itinerary we already hold. Returns the problem as text, or null when it went out. */
+  async function sendItinerary(f: ItineraryFile): Promise<string | null> {
+    const d = describeItinerary(f);
+    try {
+      await callFunction("wa-send", {
+        conversation_id: conv.id, kind: "media", sender_type: "staff",
+        media: { path: f.file_path, mime: d.mime, filename: d.filename, caption: text.trim() || undefined },
+      });
+      setText("");
+      onSent();
+      return null;
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }
+
   async function discardDraft() {
     if (!draft) return;
     await sb.rpc("rpc_draft_decision", { p_draft: draft.id, p_decision: "discarded", p_final: null });
@@ -218,10 +235,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
       ) : null}
 
       <div className="relative flex items-end gap-1.5 md:block">
-        <button type="button" aria-label="Attach file" disabled={replyDisabled || mode === "note" || busy} onClick={() => fileRef.current?.click()}
-          className="flex h-11 w-9 shrink-0 items-center justify-center rounded-lg text-body disabled:opacity-40 md:hidden">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
-        </button>
+        <div className="md:hidden"><AttachMenu compact disabled={replyDisabled || mode === "note" || busy} onPickFile={() => fileRef.current?.click()} onSendItinerary={sendItinerary} /></div>
         <label htmlFor="reply" className="sr-only">{mode === "note" ? "Internal note" : "Message"}</label>
         <textarea id="reply" ref={taRef} rows={usedDraft && text ? (isPhone ? 4 : 5) : isPhone ? 1 : 2} value={text} disabled={replyDisabled}
           onChange={(e) => onType(e.target.value)}
@@ -254,10 +268,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
       <input ref={fileRef} type="file" className="hidden" onChange={(e) => e.target.files?.[0] && attach(e.target.files[0])} />
       <div className="hidden flex-wrap items-center justify-between gap-2 md:flex">
         <div className="flex gap-1.5">
-          <button type="button" aria-label="Attach file" disabled={replyDisabled || mode === "note" || busy} onClick={() => fileRef.current?.click()}
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-input bg-white disabled:opacity-40">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
-          </button>
+          <AttachMenu disabled={replyDisabled || mode === "note" || busy} onPickFile={() => fileRef.current?.click()} onSendItinerary={sendItinerary} />
           <Button variant="secondary" onClick={onOpenTemplates} disabled={locked}>Template</Button>
           <Button variant="secondary" className="hidden md:inline-flex" onClick={() => setText("/")} disabled={replyDisabled || mode === "note"}>Quick reply</Button>
         </div>
