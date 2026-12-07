@@ -7,6 +7,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { STAGES, type Conversation } from "@/lib/types";
 import { MobileBell } from "@/components/shell/app-shell";
 import { PhoneSetup } from "@/components/shell/phone-setup";
+import { plainWa } from "@/lib/wa-format";
 import { labelStyle, cn, timeAgo, waitLabel, waitTone } from "@/lib/utils";
 
 export type InboxTab = "mine" | "team" | "needs" | "bot" | "unassigned" | "all";
@@ -176,7 +177,7 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
                     <span className={cn("truncate text-[15px] text-ink md:text-sm", waiting ? "font-bold" : "font-semibold")}>{r.contact.name ?? `+${r.contact.wa_id}`}</span>
                     <span className="shrink-0 text-xs text-muted">{timeAgo(r.last_message_at, now)}</span>
                   </span>
-                  <span className={cn("mt-0.5 block truncate text-sm md:text-[13px]", waiting ? "font-semibold text-ink" : "text-muted")}>{r.last_message_preview?.replace(/^\*[^*\n]+\*\n/, "") ?? ""}</span>
+                  <span className={cn("mt-0.5 block truncate text-sm md:text-[13px]", waiting ? "font-semibold text-ink" : "text-muted")}>{plainWa(r.last_message_preview?.replace(/^\*[^*\n]+\*\n/, "") ?? "")}</span>
                   <span className="mt-1.5 flex flex-wrap gap-1">
                     {r.needs_staff ? <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-semibold", waitTone(r.needs_staff_since, now) === "lost" ? "bg-danger-soft text-danger" : "bg-warn-soft text-warn-ink")}>Needs staff · {waitLabel(r.needs_staff_since, now)}</span> : null}
                     {waiting && !r.needs_staff ? <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[11px] font-semibold text-brand-darker">Waiting {waitedText}</span> : null}
