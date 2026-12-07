@@ -16,11 +16,22 @@ import { PhoneLink } from "@/components/ui/phone-link";
 import { TeachDialog } from "./teach-dialog";
 import { TemplatePicker } from "./template-picker";
 
+// Chats opened in this session, so reopening one shows it at once while the latest is fetched.
+const SEEN = new Map<string, { conv: Conv | null; messages: Message[] }>();
+function remember(id: string, patch: Partial<{ conv: Conv | null; messages: Message[] }>) {
+  const cur = SEEN.get(id) ?? { conv: null, messages: [] };
+  SEEN.delete(id);
+  SEEN.set(id, { ...cur, ...patch });
+  if (SEEN.size > 25) SEEN.delete(SEEN.keys().next().value as string);
+}
+
 export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: Directory; onBack?: () => void; flags: Record<string, string> }) {
   const me = useMe();
   const sb = supabaseBrowser();
-  const [conv, setConv] = useState<Conv | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [conv, setConv] = useState<Conv | null>(() => SEEN.get(id)?.conv ?? null);
+  const [messages, setMessages] = useState<Message[]>(() => SEEN.get(id)?.messages ?? []);
+  useEffect(() => { if (conv && conv.id === id) remember(id, { conv }); }, [id, conv]);
+  useEffect(() => { if (messages.length && messages[0].conversation_id === id) remember(id, { messages }); }, [id, messages]);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   // Replies just sent that WhatsApp has not confirmed yet: shown at once so sending feels instant.
   const [pending, setPending] = useState<{ key: string; body: string; known: Set<string> }[]>([]);

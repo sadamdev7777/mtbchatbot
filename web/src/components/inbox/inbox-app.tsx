@@ -1,8 +1,9 @@
 "use client";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useMe } from "@/components/shell/me-context";
 import { useDirectory } from "@/lib/directory";
+import { shallow } from "@/lib/shallow";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { ChatList, type InboxTab } from "./chat-list";
@@ -21,7 +22,6 @@ export function InboxApp() {
   const dir = useDirectory();
   const flags = useIntegrationFlags();
   const params = useSearchParams();
-  const router = useRouter();
   const pathname = usePathname();
   const selected = params.get("c");
   // The tab is in the address (?tab=needs) so the phone's bottom bar and links can open a tab directly.
@@ -29,7 +29,7 @@ export function InboxApp() {
   function setTab(t: InboxTab) {
     const sp = new URLSearchParams(params.toString());
     sp.set("tab", t);
-    router.replace(`${pathname}?${sp.toString()}`, { scroll: false });
+    shallow(`${pathname}?${sp.toString()}`);
   }
 
   // Phone: opening a chat is a step in the history, so the system Back gesture (edge swipe on iPhone, Back on
@@ -41,9 +41,9 @@ export function InboxApp() {
     if (id) sp.set("c", id); else sp.delete("c");
     const url = `${pathname}?${sp.toString()}`;
     const phone = typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
-    if (id && !selected && phone) { pushed.current = true; router.push(url, { scroll: false }); return; }
-    if (!id && pushed.current) { pushed.current = false; router.back(); return; }
-    router.replace(url, { scroll: false });
+    if (id && !selected && phone) { pushed.current = true; shallow(url, "push"); return; }
+    if (!id && pushed.current) { pushed.current = false; window.history.back(); return; }
+    shallow(url);
   }
 
   if (!dir) return <div className="p-8 text-sm text-muted">Loading inbox…</div>;
