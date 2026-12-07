@@ -198,6 +198,13 @@ function Checks({ legend, items, value, onChange, empty }: { legend: string; ite
   return (
     <fieldset>
       <legend className="mb-1.5 text-[13px] font-semibold text-body">{legend}{value.length ? <span className="ml-1.5 font-normal text-muted">{value.length} chosen</span> : null}</legend>
+      {items.length > 1 ? (
+        <div className="mb-2 flex gap-3 text-[13px] font-semibold">
+          <button type="button" className="text-brand underline-offset-2 hover:underline disabled:text-muted disabled:no-underline" disabled={items.every((it) => value.includes(it.id))}
+            onClick={() => onChange([...new Set([...value, ...items.map((it) => it.id)])])}>Select all</button>
+          <button type="button" className="text-brand underline-offset-2 hover:underline disabled:text-muted disabled:no-underline" disabled={!value.length} onClick={() => onChange([])}>Clear</button>
+        </div>
+      ) : null}
       {items.length ? (
         <div className="grid max-h-52 grid-cols-2 gap-1.5 overflow-y-auto sm:grid-cols-3">
           {items.map((it) => {
