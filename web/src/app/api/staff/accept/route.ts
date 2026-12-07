@@ -11,5 +11,7 @@ export async function POST() {
   const { data: m } = await admin.from("members").update({ status: "active" }).eq("user_id", data.claims.sub).eq("status", "invited").select("role").maybeSingle();
   const { data: cur } = await admin.from("members").select("role, status").eq("user_id", data.claims.sub).maybeSingle();
   if (!cur || cur.status !== "active") return json({ error: "No invite found" }, 404);
-  return json({ ok: true, home: homeFor((m?.role ?? cur.role) as Role), needs_2fa: ["owner", "admin"].includes(cur.role) });
+  // Whether a 2-step code is needed is the company's setting (off for now: email and password only).
+  const { data: state } = await sb.rpc("rpc_login_state");
+  return json({ ok: true, home: homeFor((m?.role ?? cur.role) as Role), needs_2fa: !!(state as { needs_2fa?: boolean } | null)?.needs_2fa });
 }
