@@ -20,6 +20,18 @@ export interface ListFilters { channel: string; label: string; stage: string; ag
 
 type Row = Conversation & { contact: NonNullable<Conversation["contact"]>; conversation_labels: { label_id: string }[] };
 
+/** The same rule as applyTab, applied to rows already on screen, so a tab switches before the server answers. */
+function inTab(r: Row, tab: InboxTab, me: { member_id: string; team_ids: string[] }): boolean {
+  switch (tab) {
+    case "mine": return r.holder_member_id === me.member_id;
+    case "team": return !!r.team_id && me.team_ids.includes(r.team_id);
+    case "needs": return !!r.needs_staff;
+    case "bot": return r.holder_type === "ai" && !r.needs_staff;
+    case "unassigned": return !r.team_id && r.holder_type !== "staff";
+    default: return true;
+  }
+}
+
 function applyTab(query: any, tab: InboxTab, me: { member_id: string; team_ids: string[] }) {
   switch (tab) {
     case "mine": return query.eq("holder_member_id", me.member_id);
@@ -40,9 +52,18 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
   const [f, setF] = useState<ListFilters>({ channel: "", label: "", stage: "", agent: "", q: "", showClosed: false, scope: "" });
   const [now, setNow] = useState(() => Date.now());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // What each tab showed last time, so going back to it is instant; the fresh list then replaces it.
+  const cache = useRef(new Map<string, Row[]>());
+  const seq = useRef(0);
+  const key = `${tab}|${JSON.stringify(f)}`;
+  useEffect(() => {
+    setRows((prev) => cache.current.get(key) ?? (f.q.trim() ? prev : prev.filter((r) => inTab(r, tab, me))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
 
   const load = useCallback(async () => {
     const sb = supabaseBrowser();
+    const mine = ++seq.current;
     let q = sb.from("conversations")
       .select("*, contact:contacts!inner(id, wa_id, name), conversation_labels(label_id)")
       .order("needs_staff", { ascending: false })
@@ -66,16 +87,20 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
       q = q.or(`name.ilike.%${s}%,wa_id.ilike.%${number}%`, { referencedTable: "contacts" });
     }
     const { data } = await q;
+    // A slower answer for a tab the person has already left must not overwrite the current one.
+    if (mine !== seq.current) return;
     let list = (data ?? []) as Row[];
     if (f.label) list = list.filter((r) => r.conversation_labels.some((l) => l.label_id === f.label));
+    cache.current.set(key, list);
     setRows(list);
     // tab counts (open chats only)
     const entries = await Promise.all(TABS.map(async (t) => {
       const { count } = await applyTab(sb.from("conversations").select("id", { count: "exact", head: true }).neq("status", "closed"), t.key, me);
       return [t.key, count ?? 0] as const;
     }));
-    setCounts(Object.fromEntries(entries));
-  }, [tab, f, me]);
+    if (mine === seq.current) setCounts(Object.fromEntries(entries));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, f, me, key]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {

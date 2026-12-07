@@ -8,6 +8,7 @@ import { NotificationCenter } from "@/components/shell/notification-center";
 import { NotificationsProvider, useNotifications } from "@/components/shell/notifications-provider";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { navFor, ROLE_LABEL, type Me } from "@/lib/roles";
+import { shallow } from "@/lib/shallow";
 import { cn } from "@/lib/utils";
 
 function useBadges(me: Me) {
@@ -32,15 +33,18 @@ function useBadges(me: Me) {
       if (alive) setBadges(out);
     }
     load();
+    // A busy inbox changes many times a second; count once things settle instead of on every change.
+    let wait: ReturnType<typeof setTimeout> | null = null;
+    const soon = () => { if (wait) clearTimeout(wait); wait = setTimeout(load, 1200); };
     const ch = sb.channel("badges")
-      .on("postgres_changes", { event: "*", schema: "public", table: "conversations" }, load)
-      .on("postgres_changes", { event: "*", schema: "public", table: "payment_verifications" }, load)
+      .on("postgres_changes", { event: "*", schema: "public", table: "conversations" }, soon)
+      .on("postgres_changes", { event: "*", schema: "public", table: "payment_verifications" }, soon)
       .subscribe();
     // A Supabase call is only sent once it is awaited or given .then(); without it the staff member never showed as online.
     const touch = () => { sb.rpc("rpc_touch_presence").then(() => {}); };
     const t = setInterval(touch, 60_000);
     touch();
-    return () => { alive = false; clearInterval(t); sb.removeChannel(ch); };
+    return () => { alive = false; clearInterval(t); if (wait) clearTimeout(wait); sb.removeChannel(ch); };
   }, [me.role]);
   return badges;
 }
@@ -165,6 +169,8 @@ function MobileNav({ role, needs, payments }: { role: Me["role"]; needs: number;
     <nav aria-label="Mobile menu" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
       {items.map((it) => (
         <Link key={it.key} href={it.href} aria-current={it.on ? "page" : undefined}
+          // Already in the inbox: Chats and Needs staff only change the tab, so switch on the spot instead of loading the page again.
+          onClick={(e) => { if (inInbox && it.href.startsWith("/inbox")) { e.preventDefault(); shallow(it.href); } }}
           className={cn("relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold no-underline", it.on ? "text-brand" : "text-muted")}>
           <span className="relative">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{ICONS[it.key]}</svg>
