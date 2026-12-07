@@ -3,7 +3,7 @@ import webpush from "web-push";
 import { isQuietHours } from "../_shared/core/time.ts";
 import { db } from "../_shared/db.ts";
 import { getCaller, handle, HttpError, json } from "../_shared/http.ts";
-import { getIntegration, getSecret, useReal } from "../_shared/integrations.ts";
+import { getIntegration, getSecret } from "../_shared/integrations.ts";
 
 export async function pushNotification(notificationId: string, now = new Date()): Promise<{ status: string; sent: number }> {
   const { data: n } = await db().from("notifications").select("*, member:members(id, push_quiet_hours)").eq("id", notificationId).maybeSingle();
@@ -16,16 +16,18 @@ export async function pushNotification(notificationId: string, now = new Date())
 
   const { data: subs } = await db().from("push_subscriptions").select("*").eq("member_id", n.member_id);
   if (!subs?.length) return { status: "no_subscription", sent: 0 };
-  const real = await useReal(n.company_id, "web_push");
-  if (!real) {
-    // Web Push not connected (or mock mode): browser sound only. Mark handled so sweeps don't retry.
+  // Web Push is real as soon as its keys exist. It does not follow MOCK_PROVIDERS: a device can only have
+  // subscribed with our real public key, so there is nothing to mock, and following that switch silently
+  // dropped every alert on a deployment that keeps other providers mocked.
+  const integ = await getIntegration(n.company_id, "web_push");
+  const priv = integ.status === "connected" && integ.config.public_key ? await getSecret(n.company_id, "web_push", "private_key") : null;
+  if (!priv) {
+    // Web Push not connected: browser sound only. Mark handled so sweeps don't retry.
     await db().from("notifications").update({ pushed_at: now.toISOString() }).eq("id", n.id);
     return { status: "mock", sent: subs.length };
   }
-  const integ = await getIntegration(n.company_id, "web_push");
-  const priv = await getSecret(n.company_id, "web_push", "private_key");
   webpush.setVapidDetails(integ.config.subject ?? "mailto:ops@muslimtravelbug.com", integ.config.public_key, priv!);
-  const payload = JSON.stringify({ title: n.title, body: n.body ?? "", url: n.link ?? "/inbox", tag: n.event });
+  const payload = JSON.stringify({ title: n.title, body: n.body ?? "", url: n.link ?? "/inbox", tag: `${n.event}:${n.link ?? ""}` });
   let sent = 0;
   for (const s of subs) {
     try {
@@ -38,7 +40,7 @@ export async function pushNotification(notificationId: string, now = new Date())
     }
   }
   await db().from("notifications").update({ pushed_at: now.toISOString() }).eq("id", n.id);
-  return { status: "sent", sent };
+  return { status: sent ? "sent" : "failed", sent };
 }
 
 export const handler = handle(async (req) => {
