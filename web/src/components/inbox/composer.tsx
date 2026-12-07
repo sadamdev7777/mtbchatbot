@@ -6,12 +6,15 @@ import { Button } from "@/components/ui/button";
 import type { Directory } from "@/lib/directory";
 import { callFunction } from "@/lib/functions";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import type { Conversation, Draft } from "@/lib/types";
+import { messageSnippet } from "@/components/inbox/message-bubble";
+import type { Conversation, Draft, Message } from "@/lib/types";
 import { cn, fmtTime } from "@/lib/utils";
 
-export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs, draft, onOpenTemplates, onSent }: {
+export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs, draft, onOpenTemplates, onSent, replyTo, replyToName, onCancelReply }: {
   conv: Conversation; dir: Directory; locked: boolean; lockedBy?: string; windowOpen: boolean; windowLeftMs?: number; draft: Draft | null;
   onOpenTemplates: () => void; onSent: () => void;
+  /** The message staff chose to answer; WhatsApp shows it quoted above what is sent next. */
+  replyTo?: Message | null; replyToName?: string; onCancelReply?: () => void;
 }) {
   const me = useMe();
   const [mode, setMode] = useState<"reply" | "note">(locked ? "note" : "reply");
@@ -36,6 +39,9 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
   const sb = supabaseBrowser();
 
   useEffect(() => { setMode(locked ? "note" : "reply"); }, [locked]);
+  // Choosing a message to answer puts the cursor in the reply box.
+  useEffect(() => { if (replyTo && !locked) { setMode("reply"); taRef.current?.focus(); } }, [replyTo, locked]);
+  const replyId = replyTo?.id ?? null;
   useEffect(() => { setText(""); setError(""); setUsedDraft(null); }, [conv.id]);
 
   const replyDisabled = mode === "reply" && (locked || !windowOpen);
@@ -82,7 +88,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
         const { error: e } = await sb.rpc("rpc_add_note", { p_conv: conv.id, p_body: body, p_mentions: mentions });
         if (e) throw new Error(e.message);
       } else {
-        await callFunction("wa-send", { conversation_id: conv.id, kind: "text", body, sender_type: "staff" });
+        await callFunction("wa-send", { conversation_id: conv.id, kind: "text", body, sender_type: "staff", reply_to_message_id: replyId });
         if (usedDraft) {
           await sb.rpc("rpc_draft_decision", { p_draft: usedDraft.id, p_decision: body === usedDraft.body.trim() ? "used" : "edited", p_final: body });
         }
@@ -123,7 +129,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
       const { error: up } = await sb.storage.from("media").upload(path, file, { contentType: file.type });
       if (up) throw new Error(up.message);
       await callFunction("wa-send", {
-        conversation_id: conv.id, kind: "media", sender_type: "staff",
+        conversation_id: conv.id, kind: "media", sender_type: "staff", reply_to_message_id: replyId,
         media: { path, mime: file.type || "application/octet-stream", filename: file.name, caption: text.trim() || undefined },
       });
       setText("");
@@ -141,7 +147,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
     const d = describeItinerary(f);
     try {
       await callFunction("wa-send", {
-        conversation_id: conv.id, kind: "media", sender_type: "staff",
+        conversation_id: conv.id, kind: "media", sender_type: "staff", reply_to_message_id: replyId,
         media: { path: f.file_path, mime: d.mime, filename: d.filename, caption: text.trim() || undefined },
       });
       setText("");
@@ -234,6 +240,15 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
         </div>
       ) : null}
 
+      {replyTo && mode === "reply" ? (
+        <div className="flex items-center gap-2 rounded-lg border-l-[3px] border-brand bg-panel px-3 py-1.5">
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-semibold text-brand-darker">Replying to {replyToName ?? "this message"}</p>
+            <p className="truncate text-[13px] text-body">{messageSnippet(replyTo)}</p>
+          </div>
+          <button type="button" aria-label="Cancel reply" onClick={onCancelReply} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-chip">✕</button>
+        </div>
+      ) : null}
       <div className="relative flex items-end gap-1.5 md:block">
         <div className="md:hidden"><AttachMenu compact disabled={replyDisabled || mode === "note" || busy} onPickFile={() => fileRef.current?.click()} onSendItinerary={sendItinerary} /></div>
         <label htmlFor="reply" className="sr-only">{mode === "note" ? "Internal note" : "Message"}</label>

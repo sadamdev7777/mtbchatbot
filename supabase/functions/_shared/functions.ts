@@ -29,6 +29,8 @@ export interface SendRequest {
   purpose?: "reply" | "followup" | "aftersales" | "broadcast" | "system" | "router";
   broadcast_recipient_id?: string | null;
   meta?: Record<string, unknown>;
+  /** Our id of the message in this chat that this one answers; WhatsApp shows it quoted above the reply. */
+  reply_to_message_id?: string | null;
 }
 
 /** Every outbound WhatsApp message goes through the wa-send gateway. */
