@@ -181,7 +181,7 @@ function SetupLink({ name, phone, link }: { name: string; phone: string | null; 
 
 /** Name, WhatsApp number and sign-in email of someone already on the staff list. Role and teams are changed in the table. */
 function EditDialog({ m, self, onClose, onSaved }: { m: Member; self: boolean; onClose: () => void; onSaved: (text: string) => void }) {
-  const [v, setV] = useState({ display_name: m.display_name, email: m.email ?? "", phone: (m as { phone?: string | null }).phone ?? "" });
+  const [v, setV] = useState({ display_name: m.display_name, email: m.email ?? "", phone: (m as { phone?: string | null }).phone ?? "", password: "" });
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const emailChanged = v.email.trim().toLowerCase() !== (m.email ?? "").toLowerCase();
@@ -191,10 +191,11 @@ function EditDialog({ m, self, onClose, onSaved }: { m: Member; self: boolean; o
     const j = await r.json();
     setBusy(false);
     if (!r.ok) return setMsg(j.error);
-    onSaved(j.email_changed ? `${v.display_name} now signs in with ${v.email.trim().toLowerCase()}. Tell them: the old email no longer works, the password is the same.` : `${v.display_name}'s profile was saved.`);
+    const pw = j.password_changed ? (self ? " Your password was changed." : " The password was changed. Tell them the new one yourself.") : "";
+    onSaved((j.email_changed ? `${v.display_name} now signs in with ${v.email.trim().toLowerCase()}. Tell them: the old email no longer works, the password is the same.` : `${v.display_name}'s profile was saved.`) + pw);
   }
   return (
-    <Dialog open onClose={onClose} title={`Edit ${m.display_name}`} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy || !v.display_name.trim() || !v.email.trim()}>{busy ? "Saving…" : "Save"}</Button></>}>
+    <Dialog open onClose={onClose} title={`Edit ${m.display_name}`} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy || !v.display_name.trim() || !v.email.trim() || (v.password.length > 0 && v.password.length < 8)}>{busy ? "Saving…" : "Save"}</Button></>}>
       <div className="flex flex-col gap-3">
         <Field label="Name" htmlFor="ed-name"><Input id="ed-name" value={v.display_name} onChange={(e) => setV({ ...v, display_name: e.target.value })} /></Field>
         <Field label="Email" htmlFor="ed-email" hint="The email they sign in with."><Input id="ed-email" type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} /></Field>
@@ -204,6 +205,9 @@ function EditDialog({ m, self, onClose, onSaved }: { m: Member; self: boolean; o
           </p>
         ) : null}
         <Field label="WhatsApp number (optional)" htmlFor="ed-phone"><Input id="ed-phone" inputMode="tel" placeholder="60123456789" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} /></Field>
+        <Field label="New password (optional)" htmlFor="ed-pass" hint={m.status === "invited" ? "Not joined yet. Use Get link so they set their own password." : "Leave empty to keep the current password. At least 8 characters. No email is sent, so pass it to them yourself."}>
+          <Input id="ed-pass" type="text" autoComplete="off" disabled={m.status === "invited"} value={v.password} onChange={(e) => setV({ ...v, password: e.target.value })} />
+        </Field>
         <p className="text-xs text-muted">Role and teams are changed directly in the staff list.</p>
         {msg ? <p role="alert" className="text-sm text-danger">{msg}</p> : null}
       </div>
