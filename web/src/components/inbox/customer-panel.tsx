@@ -1,7 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ContactFiles } from "@/components/contacts/contact-files";
 import { Avatar } from "@/components/ui/misc";
+import { PhoneLink } from "@/components/ui/phone-link";
 import type { Directory } from "@/lib/directory";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { STAGES, stageLabel, type Conversation, type ConversationLabel } from "@/lib/types";
@@ -41,6 +43,7 @@ export function CustomerPanel({ conv, dir, labels, stageEditable }: { conv: Conv
       <div className="flex flex-col items-center gap-1.5 text-center">
         <Avatar name={contact.name ?? contact.wa_id} size={56} light />
         <p className="text-base font-bold">{contact.name ?? `+${contact.wa_id}`}</p>
+        <PhoneLink waId={contact.wa_id} align="center" className="text-[13px]" />
         <Link href={`/contacts/${contact.id}`} className="text-[13px] font-semibold">Open full profile</Link>
       </div>
       <div className="flex flex-col gap-2 text-[13px]">
@@ -121,6 +124,10 @@ export function CustomerPanel({ conv, dir, labels, stageEditable }: { conv: Conv
         <Row k="Pax" v={pax} />
         {conv.booking_ref ? <Row k="Booking" v={conv.booking_ref} /> : null}
         {conv.referral?.headline ? <Row k="Ad" v={conv.referral.headline} /> : null}
+      </div>
+      <div className="flex flex-col gap-2 border-t border-line pt-3.5 text-[13px]">
+        <span className="text-xs font-semibold text-muted">Files from the customer</span>
+        <ContactFiles contactId={contact.id} compact refreshKey={conv.last_inbound_at ?? ""} />
       </div>
     </aside>
   );

@@ -71,6 +71,13 @@ export async function gatewaySend(input: SendRequest, caller: Caller): Promise<G
 
   await checkSendRate(conv.channel_id);
 
+  // --- a reply to one specific message: only to a message of this same chat that WhatsApp knows ---
+  let replyWa: string | null = null;
+  if (input.reply_to_message_id && (input.kind === "text" || input.kind === "media")) {
+    const { data: quoted } = await db().from("messages").select("wa_message_id").eq("id", input.reply_to_message_id).eq("conversation_id", conv.id).maybeSingle();
+    replyWa = quoted?.wa_message_id ?? null;
+  }
+
   // --- compose + store (queued) ------------------------------------------------
   const isText = input.kind === "text";
   const body = isText ? withPrefix(prefix, input.body ?? "")
@@ -97,6 +104,7 @@ export async function gatewaySend(input: SendRequest, caller: Caller): Promise<G
     interactive: input.interactive ?? null,
     status: "queued",
     ai_run_id: input.ai_run_id ?? null,
+    reply_to_wa_id: replyWa,
     meta: { purpose: input.purpose ?? "reply", ...(input.meta ?? {}) },
   }).select("id").single();
   if (insErr) throw new Error(insErr.message);
@@ -105,12 +113,12 @@ export async function gatewaySend(input: SendRequest, caller: Caller): Promise<G
   const meta = await metaFor(conv.company_id, conv.channel);
   const to = contact.wa_id;
   let out: SendOutcome;
-  if (input.kind === "text") out = await meta.sendText(to, body!);
+  if (input.kind === "text") out = await meta.sendText(to, body!, replyWa);
   else if (input.kind === "template") out = await meta.sendTemplate(to, template.name, template.language, input.template?.params ?? [], input.template?.header_params ?? []);
   else if (input.kind === "interactive") out = await meta.sendInteractiveButtons(to, body!, input.interactive!.buttons);
   else {
     const { data: signed } = await db().storage.from("media").createSignedUrl(input.media!.path, 3600);
-    out = await meta.sendMedia(to, mediaType as "image" | "document" | "audio" | "video", signed!.signedUrl, body ?? undefined, input.media!.filename);
+    out = await meta.sendMedia(to, mediaType as "image" | "document" | "audio" | "video", signed!.signedUrl, body ?? undefined, input.media!.filename, replyWa);
   }
 
   if (out.ok) {

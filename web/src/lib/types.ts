@@ -26,7 +26,7 @@ export interface Message {
   sender_member_id: string | null; sender_agent_id: string | null; type: string; body: string | null; media_path: string | null;
   media_mime: string | null; media_filename: string | null; template_name: string | null; status: string; error_code: string | null;
   error_text: string | null; is_internal_note: boolean; meta: Record<string, any>; created_at: string; ai_run_id: string | null;
-  wa_message_id: string | null; interactive: { body: string; buttons: { id: string; title: string }[] } | null;
+  wa_message_id: string | null; reply_to_wa_id?: string | null; interactive: { body: string; buttons: { id: string; title: string }[] } | null;
 }
 
 export interface Member { id: string; display_name: string; role: string; status: string; avatar_color: string; last_seen_at: string | null; on_leave_until: string | null; email: string }

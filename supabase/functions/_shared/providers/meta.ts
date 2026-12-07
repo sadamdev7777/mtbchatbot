@@ -22,7 +22,7 @@ export interface MetaProvider {
   sendText(to: string, body: string, replyTo?: string | null): Promise<SendOutcome>;
   sendTemplate(to: string, name: string, language: string, bodyParams: string[], headerParams?: string[]): Promise<SendOutcome>;
   sendInteractiveButtons(to: string, body: string, buttons: { id: string; title: string }[]): Promise<SendOutcome>;
-  sendMedia(to: string, kind: "image" | "document" | "audio" | "video", link: string, caption?: string, filename?: string): Promise<SendOutcome>;
+  sendMedia(to: string, kind: "image" | "document" | "audio" | "video", link: string, caption?: string, filename?: string, replyTo?: string | null): Promise<SendOutcome>;
   downloadMedia(mediaId: string): Promise<{ bytes: Uint8Array; mime: string } | null>;
   listTemplates(): Promise<MetaTemplate[]>;
   createTemplate(t: { name: string; language: string; category: string; components: unknown[] }): Promise<{ id: string; status: string }>;
@@ -97,11 +97,11 @@ export class RealMeta implements MetaProvider {
       interactive: { type: "button", body: { text: body }, action: { buttons: buttons.slice(0, 3).map((b) => ({ type: "reply", reply: { id: b.id, title: b.title.slice(0, 20) } })) } },
     });
   }
-  sendMedia(to: string, kind: "image" | "document" | "audio" | "video", link: string, caption?: string, filename?: string) {
+  sendMedia(to: string, kind: "image" | "document" | "audio" | "video", link: string, caption?: string, filename?: string, replyTo?: string | null) {
     const media: Record<string, string> = { link };
     if (caption && kind !== "audio") media.caption = caption;
     if (filename && kind === "document") media.filename = filename;
-    return this.send({ to, type: kind, [kind]: media });
+    return this.send({ to, type: kind, [kind]: media, ...(replyTo ? { context: { message_id: replyTo } } : {}) });
   }
   async downloadMedia(mediaId: string) {
     const meta = await this.call(`/${mediaId}`);

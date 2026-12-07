@@ -5,12 +5,13 @@ import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
 import type { Directory } from "@/lib/directory";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { formatPhone, type Conversation as Conv, type ConversationLabel, type Draft, type Message } from "@/lib/types";
+import { type Conversation as Conv, type ConversationLabel, type Draft, type Message } from "@/lib/types";
 import { cn, fmtDate, waitLabel, waitTone } from "@/lib/utils";
 import { AssignDialog } from "./assign-dialog";
 import { Composer } from "./composer";
 import { CustomerPanel } from "./customer-panel";
 import { MessageBubble } from "./message-bubble";
+import { PhoneLink } from "@/components/ui/phone-link";
 import { TeachDialog } from "./teach-dialog";
 import { TemplatePicker } from "./template-picker";
 
@@ -19,6 +20,8 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   const sb = supabaseBrowser();
   const [conv, setConv] = useState<Conv | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  useEffect(() => { setReplyTo(null); }, [id]);
   // "Tool: search_products …" lines are for debugging; staff see them only when they ask.
   const [showSteps, setShowSteps] = useState(false);
   useEffect(() => { try { setShowSteps(localStorage.getItem("mtb.showBotSteps") === "1"); } catch { /* storage unavailable */ } }, []);
@@ -100,6 +103,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
     else loadConv();
   }
 
+  const byWa = new Map(messages.filter((x) => x.wa_message_id).map((x) => [x.wa_message_id as string, x]));
   const withDays = messages.map((m, i) => ({ m, day: fmtDate(m.created_at), sep: i === 0 || fmtDate(messages[i - 1].created_at) !== fmtDate(m.created_at) }));
   return (
     // min-w-0: without it the one-line (truncated) header text sets a minimum width wider than a phone screen.
@@ -140,7 +144,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
             <div className="min-w-0">
               <p className="truncate text-base font-bold">{contact.name ?? `+${contact.wa_id}`}</p>
               <p className="text-[13px] text-muted">
-                {formatPhone(contact.wa_id)} · {channel?.display_name ?? "WhatsApp"}
+                <PhoneLink waId={contact.wa_id} className="font-normal text-muted" /> · {channel?.display_name ?? "WhatsApp"}
               </p>
               <p className="text-[13px] text-muted">Owner: <strong className="text-ink">{holderName}</strong>
                 {viewers.length ? <span className="ml-2">· {viewers.map((v) => v.name).join(", ")} viewing</span> : null}</p>
@@ -190,14 +194,16 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
           {withDays.map(({ m, day, sep }) => (
             <div key={m.id} className="contents">
               {sep ? <div className="self-center rounded-md bg-white px-2.5 py-1 text-xs text-muted">{day}</div> : null}
-              {m.type === "tool" && !showSteps ? null : <MessageBubble m={m} dir={dir} onTeach={canTeach ? setTeach : undefined} />}
+              {m.type === "tool" && !showSteps ? null : <MessageBubble m={m} dir={dir} onTeach={canTeach ? setTeach : undefined} contactName={contact.name ?? undefined}
+                quoted={m.reply_to_wa_id ? byWa.get(m.reply_to_wa_id) ?? null : null} onReply={heldByOther || conv.status === "closed" ? undefined : setReplyTo} />}
             </div>
           ))}
           <div ref={bottom} />
         </div>
 
         <Composer conv={conv} dir={dir} locked={heldByOther} lockedBy={heldByOther ? holderName : undefined} windowOpen={windowOpen} windowLeftMs={remaining}
-          draft={draft} onOpenTemplates={() => setTplOpen(true)} onSent={() => { loadConv(); loadDraft(); }} />
+          draft={draft} onOpenTemplates={() => setTplOpen(true)} onSent={() => { setReplyTo(null); loadConv(); loadDraft(); }}
+          replyTo={replyTo} replyToName={replyTo?.direction === "in" ? contact.name ?? "Customer" : "Us"} onCancelReply={() => setReplyTo(null)} />
       </section>
 
       {teach ? <TeachDialog m={teach} messages={messages} dir={dir} agentId={conv?.agent_id ?? null} onClose={() => setTeach(null)} /> : null}

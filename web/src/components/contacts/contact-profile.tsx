@@ -3,7 +3,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/shell/me-context";
+import { ContactFiles } from "@/components/contacts/contact-files";
 import { Button } from "@/components/ui/button";
+import { PhoneLink } from "@/components/ui/phone-link";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Card, CardHeader } from "@/components/ui/misc";
 import { useDirectory } from "@/lib/directory";
@@ -96,6 +98,7 @@ export function ContactProfile({ id }: { id: string }) {
         <div>
           <p className="text-sm text-muted"><Link href="/contacts">Contacts</Link> / Profile</p>
           <h1 className="text-2xl font-bold">{c.name ?? formatPhone(c.wa_id)}</h1>
+          <p className="mt-0.5 text-sm"><PhoneLink waId={c.wa_id} /></p>
         </div>
         <div className="flex gap-2">
           {conv ? <Link href={`/inbox?c=${conv.id}`} className="inline-flex h-10 items-center rounded-lg border border-input bg-white px-4 text-sm font-semibold text-body no-underline">Open chat</Link> : null}
@@ -152,6 +155,10 @@ export function ContactProfile({ id }: { id: string }) {
                 </div>
               ))}
             </div>
+          </Card>
+          <Card>
+            <CardHeader title="Files from the customer" description="Documents, photos and videos they sent on WhatsApp. They are kept here automatically." />
+            <ContactFiles contactId={c.id} />
           </Card>
           <Card>
             <CardHeader title="Notes" />
