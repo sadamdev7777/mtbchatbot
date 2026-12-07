@@ -41,7 +41,51 @@ export async function runStaffReminders(now = new Date()) {
       }
     }
   }
-  return { notified };
+  return { notified, ...(await runNeedsStaffChase(now)) };
+}
+
+/**
+ * A chat marked Needs staff that nobody has taken: tell its team again after 15 minutes, and the owners and
+ * admins after an hour. Each step fires once per wait, in office hours only (a wait that built up overnight
+ * is chased when the office opens).
+ */
+export async function runNeedsStaffChase(now = new Date()) {
+  let chased = 0;
+  const { data: companies } = await db().from("companies").select("id, office_hours, timezone");
+  for (const co of companies ?? []) {
+    if (!isWithinOfficeHours(now, co.office_hours as OfficeHours, co.timezone)) continue;
+    const { data: convs } = await db().from("conversations")
+      .select("id, team_id, needs_staff_since, needs_staff_reason, contact:contacts(name, wa_id)")
+      .eq("company_id", co.id).eq("needs_staff", true).neq("status", "closed").neq("holder_type", "staff")
+      .lt("needs_staff_since", new Date(now.getTime() - 15 * 60000).toISOString());
+    if (!convs?.length) continue;
+    const { data: bosses } = await db().from("members").select("id").eq("company_id", co.id).eq("status", "active").in("role", ["owner", "admin"]);
+    const bossIds = (bosses ?? []).map((m) => m.id as string);
+    for (const c of convs) {
+      const contact = c.contact as unknown as { name: string | null; wa_id: string };
+      const who = contact?.name ?? contact?.wa_id;
+      const waited = Math.floor((now.getTime() - Date.parse(c.needs_staff_since)) / 60000);
+      const once = async (step: string) => !(await db().from("followup_jobs").insert({
+        company_id: co.id, conversation_id: c.id, kind: "staff_reminder", step_key: `needs_chase:${c.needs_staff_since}:${step}`, due_at: now.toISOString(), status: "done", result: "notified_staff",
+      })).error;
+      const tell = async (ids: string[], title: string) => {
+        for (const id of [...new Set(ids)]) {
+          await db().rpc("notify_member", { p_member: id, p_event: "needs_staff_assigned", p_title: title, p_body: c.needs_staff_reason ?? "A customer is waiting for staff.", p_link: `/inbox?c=${c.id}` });
+          chased++;
+        }
+      };
+      if (waited >= 60) {
+        if (await once("60")) await tell(bossIds, `${who} has waited ${waited >= 120 ? `${Math.floor(waited / 60)} hours` : "an hour"} for staff`);
+        continue;
+      }
+      if (await once("15")) {
+        const { data: tm } = c.team_id ? await db().from("team_members").select("member:members!inner(id, status)").eq("team_id", c.team_id) : { data: [] as { member: { id: string; status: string } }[] };
+        const team = ((tm ?? []) as unknown as { member: { id: string; status: string } }[]).filter((x) => x.member.status === "active").map((x) => x.member.id);
+        await tell(team.length ? team : bossIds, `Still waiting: ${who} needs staff`);
+      }
+    }
+  }
+  return { chased };
 }
 
 /** Close chats quiet for N days without Needs staff (they reopen when the customer writes). */
