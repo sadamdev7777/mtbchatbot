@@ -142,6 +142,14 @@ export function travellersLabel(t: Travellers): string {
     part(t.children_bed_unknown, "child (bed not decided)", "children (bed not decided)"), part(t.infants, "infant", "infants")].filter(Boolean).join(", ") || "nobody yet";
 }
 
+/** The name a customer should see: "33. CHINA - GUILIN & YANGSHUO 2027" → "Guilin & Yangshuo". */
+export function customerPackageName(name: string | null | undefined): string {
+  let t = String(name ?? "").replace(/^\s*\d+(\.\d+)?\s*[.)-]?\s*/, "");
+  if (t.includes(" - ")) t = t.split(" - ").slice(1).join(" - ");
+  t = t.replace(/\b20\d{2}\b/g, "").replace(/\s{2,}/g, " ").trim();
+  return t.split(" ").map((w) => /^(\d+H\d+M|[A-Z]{1,2}|&|\(.*)$/.test(w) && w.length <= 5 ? w : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(" ");
+}
+
 export interface ToolContext {
   companyId: string;
   conversation: { id: string; booking_ref: string | null; key_details: Record<string, unknown> };
@@ -170,7 +178,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       const pax = Math.max(1, Number(input.pax ?? 1));
       const r = await ctx.tb.searchProducts({ destination: input.destination || ctx.agent.destination, product_ids: ctx.agent.travelboost_product_ids, month: input.month, pax, airline: input.airline || undefined });
       const rows = capRows(r.rows, MAX_ROWS).map((x) => ({
-        group_id: x.group_id, product_id: x.product_id, package: x.product_name, start_date: x.start_date, end_date: x.end_date,
+        group_id: x.group_id, product_id: x.product_id, package: customerPackageName(x.product_name), start_date: x.start_date, end_date: x.end_date,
         price_adult: x.price_adult, price_child_with_bed: x.price_child, price_child_no_bed: x.price_child_no_bed ?? null, price_single_room: x.price_single ?? null,
         price_infant: x.price_infant, available: x.available, deposit: x.deposit, tour: tourName(x.destination), airline: x.airline ?? null,
       }));
