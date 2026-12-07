@@ -39,6 +39,12 @@ export function timeAgo(iso: string | null | undefined, now = Date.now()): strin
   return `${Math.floor(s / 86400)}d`;
 }
 
+/** "just now", "5m ago", "3h ago": timeAgo with wording that also reads right in the first minute. */
+export function ago(iso: string | null | undefined, now = Date.now()): string {
+  const t = timeAgo(iso, now);
+  return !t ? "" : t === "now" ? "just now" : `${t} ago`;
+}
+
 export function fmtTime(iso: string | null | undefined): string {
   if (!iso) return "";
   return new Date(iso).toLocaleTimeString("en-MY", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Kuala_Lumpur" });

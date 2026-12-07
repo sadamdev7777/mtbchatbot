@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useNotifications, type NotificationRow } from "@/components/shell/notifications-provider";
-import { cn, timeAgo } from "@/lib/utils";
+import { cn, timeAgo, ago } from "@/lib/utils";
 
 /** Sidebar bell with a dropdown of recent notifications. */
 export function NotificationCenter({ dark = false }: { dark?: boolean }) {
@@ -38,7 +38,7 @@ export function NotificationList({ rows, onMarkAll }: { rows: NotificationRow[];
             <Link href={n.link ?? "#"} className="block min-h-11 px-4 py-3 text-ink no-underline hover:text-ink">
               <p className="text-sm font-semibold">{n.title}</p>
               {n.body ? <p className="line-clamp-2 text-sm text-muted">{n.body}</p> : null}
-              <p className="mt-0.5 text-xs text-muted">{timeAgo(n.created_at)} ago</p>
+              <p className="mt-0.5 text-xs text-muted">{ago(n.created_at)}</p>
             </Link>
           </li>
         ))}

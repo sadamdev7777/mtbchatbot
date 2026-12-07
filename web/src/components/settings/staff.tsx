@@ -10,7 +10,7 @@ import { invalidateDirectory } from "@/lib/directory";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import type { Member, Team } from "@/lib/types";
-import { cn, timeAgo } from "@/lib/utils";
+import { cn, timeAgo, ago } from "@/lib/utils";
 
 const MATRIX: [string, string, string, string, string, string][] = [
   ["Inbox", "All", "All", "Own team", "Own chats + own team", "–"],
@@ -116,7 +116,7 @@ export function StaffSettings() {
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted md:w-44">
                   {m.status === "invited" ? <Badge tone="warn">Not joined yet</Badge> : m.status === "disabled" ? <Badge tone="neutral">Deactivated</Badge>
                     : onLeave ? <Badge tone="info">On leave until {new Date(`${m.on_leave_until}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</Badge> : <Badge tone="success">Active</Badge>}
-                  {m.status === "invited" ? null : <span>{m.last_seen_at ? `Seen ${timeAgo(m.last_seen_at)} ago` : "Never signed in"}</span>}
+                  {m.status === "invited" ? null : <span>{m.last_seen_at ? `Seen ${ago(m.last_seen_at)}` : "Never signed in"}</span>}
                 </div>
                 <div className="flex flex-wrap items-center gap-1 md:w-64 md:justify-end">
                   {canManage && (self || canChangeRole(m.role as Role)) ? <Button size="sm" variant="secondary" onClick={() => setEdit(m)}>Edit</Button> : null}
