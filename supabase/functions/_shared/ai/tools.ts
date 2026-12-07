@@ -127,10 +127,10 @@ const FILE_MIME: Record<string, string> = {
   doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
 
-/** The name the customer sees on the document: "Itinerari KK & Kundasang - Muslimtravelbug.pdf". */
-export function itineraryFileName(destination: string | null | undefined, ext: string): string {
-  const d = (destination ?? "").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
-  return `Itinerari${d ? ` ${d}` : ""} - Muslimtravelbug.${ext}`;
+/** The name the customer sees on the document is the package and nothing else: "Guilin & Yangshuo.pdf". */
+export function itineraryFileName(packageName: string | null | undefined, ext: string): string {
+  const d = (packageName ?? "").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+  return `${d || "Itinerari"}.${ext}`;
 }
 
 export interface Travellers { adults: number; children_with_bed: number; children_no_bed: number; children_bed_unknown: number; infants: number; note: string }
@@ -283,6 +283,12 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       const already = (tour: string) => !input.again && sent.includes(tour);
       const refuse = () => { out = { ok: false, note: "This itinerary was already sent earlier in this chat. Do not send or offer it again; point the customer to the file above and answer what they asked. (If they explicitly ask for the file again, call this with again=true.)" }; summary = "send_itinerary_pdf · already sent in this chat"; };
       const mark = (tour: string) => { e.keyDetails = { ...e.keyDetails, itinerary_sent: [...new Set([...sent, tour])] }; };
+      // The file is named after the package itself, never after the agent (the general assistant covers every package).
+      const fileLabel = async (pkg?: string | null, productId?: string | null): Promise<string> => {
+        let name = pkg ?? "";
+        if (!name && productId && ctx.tb.packageNames) name = (await ctx.tb.packageNames().catch(() => [])).find((x) => x.product_id === productId)?.names[0] ?? "";
+        return name ? customerPackageName(name) : ctx.agent.travelboost_product_ids.length ? ctx.agent.destination ?? "" : "";
+      };
 
       // 1. The customer's own date: TravelCRM keeps one file per departure, so this is always the right tour.
       const forDate = input.group_id && ctx.tb.itineraryForDate ? await ctx.tb.itineraryForDate(String(input.group_id)).catch(() => null) : null;
@@ -295,7 +301,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
           const path = `${ctx.companyId}/itineraries/by-date/${String(input.group_id).replace(/\W/g, "")}.pdf`;
           const { error: up } = await db().storage.from("media").upload(path, bytes, { contentType: "application/pdf", upsert: true });
           if (up) throw new Error(up.message);
-          e.attachments.push({ path, mime: "application/pdf", filename: itineraryFileName(ctx.agent.destination, "pdf") });
+          e.attachments.push({ path, mime: "application/pdf", filename: itineraryFileName(await fileLabel(forDate.package, input.product_id ? String(input.product_id) : null), "pdf") });
           mark(forDate.tour);
           out = { ok: true, tour: forDate.tour, note: "The itinerary of the customer's date is sent right after your text messages. Tell them briefly that you are attaching it; do not paste a link." };
           summary = `send_itinerary_pdf · ${forDate.tour} · ${forDate.date}`;
@@ -318,7 +324,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       }
 
       // 3. No date yet: the file stored for this package; without a matching package ID, this agent's own latest file.
-      const pick = (col: string, val: string) => db().from("itineraries").select("file_path, file_name").eq("company_id", ctx.companyId)
+      const pick = (col: string, val: string) => db().from("itineraries").select("file_path, file_name, travelboost_product_id").eq("company_id", ctx.companyId)
         .eq(col, val).eq("status", "active").not("file_path", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
       let itin = input.product_id ? (await pick("travelboost_product_id", String(input.product_id))).data : null;
       if (!itin) itin = (await pick("agent_id", ctx.agent.id)).data;
@@ -327,7 +333,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       if (!input.again && sent.length) { refuse(); break; }
       if (e.attachments.some((a) => a.path === itin!.file_path)) { out = { ok: true, note: "Already attached to this reply." }; summary = "send_itinerary_pdf · already attached"; break; }
       const ext = (itin.file_path.split(".").pop() ?? "pdf").toLowerCase();
-      e.attachments.push({ path: itin.file_path, mime: FILE_MIME[ext] ?? "application/octet-stream", filename: itineraryFileName(ctx.agent.destination, ext) });
+      e.attachments.push({ path: itin.file_path, mime: FILE_MIME[ext] ?? "application/octet-stream", filename: itineraryFileName(await fileLabel(null, itin.travelboost_product_id ? String(itin.travelboost_product_id) : null), ext) });
       mark("main");
       out = { ok: true, note: "The file is sent to the customer right after your text messages. Tell them briefly that you are attaching it; do not paste a link." };
       summary = `send_itinerary_pdf · ${itin.file_name}`;

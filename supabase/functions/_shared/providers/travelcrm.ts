@@ -182,9 +182,10 @@ export class TravelCrmSource implements TravelBoostProvider {
     return { url: g.itinerary!, date: g.departureDate, tour: tours[0], tours };
   }
 
-  async itineraryForDate(groupId: string): Promise<{ url: string; tour: string; date: string } | null> {
-    const g = (await this.packages()).flatMap((p) => p.groups ?? []).find((x) => String(x.id) === groupId);
-    return g?.itinerary ? { url: g.itinerary, tour: tourName(g.code), date: g.departureDate } : null;
+  async itineraryForDate(groupId: string): Promise<{ url: string; tour: string; date: string; package?: string } | null> {
+    const p = (await this.packages()).find((x) => (x.groups ?? []).some((g) => String(g.id) === groupId));
+    const g = (p?.groups ?? []).find((x) => String(x.id) === groupId);
+    return g?.itinerary ? { url: g.itinerary, tour: tourName(g.code), date: g.departureDate, package: p?.name } : null;
   }
 
   /** Every tour inside a package, with one file to read and the future dates it covers (most dates first). */
