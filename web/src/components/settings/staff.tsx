@@ -10,7 +10,7 @@ import { invalidateDirectory } from "@/lib/directory";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import type { Member, Team } from "@/lib/types";
-import { timeAgo } from "@/lib/utils";
+import { cn, timeAgo } from "@/lib/utils";
 
 const MATRIX: [string, string, string, string, string, string][] = [
   ["Inbox", "All", "All", "Own team", "Own chats + own team", "–"],
@@ -36,6 +36,7 @@ export function StaffSettings() {
   const [edit, setEdit] = useState<Member | null>(null);
   const [teamEdit, setTeamEdit] = useState<Team | "new" | null>(null);
   const [msg, setMsg] = useState("");
+  const [q, setQ] = useState("");
 
   const load = useCallback(async () => {
     const [m, t, x] = await Promise.all([
@@ -47,12 +48,6 @@ export function StaffSettings() {
     invalidateDirectory();
   }, [sb]);
   useEffect(() => { load(); }, [load]);
-
-  async function update(id: string, patch: Record<string, unknown>) {
-    const { error } = await sb.from("members").update(patch).eq("id", id);
-    setMsg(error ? error.message : "Saved");
-    load();
-  }
 
   async function setStatus(m: Member, action: "deactivate" | "reactivate" | "remove_invite" | "delete", release = true) {
     const r = await fetch("/api/staff/status", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ member_id: m.id, action, release_chats: release }) });
@@ -73,92 +68,149 @@ export function StaffSettings() {
     if (!r.ok) return setMsg(j.error);
     setLink({ name: m.display_name, phone: m.phone, link: j.link });
   }
+  const today = new Date().toISOString().slice(0, 10);
+  const canManage = ["owner", "admin"].includes(me.role);
   const off = members.filter((m) => m.status === "disabled").length;
-  const shown = members.filter((m) => showOff || m.status !== "disabled");
+  const active = members.filter((m) => m.status === "active").length;
+  const waiting = members.filter((m) => m.status === "invited").length;
+  const away = members.filter((m) => m.status === "active" && (m.on_leave_until ?? "") >= today).length;
+  const find = q.trim().toLowerCase();
+  const shown = members.filter((m) => (showOff || m.status !== "disabled") && (!find || `${m.display_name} ${m.email}`.toLowerCase().includes(find)));
+  const teamsOf = (id: string) => tm.filter((x) => x.member_id === id).map((x) => teams.find((t) => t.id === x.team_id)).filter(Boolean) as Team[];
+  const peopleOf = (id: string) => tm.filter((x) => x.team_id === id).map((x) => members.find((m) => m.id === x.member_id)).filter((m) => m && m.status !== "disabled") as Member[];
+  const empty = teams.filter((t) => !t.is_general && !peopleOf(t.id).length).length;
 
   const canChangeRole = (target: Role, to?: Role) => me.role === "owner" || (!["owner", "admin"].includes(target) && !["owner", "admin"].includes(to ?? "staff"));
 
   return (
-    <div className="flex flex-col gap-5">
-      {msg ? <p role="status" className="rounded-lg bg-panel px-3 py-2 text-sm">{msg}</p> : null}
-      <Card className="overflow-x-auto">
-        <CardHeader title={`Staff (${members.length - off})`} action={<div className="flex items-center gap-3">
+    <div className="flex flex-col gap-4 md:gap-5">
+      {msg ? <p role="status" className="rounded-lg border border-line bg-panel px-3 py-2 text-sm">{msg}</p> : null}
+      <Card>
+        <CardHeader title={`Staff (${members.length - off})`}
+          description={[`${active} active`, waiting ? `${waiting} not joined yet` : "", away ? `${away} on leave` : ""].filter(Boolean).join(" · ")}
+          action={canManage ? <Button onClick={() => setInvite(true)}>Add staff</Button> : null} />
+        <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 md:px-5">
+          <Input aria-label="Search staff" type="search" placeholder="Search name or email" className="h-9 w-full sm:w-64" value={q} onChange={(e) => setQ(e.target.value)} />
           {off ? <label className="inline-flex items-center gap-1.5 text-sm text-muted"><input type="checkbox" checked={showOff} onChange={() => setShowOff(!showOff)} />Show deactivated ({off})</label> : null}
-          {["owner", "admin"].includes(me.role) ? <Button onClick={() => setInvite(true)}>Add staff</Button> : null}</div>} />
-        <table className="w-full min-w-[1180px] text-left text-sm">
-          <thead className="border-b border-line bg-panel text-xs font-semibold text-muted">
-            <tr><th className="px-4 py-3">Name</th><th className="px-3 py-3">Role</th><th className="px-3 py-3">Teams</th><th className="px-3 py-3">WhatsApp (for tests)</th><th className="px-3 py-3">On leave until</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Last seen</th><th className="px-3 py-3"><span className="sr-only">Actions</span></th></tr>
-          </thead>
-          <tbody>
-            {shown.map((m) => (
-              <tr key={m.id} className={m.status === "disabled" ? "border-b border-line bg-panel text-muted last:border-0" : "border-b border-line last:border-0"}>
-                <td className="px-4 py-3"><div className="flex items-center gap-2"><Avatar name={m.display_name} colour={m.avatar_color} size={30} /><div><p className="font-semibold">{m.display_name}</p><p className="text-xs text-muted">{m.email}</p></div></div></td>
-                <td className="px-3 py-3">
-                  <Select aria-label={`Role of ${m.display_name}`} className="h-9" value={m.role} disabled={!canChangeRole(m.role as Role) || m.id === me.member_id}
-                    onChange={(e) => update(m.id, { role: e.target.value })}>
-                    {(Object.keys(ROLE_LABEL) as Role[]).filter((r) => canChangeRole(m.role as Role, r) || r === m.role).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
-                  </Select>
-                </td>
-                <td className="px-3 py-3 text-muted">{tm.filter((x) => x.member_id === m.id).map((x) => teams.find((t) => t.id === x.team_id)?.name).join(", ") || "–"}</td>
-                <td className="px-3 py-3"><Input aria-label={`WhatsApp number of ${m.display_name}`} className="h-9" defaultValue={m.phone ?? ""} placeholder="60123456789"
-                  disabled={m.id !== me.member_id && !["owner", "admin"].includes(me.role)} onBlur={(e) => e.target.value !== (m.phone ?? "") && update(m.id, { phone: e.target.value || null })} /></td>
-                <td className="px-3 py-3"><Input aria-label={`Leave for ${m.display_name}`} type="date" className="h-9" defaultValue={m.on_leave_until ?? ""}
-                  onChange={(e) => update(m.id, { on_leave_until: e.target.value || null, leave_source: e.target.value ? "manual" : null })} />
-                  {m.leave_source === "hrboost" ? <span className="text-xs text-muted">from HRBoost</span> : null}</td>
-                <td className="px-3 py-3">
-                  {m.status === "invited" ? <Badge tone="warn">Not joined yet</Badge> : m.status === "disabled" ? <Badge tone="neutral">Deactivated</Badge> : <Badge tone="success">Active</Badge>}
-                </td>
-                <td className="px-3 py-3 text-muted">{m.last_seen_at ? `${timeAgo(m.last_seen_at)} ago` : "Never"}</td>
-                <td className="px-3 py-3 text-right">
-                  <span className="inline-flex items-center gap-2">
-                  {["owner", "admin"].includes(me.role) && (m.id === me.member_id || canChangeRole(m.role as Role)) ? <Button size="sm" variant="secondary" onClick={() => setEdit(m)}>Edit</Button> : null}
-                  {m.id === me.member_id || !["owner", "admin"].includes(me.role) || !canChangeRole(m.role as Role) ? null : m.status === "active" ? (
-                    <span className="inline-flex gap-2"><Button size="sm" variant="secondary" onClick={() => ask(m, "deactivate")}>Deactivate</Button>
-                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => ask(m, "delete")}>Delete</Button></span>
+        </div>
+        <ul className="divide-y divide-line">
+          {shown.map((m) => {
+            const mine = teamsOf(m.id);
+            const self = m.id === me.member_id;
+            const manage = canManage && !self && canChangeRole(m.role as Role);
+            const onLeave = m.status === "active" && (m.on_leave_until ?? "") >= today;
+            return (
+              <li key={m.id} className={cn("flex flex-col gap-2 px-4 py-3 text-sm md:flex-row md:items-center md:gap-4 md:px-5", m.status === "disabled" && "bg-panel")}>
+                <div className="flex min-w-0 items-center gap-3 md:w-[28%]">
+                  <Avatar name={m.display_name} colour={m.status === "disabled" ? "#9AA5A1" : m.avatar_color} size={36} />
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-ink">{m.display_name}{self ? <span className="ml-1.5 text-xs font-normal text-muted">you</span> : null}</p>
+                    <p className="truncate text-xs text-muted">{m.email}</p>
+                  </div>
+                </div>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                  <Badge tone={["owner", "admin"].includes(m.role) ? "brand" : "neutral"}>{ROLE_LABEL[m.role as Role]}</Badge>
+                  {mine.map((t) => <span key={t.id} className="rounded-full border border-line px-2 py-0.5 text-xs text-body">{t.name}</span>)}
+                  {!mine.length && m.status === "active" && m.role !== "accounts" ? <span className="text-xs text-muted">No team yet</span> : null}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted md:w-44">
+                  {m.status === "invited" ? <Badge tone="warn">Not joined yet</Badge> : m.status === "disabled" ? <Badge tone="neutral">Deactivated</Badge>
+                    : onLeave ? <Badge tone="info">On leave until {new Date(`${m.on_leave_until}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</Badge> : <Badge tone="success">Active</Badge>}
+                  {m.status === "invited" ? null : <span>{m.last_seen_at ? `Seen ${timeAgo(m.last_seen_at)} ago` : "Never signed in"}</span>}
+                </div>
+                <div className="flex flex-wrap items-center gap-1 md:w-64 md:justify-end">
+                  {canManage && (self || canChangeRole(m.role as Role)) ? <Button size="sm" variant="secondary" onClick={() => setEdit(m)}>Edit</Button> : null}
+                  {!manage ? null : m.status === "active" ? (
+                    <><Button size="sm" variant="ghost" onClick={() => ask(m, "deactivate")}>Deactivate</Button>
+                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => ask(m, "delete")}>Delete</Button></>
                   ) : m.status === "disabled" ? (
-                    <span className="inline-flex gap-2"><Button size="sm" variant="secondary" onClick={() => setStatus(m, "reactivate")}>Reactivate</Button>
-                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => ask(m, "delete")}>Delete</Button></span>
+                    <><Button size="sm" variant="ghost" onClick={() => setStatus(m, "reactivate")}>Reactivate</Button>
+                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => ask(m, "delete")}>Delete</Button></>
                   ) : (
-                    <span className="inline-flex gap-2"><Button size="sm" variant="secondary" onClick={() => newLink(m)}>Get link</Button>
-                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirm({ m, action: "remove_invite", chats: 0 })}>Delete</Button></span>
+                    <><Button size="sm" variant="ghost" onClick={() => newLink(m)}>Get link</Button>
+                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirm({ m, action: "remove_invite", chats: 0 })}>Delete</Button></>
                   )}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </div>
+              </li>
+            );
+          })}
+          {!shown.length ? <li className="px-5 py-8 text-center text-sm text-muted">{find ? `No staff match "${q.trim()}".` : "No staff yet."}</li> : null}
+        </ul>
       </Card>
       <Card>
-        <CardHeader title="Teams" action={<Button variant="secondary" onClick={() => setTeamEdit("new")}>New team</Button>} />
-        <ul className="divide-y divide-line">
-          {teams.map((t) => (
-            <li key={t.id} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
-              <div><p className="font-semibold">{t.name}{t.is_general ? <span className="ml-2 text-xs font-normal text-muted">fallback team</span> : null}</p>
-                <p className="text-muted">{tm.filter((x) => x.team_id === t.id).map((x) => members.find((m) => m.id === x.member_id)?.display_name).join(", ") || "No members"}
-                  {t.lead_member_id ? ` · lead: ${members.find((m) => m.id === t.lead_member_id)?.display_name}` : ""}</p></div>
-              <Button size="sm" variant="secondary" onClick={() => setTeamEdit(t)}>Manage</Button>
-            </li>
-          ))}
+        <CardHeader title={`Teams (${teams.length})`}
+          description={empty ? `${empty} ${empty === 1 ? "team has" : "teams have"} no staff yet. Their chats go to the fallback team until you add someone.` : "A new chat is shared out to the staff in its team."}
+          action={canManage ? <Button variant="secondary" onClick={() => setTeamEdit("new")}>New team</Button> : null} />
+        <ul className="grid gap-3 p-4 sm:grid-cols-2 md:p-5 xl:grid-cols-3">
+          {teams.map((t) => {
+            const people = peopleOf(t.id);
+            const lead = t.lead_member_id ? members.find((m) => m.id === t.lead_member_id) : null;
+            return (
+              <li key={t.id} className={cn("flex flex-col gap-2.5 rounded-xl border p-3.5 text-sm", people.length || t.is_general ? "border-line" : "border-dashed border-warn-line bg-warn-soft/40")}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-ink">{t.name}</p>
+                    <p className="text-xs text-muted">{people.length ? `${people.length} staff` : "No staff yet"}{lead ? ` · lead ${lead.display_name}` : ""}</p>
+                  </div>
+                  {t.is_general ? <Badge tone="brand">Fallback</Badge> : null}
+                </div>
+                <div className="flex min-h-7 items-center">
+                  {people.length ? (
+                    <><span className="flex -space-x-1.5">{people.slice(0, 6).map((m) => <span key={m.id} title={m.display_name} className="rounded-full ring-2 ring-white"><Avatar name={m.display_name} colour={m.avatar_color} size={26} /></span>)}</span>
+                      <span className="ml-2 truncate text-xs text-muted">{people.length > 6 ? `+${people.length - 6} more` : people.map((m) => m.display_name.split(" ")[0]).join(", ")}</span></>
+                  ) : <span className="text-xs text-warn-ink">{t.is_general ? "Add at least one person: this team catches every chat without a team." : "Chats go to the fallback team for now."}</span>}
+                </div>
+                {canManage ? <Button size="sm" variant="secondary" className="self-start" onClick={() => setTeamEdit(t)}>{people.length ? "Manage" : "Add staff"}</Button> : null}
+              </li>
+            );
+          })}
         </ul>
-        <p className="px-5 pb-4 text-xs text-muted">Every member added or removed is recorded in the <Link href="/settings/activity">activity log</Link>.</p>
+        <p className="border-t border-line px-4 py-3 text-xs text-muted md:px-5">Every member added or removed is recorded in the <Link className="underline" href="/settings/activity">activity log</Link>.</p>
       </Card>
-      <Card className="overflow-x-auto">
-        <CardHeader title="Roles: who sees what" />
-        <table className="w-full min-w-[760px] text-left text-sm">
-          <thead className="border-b border-line bg-panel text-xs font-semibold text-muted"><tr><th className="px-4 py-3">Menu</th>{(["owner", "admin", "team_lead", "staff", "accounts"] as Role[]).map((r) => <th key={r} className="px-3 py-3">{ROLE_LABEL[r]}</th>)}</tr></thead>
-          <tbody>{MATRIX.map((row) => <tr key={row[0]} className="border-b border-line last:border-0">{row.map((c, i) => <td key={i} className={i ? "px-3 py-2.5" : "px-4 py-2.5 font-semibold"}>{c}</td>)}</tr>)}</tbody>
-        </table>
-        <p className="px-5 py-4 text-xs text-muted">Everyone signs in with email and password. Deactivated staff cannot sign in; their chat history stays, and they can be reactivated at any time.</p>
+      <Card>
+        <details className="group">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 md:px-5 md:py-4">
+            <span><span className="block text-[15px] font-semibold text-ink md:text-base">Roles: who sees what</span><span className="block text-[13px] text-muted">What each role can open and change.</span></span>
+            <span aria-hidden className="text-sm font-semibold text-brand group-open:hidden">Show</span><span aria-hidden className="hidden text-sm font-semibold text-brand group-open:inline">Hide</span>
+          </summary>
+          <div className="overflow-x-auto border-t border-line">
+            <table className="w-full min-w-[760px] text-left text-sm">
+              <thead className="border-b border-line bg-panel text-xs font-semibold text-muted"><tr><th className="px-4 py-3">Menu</th>{(["owner", "admin", "team_lead", "staff", "accounts"] as Role[]).map((r) => <th key={r} className="px-3 py-3">{ROLE_LABEL[r]}</th>)}</tr></thead>
+              <tbody>{MATRIX.map((row) => <tr key={row[0]} className="border-b border-line last:border-0">{row.map((c, i) => <td key={i} className={i ? "px-3 py-2.5" : "px-4 py-2.5 font-semibold"}>{c}</td>)}</tr>)}</tbody>
+            </table>
+          </div>
+          <p className="border-t border-line px-4 py-3 text-xs text-muted md:px-5">Everyone signs in with email and password. Deactivated staff cannot sign in; their chat history stays, and they can be reactivated at any time.</p>
+        </details>
       </Card>
       <InviteDialog open={invite} teams={teams} onClose={() => { setInvite(false); load(); }} />
-      {edit ? <EditDialog key={edit.id} m={edit} self={edit.id === me.member_id} onClose={() => setEdit(null)} onSaved={(text) => { setEdit(null); setMsg(text); load(); }} /> : null}
+      {edit ? <EditDialog key={edit.id} m={edit} self={edit.id === me.member_id} teams={teams} tm={tm} roles={(Object.keys(ROLE_LABEL) as Role[]).filter((r) => canChangeRole(edit.role as Role, r) || r === edit.role)} roleLocked={edit.id === me.member_id || !canChangeRole(edit.role as Role)} onClose={() => setEdit(null)} onSaved={(text) => { setEdit(null); setMsg(text); load(); }} /> : null}
       {link ? <Dialog open onClose={() => setLink(null)} title={`Setup link for ${link.name}`}><SetupLink {...link} /></Dialog> : null}
       {confirm ? (
         <ConfirmDialog key={confirm.m.id + confirm.action} {...confirm} onClose={() => setConfirm(null)} onConfirm={(release) => setStatus(confirm.m, confirm.action, release)} />
       ) : null}
       {teamEdit ? <TeamDialog team={teamEdit === "new" ? null : teamEdit} members={members} tm={tm} onClose={() => { setTeamEdit(null); load(); }} /> : null}
     </div>
+  );
+}
+
+/** A tidy grid of tick boxes, used for teams and team members. */
+function Checks({ legend, items, value, onChange, empty }: { legend: string; items: { id: string; label: string }[]; value: string[]; onChange: (v: string[]) => void; empty?: string }) {
+  return (
+    <fieldset>
+      <legend className="mb-1.5 text-[13px] font-semibold text-body">{legend}{value.length ? <span className="ml-1.5 font-normal text-muted">{value.length} chosen</span> : null}</legend>
+      {items.length ? (
+        <div className="grid max-h-52 grid-cols-2 gap-1.5 overflow-y-auto sm:grid-cols-3">
+          {items.map((it) => {
+            const on = value.includes(it.id);
+            return (
+              <label key={it.id} className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm", on ? "border-brand bg-brand-soft text-ink" : "border-line")}>
+                <input type="checkbox" checked={on} onChange={() => onChange(on ? value.filter((x) => x !== it.id) : [...value, it.id])} /><span className="truncate">{it.label}</span>
+              </label>
+            );
+          })}
+        </div>
+      ) : <p className="text-sm text-muted">{empty ?? "Nothing to choose yet."}</p>}
+    </fieldset>
   );
 }
 
@@ -179,9 +231,15 @@ function SetupLink({ name, phone, link }: { name: string; phone: string | null; 
   );
 }
 
-/** Name, WhatsApp number and sign-in email of someone already on the staff list. Role and teams are changed in the table. */
-function EditDialog({ m, self, onClose, onSaved }: { m: Member; self: boolean; onClose: () => void; onSaved: (text: string) => void }) {
+/** Everything about someone already on the staff list: profile, sign-in, role, teams and leave. */
+function EditDialog({ m, self, teams, tm, roles, roleLocked, onClose, onSaved }: { m: Member; self: boolean; teams: Team[]; tm: { team_id: string; member_id: string }[]; roles: Role[]; roleLocked: boolean; onClose: () => void; onSaved: (text: string) => void }) {
+  const me = useMe();
+  const sb = supabaseBrowser();
+  const before = tm.filter((x) => x.member_id === m.id).map((x) => x.team_id);
   const [v, setV] = useState({ display_name: m.display_name, email: m.email ?? "", phone: (m as { phone?: string | null }).phone ?? "", password: "" });
+  const [role, setRole] = useState<string>(m.role);
+  const [leave, setLeave] = useState(m.on_leave_until ?? "");
+  const [teamIds, setTeamIds] = useState<string[]>(before);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const emailChanged = v.email.trim().toLowerCase() !== (m.email ?? "").toLowerCase();
@@ -189,26 +247,56 @@ function EditDialog({ m, self, onClose, onSaved }: { m: Member; self: boolean; o
     setBusy(true); setMsg("");
     const r = await fetch("/api/staff/update", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ member_id: m.id, ...v }) });
     const j = await r.json();
+    if (!r.ok) { setBusy(false); return setMsg(j.error); }
+    const patch: Record<string, unknown> = {};
+    if (!roleLocked && role !== m.role) patch.role = role;
+    if (leave !== (m.on_leave_until ?? "")) { patch.on_leave_until = leave || null; patch.leave_source = leave ? "manual" : null; }
+    if (Object.keys(patch).length) {
+      const { error } = await sb.from("members").update(patch).eq("id", m.id);
+      if (error) { setBusy(false); return setMsg(`Profile saved, but role or leave was not: ${error.message}`); }
+    }
+    const add = teamIds.filter((x) => !before.includes(x)), del = before.filter((x) => !teamIds.includes(x));
+    if (add.length) {
+      const { error } = await sb.from("team_members").insert(add.map((t) => ({ company_id: me.company_id, team_id: t, member_id: m.id })));
+      if (error) { setBusy(false); return setMsg(`Profile saved, but the teams were not: ${error.message}`); }
+    }
+    if (del.length) {
+      const { error } = await sb.from("team_members").delete().eq("member_id", m.id).in("team_id", del);
+      if (error) { setBusy(false); return setMsg(`Profile saved, but the teams were not: ${error.message}`); }
+    }
     setBusy(false);
-    if (!r.ok) return setMsg(j.error);
     const pw = j.password_changed ? (self ? " Your password was changed." : " The password was changed. Tell them the new one yourself.") : "";
     onSaved((j.email_changed ? `${v.display_name} now signs in with ${v.email.trim().toLowerCase()}. Tell them: the old email no longer works, the password is the same.` : `${v.display_name}'s profile was saved.`) + pw);
   }
+  const head = "text-xs font-semibold uppercase tracking-wide text-muted";
   return (
     <Dialog open onClose={onClose} title={`Edit ${m.display_name}`} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy || !v.display_name.trim() || !v.email.trim() || (v.password.length > 0 && v.password.length < 8)}>{busy ? "Saving…" : "Save"}</Button></>}>
       <div className="flex flex-col gap-3">
-        <Field label="Name" htmlFor="ed-name"><Input id="ed-name" value={v.display_name} onChange={(e) => setV({ ...v, display_name: e.target.value })} /></Field>
+        <p className={head}>Profile</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Name" htmlFor="ed-name"><Input id="ed-name" value={v.display_name} onChange={(e) => setV({ ...v, display_name: e.target.value })} /></Field>
+          <Field label="WhatsApp number (optional)" htmlFor="ed-phone"><Input id="ed-phone" inputMode="tel" placeholder="60123456789" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} /></Field>
+        </div>
+        <p className={cn(head, "mt-2")}>Sign-in</p>
         <Field label="Email" htmlFor="ed-email" hint="The email they sign in with."><Input id="ed-email" type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} /></Field>
         {emailChanged ? (
           <p role="note" className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn-ink">
             {self ? "You will sign in with the new email from now on. Your password stays the same." : `${m.display_name} will have to sign in with the new email from now on. The password stays the same, and no email is sent to tell them.`}
           </p>
         ) : null}
-        <Field label="WhatsApp number (optional)" htmlFor="ed-phone"><Input id="ed-phone" inputMode="tel" placeholder="60123456789" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} /></Field>
         <Field label="New password (optional)" htmlFor="ed-pass" hint={m.status === "invited" ? "Not joined yet. Use Get link so they set their own password." : "Leave empty to keep the current password. At least 8 characters. No email is sent, so pass it to them yourself."}>
           <Input id="ed-pass" type="text" autoComplete="off" disabled={m.status === "invited"} value={v.password} onChange={(e) => setV({ ...v, password: e.target.value })} />
         </Field>
-        <p className="text-xs text-muted">Role and teams are changed directly in the staff list.</p>
+        <p className={cn(head, "mt-2")}>Work</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Role" htmlFor="ed-role" hint={self ? "You cannot change your own role." : undefined}>
+            <Select id="ed-role" value={role} disabled={roleLocked} onChange={(e) => setRole(e.target.value)}>{roles.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</Select>
+          </Field>
+          <Field label="On leave until" htmlFor="ed-leave" hint={(m as { leave_source?: string | null }).leave_source === "hrboost" ? "Set from HRBoost." : "Empty = not on leave. No new chats while away."}>
+            <Input id="ed-leave" type="date" value={leave} onChange={(e) => setLeave(e.target.value)} />
+          </Field>
+        </div>
+        <Checks legend="Teams" items={teams.map((t) => ({ id: t.id, label: t.name }))} value={teamIds} onChange={setTeamIds} />
         {msg ? <p role="alert" className="text-sm text-danger">{msg}</p> : null}
       </div>
     </Dialog>
@@ -285,10 +373,7 @@ function InviteDialog({ open, teams, onClose }: { open: boolean; teams: Team[]; 
             {(Object.keys(ROLE_LABEL) as Role[]).filter((r) => me.role === "owner" || !["owner", "admin"].includes(r)).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
           </Select>
         </Field>
-        <fieldset><legend className="mb-1 text-[13px] font-semibold text-body">Teams</legend>
-          {teams.map((t) => <label key={t.id} className="mr-3 inline-flex items-center gap-1.5 text-sm"><input type="checkbox" checked={v.team_ids.includes(t.id)}
-            onChange={() => setV({ ...v, team_ids: v.team_ids.includes(t.id) ? v.team_ids.filter((x) => x !== t.id) : [...v.team_ids, t.id] })} />{t.name}</label>)}
-        </fieldset>
+        <Checks legend="Teams" items={teams.map((t) => ({ id: t.id, label: t.name }))} value={v.team_ids} onChange={(team_ids) => setV({ ...v, team_ids })} />
         {msg ? <p role="alert" className="text-sm text-danger">{msg}</p> : null}
       </div>
     </Dialog>
@@ -323,10 +408,7 @@ function TeamDialog({ team, members, tm, onClose }: { team: Team | null; members
       <div className="flex flex-col gap-3">
         <Field label="Team name" htmlFor="tm-name"><Input id="tm-name" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Team lead" htmlFor="tm-lead"><Select id="tm-lead" value={lead} onChange={(e) => setLead(e.target.value)}><option value="">None</option>{members.filter((m) => m.status === "active").map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}</Select></Field>
-        <fieldset><legend className="mb-1 text-[13px] font-semibold text-body">Members</legend>
-          {members.filter((m) => m.status === "active" && m.role !== "accounts").map((m) => <label key={m.id} className="mr-3 inline-flex items-center gap-1.5 text-sm"><input type="checkbox" checked={ids.includes(m.id)}
-            onChange={() => setIds(ids.includes(m.id) ? ids.filter((x) => x !== m.id) : [...ids, m.id])} />{m.display_name}</label>)}
-        </fieldset>
+        <Checks legend="Members" items={members.filter((m) => m.status === "active" && m.role !== "accounts").map((m) => ({ id: m.id, label: m.display_name }))} value={ids} onChange={setIds} empty="No active staff yet. Add staff first." />
         {msg ? <p role="alert" className="text-sm text-danger">{msg}</p> : null}
       </div>
     </Dialog>
