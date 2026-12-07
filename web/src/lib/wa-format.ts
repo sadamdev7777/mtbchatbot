@@ -65,6 +65,6 @@ export function parseWa(text: string): WaNode[] {
 
 /** The same message without its markers, for one-line previews. */
 export function plainWa(text: string): string {
-  const flat = (ns: WaNode[]): string => ns.map((n) => n.t === "text" || n.t === "code" || n.t === "block" || n.t === "link" ? n.v : n.t === "br" ? "\n" : n.t === "rule" ? "\n" : flat(n.c)).join("");
+  const flat = (ns: WaNode[]): string => ns.map((n) => "v" in n ? n.v : "c" in n ? flat(n.c) : "\n").join("");
   return flat(parseWa(text));
 }
