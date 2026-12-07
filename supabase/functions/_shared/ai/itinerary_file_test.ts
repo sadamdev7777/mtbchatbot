@@ -2,9 +2,9 @@ import { assertEquals } from "@std/assert";
 
 Deno.test("itinerary file name shown to the customer", async () => {
   const { itineraryFileName } = await import("./tools.ts");
-  assertEquals(itineraryFileName("KK & Kundasang", "pdf"), "Itinerari KK & Kundasang - Muslimtravelbug.pdf");
-  assertEquals(itineraryFileName(null, "pdf"), "Itinerari - Muslimtravelbug.pdf");
-  assertEquals(itineraryFileName("Hanoi / Sapa", "docx"), "Itinerari Hanoi Sapa - Muslimtravelbug.docx");
+  assertEquals(itineraryFileName("KK & Kundasang", "pdf"), "KK & Kundasang.pdf");
+  assertEquals(itineraryFileName(null, "pdf"), "Itinerari.pdf");
+  assertEquals(itineraryFileName("Hanoi / Sapa", "docx"), "Hanoi Sapa.docx");
 });
 
 Deno.test("package name as a customer should see it", async () => {
