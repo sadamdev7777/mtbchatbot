@@ -22,9 +22,13 @@ async function staffName(conv: any): Promise<string> {
 }
 
 export async function gatewaySend(input: SendRequest, caller: Caller): Promise<GatewayResult> {
-  const { data: conv } = await db().from("conversations")
-    .select("*, contact:contacts(*), channel:channels(*), agent:agents(id, name, default_staff_member_id)")
-    .eq("id", input.conversation_id).maybeSingle();
+  // The chat and "may this person see it" are independent lookups: ask both at once so staff wait less.
+  const [{ data: conv }, see] = await Promise.all([
+    db().from("conversations")
+      .select("*, contact:contacts(*), channel:channels(*), agent:agents(id, name, default_staff_member_id)")
+      .eq("id", input.conversation_id).maybeSingle(),
+    caller.kind === "user" && input.sender_type === "staff" ? userDb(caller.jwt).rpc("can_see_conversation_id", { conv: input.conversation_id }) : Promise.resolve(null),
+  ]);
   if (!conv) throw new HttpError(404, "conversation_not_found");
 
   // --- who is sending -------------------------------------------------------
@@ -33,8 +37,7 @@ export async function gatewaySend(input: SendRequest, caller: Caller): Promise<G
   if (caller.kind === "user") {
     if (input.sender_type !== "staff") throw new HttpError(403, "forbidden", "Users can only send as staff");
     if (caller.me.role === "accounts") throw new HttpError(403, "forbidden");
-    const { data: visible } = await userDb(caller.jwt).rpc("can_see_conversation_id", { conv: conv.id });
-    if (!visible) throw new HttpError(404, "conversation_not_found");
+    if (!see?.data) throw new HttpError(404, "conversation_not_found");
     senderMemberId = caller.me.member_id;
     // Rule 3: staff sending in an AI chat becomes the holder; another staff member's chat is locked.
     const { data: claim } = await db().rpc("staff_send_claim", { p_conv: conv.id, p_member: senderMemberId });
@@ -69,14 +72,13 @@ export async function gatewaySend(input: SendRequest, caller: Caller): Promise<G
     throw new HttpError(422, "opted_out", "Contact has not opted in or has opted out");
   }
 
-  await checkSendRate(conv.channel_id);
-
   // --- a reply to one specific message: only to a message of this same chat that WhatsApp knows ---
-  let replyWa: string | null = null;
-  if (input.reply_to_message_id && (input.kind === "text" || input.kind === "media")) {
-    const { data: quoted } = await db().from("messages").select("wa_message_id").eq("id", input.reply_to_message_id).eq("conversation_id", conv.id).maybeSingle();
-    replyWa = quoted?.wa_message_id ?? null;
-  }
+  const wantsReply = !!input.reply_to_message_id && (input.kind === "text" || input.kind === "media");
+  const [, quoted] = await Promise.all([
+    checkSendRate(conv.channel_id),
+    wantsReply ? db().from("messages").select("wa_message_id").eq("id", input.reply_to_message_id!).eq("conversation_id", conv.id).maybeSingle() : Promise.resolve(null),
+  ]);
+  const replyWa: string | null = quoted?.data?.wa_message_id ?? null;
 
   // --- compose + store (queued) ------------------------------------------------
   const isText = input.kind === "text";

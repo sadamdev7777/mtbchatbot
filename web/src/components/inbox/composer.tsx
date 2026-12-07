@@ -10,11 +10,13 @@ import { messageSnippet } from "@/components/inbox/message-bubble";
 import type { Conversation, Draft, Message } from "@/lib/types";
 import { cn, fmtTime } from "@/lib/utils";
 
-export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs, draft, onOpenTemplates, onSent, replyTo, replyToName, onCancelReply }: {
+export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs, draft, onOpenTemplates, onSent, replyTo, replyToName, onCancelReply, onOptimistic, onSettled }: {
   conv: Conversation; dir: Directory; locked: boolean; lockedBy?: string; windowOpen: boolean; windowLeftMs?: number; draft: Draft | null;
   onOpenTemplates: () => void; onSent: () => void;
   /** The message staff chose to answer; WhatsApp shows it quoted above what is sent next. */
   replyTo?: Message | null; replyToName?: string; onCancelReply?: () => void;
+  /** A text reply shows in the chat at once, while it is still on its way; onSettled removes that placeholder. */
+  onOptimistic?: (p: { key: string; body: string }) => void; onSettled?: (key: string) => void;
 }) {
   const me = useMe();
   const [mode, setMode] = useState<"reply" | "note">(locked ? "note" : "reply");
@@ -42,6 +44,10 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
   // Choosing a message to answer puts the cursor in the reply box.
   useEffect(() => { if (replyTo && !locked) { setMode("reply"); taRef.current?.focus(); } }, [replyTo, locked]);
   const replyId = replyTo?.id ?? null;
+  // Replies go out one after another in the order typed, without making staff wait for each one.
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const convNow = useRef(conv.id);
+  useEffect(() => { convNow.current = conv.id; }, [conv.id]);
   useEffect(() => { setText(""); setError(""); setUsedDraft(null); }, [conv.id]);
 
   const replyDisabled = mode === "reply" && (locked || !windowOpen);
@@ -80,18 +86,38 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
   async function send() {
     const body = text.trim();
     if (!body || busy) return;
-    setBusy(true);
     setError("");
+    if (mode !== "note") {
+      // Clear the box and show the message straight away; WhatsApp is called in the background.
+      const key = crypto.randomUUID();
+      const convId = conv.id, rid = replyId, d = usedDraft;
+      setText("");
+      setUsedDraft(null);
+      onOptimistic?.({ key, body });
+      onCancelReply?.();
+      taRef.current?.focus();
+      queue.current = queue.current.then(async () => {
+        try {
+          await callFunction("wa-send", { conversation_id: convId, kind: "text", body, sender_type: "staff", reply_to_message_id: rid });
+          // The real message normally replaces the placeholder by itself; this only clears one that was never matched.
+          setTimeout(() => onSettled?.(key), 4000);
+          if (d) void sb.rpc("rpc_draft_decision", { p_draft: d.id, p_decision: body === d.body.trim() ? "used" : "edited", p_final: body });
+          if (convNow.current === convId) onSent();
+        } catch (e) {
+          onSettled?.(key);
+          if (convNow.current !== convId) return;
+          setError(`Not sent: ${(e as Error).message}`);
+          setText((t) => (t.trim() ? t : body));
+        }
+      });
+      return;
+    }
+    setBusy(true);
     try {
       if (mode === "note") {
         const mentions = dir.members.filter((m) => body.includes("@" + m.display_name)).map((m) => m.id);
         const { error: e } = await sb.rpc("rpc_add_note", { p_conv: conv.id, p_body: body, p_mentions: mentions });
         if (e) throw new Error(e.message);
-      } else {
-        await callFunction("wa-send", { conversation_id: conv.id, kind: "text", body, sender_type: "staff", reply_to_message_id: replyId });
-        if (usedDraft) {
-          await sb.rpc("rpc_draft_decision", { p_draft: usedDraft.id, p_decision: body === usedDraft.body.trim() ? "used" : "edited", p_final: body });
-        }
       }
       setText("");
       setUsedDraft(null);
@@ -133,6 +159,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
         media: { path, mime: file.type || "application/octet-stream", filename: file.name, caption: text.trim() || undefined },
       });
       setText("");
+      onCancelReply?.();
       onSent();
     } catch (e) {
       setError((e as Error).message);
@@ -151,6 +178,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
         media: { path: f.file_path, mime: d.mime, filename: d.filename, caption: text.trim() || undefined },
       });
       setText("");
+      onCancelReply?.();
       onSent();
       return null;
     } catch (e) {
