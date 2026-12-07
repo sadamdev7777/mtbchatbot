@@ -33,6 +33,7 @@ export function StaffSettings() {
   const [confirm, setConfirm] = useState<{ m: Member; action: "deactivate" | "remove_invite" | "delete"; chats: number } | null>(null);
   const [link, setLink] = useState<{ name: string; phone: string | null; link: string } | null>(null);
   const [showOff, setShowOff] = useState(false);
+  const [edit, setEdit] = useState<Member | null>(null);
   const [teamEdit, setTeamEdit] = useState<Team | "new" | null>(null);
   const [msg, setMsg] = useState("");
 
@@ -84,7 +85,7 @@ export function StaffSettings() {
         <CardHeader title={`Staff (${members.length - off})`} action={<div className="flex items-center gap-3">
           {off ? <label className="inline-flex items-center gap-1.5 text-sm text-muted"><input type="checkbox" checked={showOff} onChange={() => setShowOff(!showOff)} />Show deactivated ({off})</label> : null}
           {["owner", "admin"].includes(me.role) ? <Button onClick={() => setInvite(true)}>Add staff</Button> : null}</div>} />
-        <table className="w-full min-w-[1100px] text-left text-sm">
+        <table className="w-full min-w-[1180px] text-left text-sm">
           <thead className="border-b border-line bg-panel text-xs font-semibold text-muted">
             <tr><th className="px-4 py-3">Name</th><th className="px-3 py-3">Role</th><th className="px-3 py-3">Teams</th><th className="px-3 py-3">WhatsApp (for tests)</th><th className="px-3 py-3">On leave until</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Last seen</th><th className="px-3 py-3"><span className="sr-only">Actions</span></th></tr>
           </thead>
@@ -109,6 +110,8 @@ export function StaffSettings() {
                 </td>
                 <td className="px-3 py-3 text-muted">{m.last_seen_at ? `${timeAgo(m.last_seen_at)} ago` : "Never"}</td>
                 <td className="px-3 py-3 text-right">
+                  <span className="inline-flex items-center gap-2">
+                  {["owner", "admin"].includes(me.role) && (m.id === me.member_id || canChangeRole(m.role as Role)) ? <Button size="sm" variant="secondary" onClick={() => setEdit(m)}>Edit</Button> : null}
                   {m.id === me.member_id || !["owner", "admin"].includes(me.role) || !canChangeRole(m.role as Role) ? null : m.status === "active" ? (
                     <span className="inline-flex gap-2"><Button size="sm" variant="secondary" onClick={() => ask(m, "deactivate")}>Deactivate</Button>
                       <Button size="sm" variant="ghost" className="text-danger" onClick={() => ask(m, "delete")}>Delete</Button></span>
@@ -119,6 +122,7 @@ export function StaffSettings() {
                     <span className="inline-flex gap-2"><Button size="sm" variant="secondary" onClick={() => newLink(m)}>Get link</Button>
                       <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirm({ m, action: "remove_invite", chats: 0 })}>Delete</Button></span>
                   )}
+                  </span>
                 </td>
               </tr>
             ))}
@@ -148,6 +152,7 @@ export function StaffSettings() {
         <p className="px-5 py-4 text-xs text-muted">Everyone signs in with email and password. Deactivated staff cannot sign in; their chat history stays, and they can be reactivated at any time.</p>
       </Card>
       <InviteDialog open={invite} teams={teams} onClose={() => { setInvite(false); load(); }} />
+      {edit ? <EditDialog key={edit.id} m={edit} self={edit.id === me.member_id} onClose={() => setEdit(null)} onSaved={(text) => { setEdit(null); setMsg(text); load(); }} /> : null}
       {link ? <Dialog open onClose={() => setLink(null)} title={`Setup link for ${link.name}`}><SetupLink {...link} /></Dialog> : null}
       {confirm ? (
         <ConfirmDialog key={confirm.m.id + confirm.action} {...confirm} onClose={() => setConfirm(null)} onConfirm={(release) => setStatus(confirm.m, confirm.action, release)} />
@@ -171,6 +176,38 @@ function SetupLink({ name, phone, link }: { name: string; phone: string | null; 
           href={`https://wa.me/${phone ?? ""}?text=${encodeURIComponent(text)}`}>Send on WhatsApp</a>
       </div>
     </div>
+  );
+}
+
+/** Name, WhatsApp number and sign-in email of someone already on the staff list. Role and teams are changed in the table. */
+function EditDialog({ m, self, onClose, onSaved }: { m: Member; self: boolean; onClose: () => void; onSaved: (text: string) => void }) {
+  const [v, setV] = useState({ display_name: m.display_name, email: m.email ?? "", phone: (m as { phone?: string | null }).phone ?? "" });
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const emailChanged = v.email.trim().toLowerCase() !== (m.email ?? "").toLowerCase();
+  async function save() {
+    setBusy(true); setMsg("");
+    const r = await fetch("/api/staff/update", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ member_id: m.id, ...v }) });
+    const j = await r.json();
+    setBusy(false);
+    if (!r.ok) return setMsg(j.error);
+    onSaved(j.email_changed ? `${v.display_name} now signs in with ${v.email.trim().toLowerCase()}. Tell them: the old email no longer works, the password is the same.` : `${v.display_name}'s profile was saved.`);
+  }
+  return (
+    <Dialog open onClose={onClose} title={`Edit ${m.display_name}`} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy || !v.display_name.trim() || !v.email.trim()}>{busy ? "Saving…" : "Save"}</Button></>}>
+      <div className="flex flex-col gap-3">
+        <Field label="Name" htmlFor="ed-name"><Input id="ed-name" value={v.display_name} onChange={(e) => setV({ ...v, display_name: e.target.value })} /></Field>
+        <Field label="Email" htmlFor="ed-email" hint="The email they sign in with."><Input id="ed-email" type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} /></Field>
+        {emailChanged ? (
+          <p role="note" className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn-ink">
+            {self ? "You will sign in with the new email from now on. Your password stays the same." : `${m.display_name} will have to sign in with the new email from now on. The password stays the same, and no email is sent to tell them.`}
+          </p>
+        ) : null}
+        <Field label="WhatsApp number (optional)" htmlFor="ed-phone"><Input id="ed-phone" inputMode="tel" placeholder="60123456789" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} /></Field>
+        <p className="text-xs text-muted">Role and teams are changed directly in the staff list.</p>
+        {msg ? <p role="alert" className="text-sm text-danger">{msg}</p> : null}
+      </div>
+    </Dialog>
   );
 }
 
