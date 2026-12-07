@@ -62,17 +62,41 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
   const mentionList = mentionQuery !== undefined
     ? dir.members.filter((m) => m.status === "active" && m.display_name.toLowerCase().startsWith(mentionQuery.toLowerCase())).slice(0, 6) : [];
 
-  // The agent's draft goes straight into the reply box (once per draft), so there is one place to read, edit and send.
-  const filled = useRef<string | null>(null);
+  // The agent's draft is never put into the reply box by itself. Staff press "AI draft" when they want one:
+  // a ready, current draft is used at once; otherwise the agent writes one now.
+  const [asking, setAsking] = useState(false);
+  const draftFresh = !!draft && (!conv.last_inbound_at || Date.parse(draft.created_at) >= Date.parse(conv.last_inbound_at));
   useEffect(() => {
-    if (!draft || locked || !windowOpen || mode !== "reply") return;
-    const fresh = !conv.last_inbound_at || Date.parse(draft.created_at) >= Date.parse(conv.last_inbound_at);
-    const key = `${draft.id}:${draft.body.length}`;
-    if (!fresh || filled.current === key) return;
-    filled.current = key;
-    setText((t) => (t.trim() && usedDraft?.id !== draft.id ? t : draft.body));
-    setUsedDraft((u) => (text.trim() && u?.id !== draft.id ? u : draft));
-  }, [draft?.id, draft?.body, locked, windowOpen, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!asking || !draft || !draftFresh) return;
+    setText(draft.body);
+    setUsedDraft(draft);
+    setAsking(false);
+    taRef.current?.focus();
+  }, [asking, draft?.id, draftFresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setAsking(false); }, [conv.id]);
+  async function aiDraft() {
+    setError("");
+    if (draft && draftFresh) { setText(draft.body); setUsedDraft(draft); taRef.current?.focus(); return; }
+    setAsking(true);
+    try {
+      const r = await callFunction<{ decision?: string; reason?: string }>("ai-orchestrator", { action: "draft_now", conversation_id: conv.id });
+      if (r.decision !== "draft") {
+        setAsking(false);
+        setError(r.reason === "no_agent" ? "No AI agent is looking after this chat, so there is no draft." : r.reason === "spend_cap_reached" ? "The monthly AI budget is used up." : "The agent had no reply to suggest for this chat.");
+      }
+    } catch (e) {
+      setAsking(false);
+      setError((e as Error).message);
+    }
+  }
+  const canDraft = mode === "reply" && !locked && windowOpen && !!conv.agent_id;
+  const draftButton = (phone: boolean) => canDraft ? (
+    <button type="button" onClick={aiDraft} disabled={asking}
+      className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#C4B5FD] bg-[#F5F3FF] font-semibold text-ai-dark disabled:opacity-60", phone ? "h-8 px-2.5 text-[13px] md:hidden" : "h-10 px-4 text-sm")}>
+      <span aria-hidden>✨</span>{asking ? "Writing…" : "AI draft"}
+      {draftFresh && usedDraft?.id !== draft?.id && !asking ? <span className="h-2 w-2 rounded-full bg-ai" role="img" aria-label="A draft is ready" /> : null}
+    </button>
+  ) : null;
 
   function onType(v: string) {
     setText(v);
@@ -222,7 +246,9 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
       </div>
         <div className="flex min-w-0 items-center gap-1.5">
           <WindowPill open={windowOpen} leftMs={windowLeftMs ?? 0} />
-          <button type="button" onClick={onOpenTemplates} disabled={locked} className="h-8 shrink-0 rounded-lg px-2.5 text-[13px] font-semibold text-brand-darker disabled:opacity-40 md:hidden">Template</button>
+          {draftButton(true)}
+          {/* Phone: a template is only needed once the free-reply window is closed or about to close. */}
+          {!windowOpen || (windowLeftMs ?? 0) < 2 * 3600_000 ? <button type="button" onClick={onOpenTemplates} disabled={locked} className="h-8 shrink-0 rounded-lg px-2.5 text-[13px] font-semibold text-brand-darker disabled:opacity-40 md:hidden">Template</button> : null}
         </div>
       </div>
 
@@ -239,24 +265,12 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
         </div>
       ) : null}
 
-      {draft && mode === "reply" && !locked ? (
-        staleDraft ? (
-          <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-warn-line bg-warn-soft px-3 py-2 text-[13px] text-warn-ink" aria-label="AI draft">
-            <span className="min-w-0 flex-1"><strong>{agentName}&apos;s draft is out of date.</strong> The customer has written since it was prepared at {fmtTime(draft.created_at)}.</span>
-            <Button size="sm" variant="secondary" onClick={() => { setText(draft.body); setUsedDraft(draft); }} disabled={!windowOpen}>Use anyway</Button>
-            <Button size="sm" variant="ghost" onClick={discardDraft}>Discard</Button>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] border border-[#C4B5FD] bg-[#F5F3FF] px-3 py-2 text-[13px]" aria-label="AI draft">
-            <span className="min-w-0 flex-1">
-              <strong className="text-ai-dark">Draft by {agentName}</strong>
-              <span className="text-muted"> · {usedDraft?.id === draft.id ? "in the box below: edit it or press Send" : "removed from the box"} · {draft.seat_data?.summary ? `seats checked ${fmtTime(draft.seat_data.checked_at ?? draft.created_at)}` : `written ${fmtTime(draft.created_at)}`}</span>
-            </span>
-            {usedDraft?.id !== draft.id ? <Button size="sm" variant="secondary" onClick={() => { setText(draft.body); setUsedDraft(draft); }} disabled={!windowOpen}>Put it back</Button> : null}
-            <Button size="sm" variant="secondary" onClick={rewrite} disabled={rewriting}>{rewriting ? "Rewriting…" : "Rewrite shorter"}</Button>
-            <Button size="sm" variant="ghost" onClick={() => { if (usedDraft?.id === draft.id) { setText(""); setUsedDraft(null); } discardDraft(); }}>Discard</Button>
-          </div>
-        )
+      {draft && usedDraft?.id === draft.id && text && mode === "reply" && !locked ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] border border-[#C4B5FD] bg-[#F5F3FF] px-3 py-1.5 text-[13px]" aria-label="AI draft">
+          <span className="min-w-0 flex-1"><strong className="text-ai-dark">Draft by {agentName}</strong><span className="text-muted"> · check it, edit it, then press Send{staleDraft ? " · written before the customer's latest message" : ""}</span></span>
+          <Button size="sm" variant="secondary" onClick={rewrite} disabled={rewriting}>{rewriting ? "Rewriting…" : "Shorter"}</Button>
+          <Button size="sm" variant="ghost" onClick={() => { setText(""); setUsedDraft(null); discardDraft(); }}>Discard</Button>
+        </div>
       ) : null}
 
       {/* Phone: the most used quick replies as buttons, since typing "/" on a phone keyboard is awkward. */}
@@ -314,6 +328,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
           <AttachMenu disabled={replyDisabled || mode === "note" || busy} onPickFile={() => fileRef.current?.click()} onSendItinerary={sendItinerary} />
           <Button variant="secondary" onClick={onOpenTemplates} disabled={locked}>Template</Button>
           <Button variant="secondary" className="hidden md:inline-flex" onClick={() => setText("/")} disabled={replyDisabled || mode === "note"}>Quick reply</Button>
+          {draftButton(false)}
         </div>
         <Button onClick={send} disabled={busy || !text.trim() || replyDisabled} className="h-11 min-w-24 text-[15px] md:h-10 md:min-w-20 md:text-sm">{mode === "note" ? "Add note" : "Send"}</Button>
       </div>
