@@ -11,6 +11,7 @@ import { AssignDialog } from "./assign-dialog";
 import { Composer } from "./composer";
 import { CustomerPanel } from "./customer-panel";
 import { MessageBubble } from "./message-bubble";
+import { WaText } from "./wa-text";
 import { PhoneLink } from "@/components/ui/phone-link";
 import { TeachDialog } from "./teach-dialog";
 import { TemplatePicker } from "./template-picker";
@@ -205,7 +206,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
           {sending.map((p) => (
             <div key={p.key} className="flex max-w-[92%] flex-col items-end gap-1 self-end md:max-w-[75%]">
               <div className="rounded-[10px] bg-bubble-out px-3 py-2.5 text-sm leading-normal opacity-70">
-                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{p.body}</p>
+                <WaText text={p.body} />
                 <p className="mt-1 text-right text-[11px] text-muted">Sending…</p>
               </div>
             </div>
