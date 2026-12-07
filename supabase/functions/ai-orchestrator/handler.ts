@@ -1,5 +1,5 @@
 // AI orchestrator: debounce, router, agent run, re-check, send (or draft).
-import { db } from "../_shared/db.ts";
+import { db, userDb } from "../_shared/db.ts";
 import { background, getCaller, handle, HttpError, json } from "../_shared/http.ts";
 import { handleInbound, processConversation, rewriteDraft, sweep } from "../_shared/ai/orchestrator.ts";
 import { sandboxTurn } from "../_shared/ai/sandbox.ts";
@@ -22,6 +22,14 @@ export const handler = handle(async (req) => {
     case "process": {
       if (caller.kind !== "service") throw new HttpError(403, "forbidden");
       return json({ ok: true, ...(await processConversation(body.conversation_id)) });
+    }
+    case "draft_now": {
+      // A staff member pressed "AI draft": the agent writes a suggested reply for them to check. Nothing is sent.
+      if (caller.kind !== "user" || caller.me.role === "accounts") throw new HttpError(403, "forbidden");
+      const { data: visible } = await userDb(caller.jwt).rpc("can_see_conversation_id", { conv: body.conversation_id });
+      if (!visible) throw new HttpError(404, "not_found");
+      const r = await processConversation(body.conversation_id, { forceDraft: true });
+      return json({ ok: true, ...r });
     }
     case "sweep": {
       if (caller.kind !== "service") throw new HttpError(403, "forbidden");

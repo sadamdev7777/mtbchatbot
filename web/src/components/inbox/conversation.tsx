@@ -10,7 +10,9 @@ import { cn, fmtDate, waitLabel, waitTone } from "@/lib/utils";
 import { AssignDialog } from "./assign-dialog";
 import { Composer } from "./composer";
 import { CustomerPanel } from "./customer-panel";
-import { MessageBubble } from "./message-bubble";
+import { belongsToHandover, HandoverCard, isHandover, MessageBubble } from "./message-bubble";
+import { useNotifications } from "@/components/shell/notifications-provider";
+import { markRead } from "@/lib/reads";
 import { WaText } from "./wa-text";
 import { PhoneLink } from "@/components/ui/phone-link";
 import { TeachDialog } from "./teach-dialog";
@@ -98,6 +100,18 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   }, [id, sb, me.member_id, me.display_name, loadConv, loadMessages, loadLabels, loadDraft]);
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [messages.length, pending.length]);
+  // Far from the newest message: offer a way straight back down.
+  const [away, setAway] = useState(false);
+  const onScroll = (e: React.UIEvent<HTMLDivElement>) => { const el = e.currentTarget; setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 400); };
+  // Having the chat open counts as having read it: clear its unread mark and the alerts that pointed here.
+  const { markChat } = useNotifications();
+  const lastInbound = conv?.last_inbound_at ?? null;
+  useEffect(() => {
+    if (!conv || conv.id !== id || document.visibilityState !== "visible") return;
+    markRead(me, id);
+    markChat(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, conv?.id, lastInbound]);
 
   if (!conv) return <div className="flex flex-1 items-center justify-center text-sm text-muted">Loading chat…</div>;
 
@@ -120,7 +134,21 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   const byWa = new Map(messages.filter((x) => x.wa_message_id).map((x) => [x.wa_message_id as string, x]));
   // A placeholder steps aside as soon as the real message arrives.
   const sending = pending.filter((p) => !messages.some((x) => !p.known.has(x.id) && x.direction === "out" && (x.body ?? "").trimEnd().endsWith(p.body)));
-  const withDays = messages.map((m, i) => ({ m, day: fmtDate(m.created_at), sep: i === 0 || fmtDate(messages[i - 1].created_at) !== fmtDate(m.created_at) }));
+  // What is drawn: each message, except that a handover and the notes that came with it become one card.
+  const visible = messages.filter((m) => m.type !== "tool" || showSteps);
+  const items: { m: Message; day: string; sep: boolean; summary?: Message; queue?: Message }[] = [];
+  for (let i = 0; i < visible.length; i++) {
+    const m = visible[i];
+    const item: (typeof items)[number] = { m, day: fmtDate(m.created_at), sep: i === 0 || fmtDate(visible[i - 1].created_at) !== fmtDate(m.created_at) };
+    if (isHandover(m)) {
+      while (i + 1 < visible.length && Date.parse(visible[i + 1].created_at) - Date.parse(m.created_at) < 120_000) {
+        const kind = belongsToHandover(visible[i + 1]);
+        if (!kind || item[kind]) break;
+        item[kind] = visible[++i];
+      }
+    }
+    items.push(item);
+  }
   return (
     // min-w-0: without it the one-line (truncated) header text sets a minimum width wider than a phone screen.
     <div className="flex h-full min-h-0 w-full min-w-0 flex-1">
@@ -201,16 +229,17 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
         ) : null}
         {error ? <p role="alert" className="bg-danger-soft px-5 py-2 text-sm text-danger">{error}</p> : null}
 
-        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-4 md:p-5" aria-live="polite">
+        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div onScroll={onScroll} className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-4 md:p-5" aria-live="polite">
           {messages.some((m) => m.type === "tool") ? (
             <label className="flex items-center gap-1.5 self-end text-[11px] text-muted">
               <input type="checkbox" checked={showSteps} onChange={(e) => toggleSteps(e.target.checked)} /> Show bot steps
             </label>
           ) : null}
-          {withDays.map(({ m, day, sep }) => (
+          {items.map(({ m, day, sep, summary, queue }) => (
             <div key={m.id} className="contents">
               {sep ? <div className="self-center rounded-md bg-white px-2.5 py-1 text-xs text-muted">{day}</div> : null}
-              {m.type === "tool" && !showSteps ? null : <MessageBubble m={m} dir={dir} onTeach={canTeach ? setTeach : undefined} contactName={contact.name ?? undefined}
+              {isHandover(m) ? <HandoverCard event={m} summary={summary} queue={queue} /> : <MessageBubble m={m} dir={dir} onTeach={canTeach ? setTeach : undefined} contactName={contact.name ?? undefined}
                 quoted={m.reply_to_wa_id ? byWa.get(m.reply_to_wa_id) ?? null : null} onReply={heldByOther || conv.status === "closed" ? undefined : setReplyTo} />}
             </div>
           ))}
@@ -223,6 +252,13 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
             </div>
           ))}
           <div ref={bottom} />
+        </div>
+        {away ? (
+          <button type="button" aria-label="Go to the latest message" onClick={() => bottom.current?.scrollIntoView({ block: "end", behavior: "smooth" })}
+            className="absolute bottom-3 right-3 flex h-10 w-10 items-center justify-center rounded-full border border-line bg-white text-body shadow-lg">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M6 9l6 6 6-6" /></svg>
+          </button>
+        ) : null}
         </div>
 
         <Composer conv={conv} dir={dir} locked={heldByOther} lockedBy={heldByOther ? holderName : undefined} windowOpen={windowOpen} windowLeftMs={remaining}

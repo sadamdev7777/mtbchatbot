@@ -7,9 +7,9 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 
 export interface NotificationRow { id: string; event: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string }
 interface Toast { id: string; title: string; body?: string | null; link?: string | null; tone: "warn" | "info" }
-interface Ctx { rows: NotificationRow[]; unread: number; markAll: () => Promise<void> }
+interface Ctx { rows: NotificationRow[]; unread: number; markAll: () => Promise<void>; /** Opening a chat clears the alerts that pointed to it. */ markChat: (conversationId: string) => void }
 
-const NotificationsContext = createContext<Ctx>({ rows: [], unread: 0, markAll: async () => {} });
+const NotificationsContext = createContext<Ctx>({ rows: [], unread: 0, markAll: async () => {}, markChat: () => {} });
 export const useNotifications = () => useContext(NotificationsContext);
 
 /** One realtime listener per session: notification feed, in-app toasts, sounds, and Needs-staff alerts. */
@@ -58,8 +58,15 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     setRows((r) => r.map((x) => ({ ...x, read_at: x.read_at ?? new Date().toISOString() })));
   }, []);
 
+  const markChat = useCallback((conversationId: string) => {
+    const now = new Date().toISOString();
+    const tail = `c=${conversationId}`;
+    setRows((r) => (r.some((x) => !x.read_at && x.link?.includes(tail)) ? r.map((x) => (!x.read_at && x.link?.includes(tail) ? { ...x, read_at: now } : x)) : r));
+    void supabaseBrowser().from("notifications").update({ read_at: now }).is("read_at", null).like("link", `%${tail}%`).then(() => {});
+  }, []);
+
   return (
-    <NotificationsContext value={{ rows, unread: rows.filter((r) => !r.read_at).length, markAll }}>
+    <NotificationsContext value={{ rows, unread: rows.filter((r) => !r.read_at).length, markAll, markChat }}>
       {children}
       <div className="pointer-events-none fixed inset-x-3 bottom-20 z-50 flex flex-col gap-2 md:inset-x-auto md:bottom-4 md:right-4 md:w-80" aria-live="polite">
         {toasts.map((t) => (

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import type { Directory } from "@/lib/directory";
 import { downloadMedia, mediaFileName } from "@/lib/media";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -62,11 +62,44 @@ function Media({ m }: { m: Message }) {
   return <><a href={url} target="_blank" rel="noreferrer" className="text-sm font-semibold">📄 {m.media_filename ?? "Document"}</a><Download m={m} /></>;
 }
 
+/** Is this the "Needs staff: …" line the bot leaves when it hands a chat over? */
+export function isHandover(m: Message): boolean {
+  return m.type === "event" && (m.meta?.kind === "needs_staff" || m.meta?.kind === "handover");
+}
+/** The lines that follow a handover and belong to it: the summary for staff and the "waiting in queue" note. */
+export function belongsToHandover(m: Message): "summary" | "queue" | null {
+  if (m.is_internal_note && !m.sender_member_id && /^AI summary:/i.test(m.body ?? "")) return "summary";
+  if (m.type === "event" && !isHandover(m) && /^Waiting\b/i.test(m.body ?? "")) return "queue";
+  return null;
+}
+
+/** One compact card for a handover instead of three separate boxes: why, the summary (opens on tap), and where it waits. */
+export function HandoverCard({ event, summary, queue }: { event: Message; summary?: Message; queue?: Message }) {
+  const [open, setOpen] = useState(false);
+  const reason = (event.body ?? "").replace(/^Needs staff:\s*/i, "");
+  const text = (summary?.body ?? "").replace(/^AI summary:\s*/i, "");
+  return (
+    <div className="self-stretch rounded-lg border border-[#F0C36D] bg-[#FFF8E1] px-3 py-2 text-[13px] text-[#713B12]">
+      <p><strong>Needs staff</strong><span className="ml-1.5 text-[11px] opacity-70">{fmtTime(event.created_at)}</span></p>
+      <p className="mt-0.5 [overflow-wrap:anywhere]">{reason}</p>
+      {text ? (
+        <>
+          <p className={cn("mt-1.5 whitespace-pre-wrap border-t border-[#F0C36D]/60 pt-1.5 [overflow-wrap:anywhere]", !open && "line-clamp-2")}><strong>AI summary:</strong> {text}</p>
+          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-0.5 text-xs font-semibold underline-offset-2 hover:underline">{open ? "Show less" : "Show all"}</button>
+        </>
+      ) : null}
+      {queue ? <p className="mt-1 text-[11px] opacity-80">{queue.body}</p> : null}
+    </div>
+  );
+}
+
 export function MessageBubble({ m, dir, onTeach, quoted, onReply, contactName }: {
   m: Message; dir: Directory; onTeach?: (m: Message) => void;
   /** The message this one answers, when it is still in view. */ quoted?: Message | null;
   onReply?: (m: Message) => void; contactName?: string;
 }) {
+  const slide = useRef<{ x: number; y: number; dx: number } | null>(null);
+  const bubble = useRef<HTMLDivElement>(null);
   if (m.type === "event") {
     const handover = m.meta?.kind === "needs_staff" || m.meta?.kind === "handover";
     return (
@@ -98,16 +131,31 @@ export function MessageBubble({ m, dir, onTeach, quoted, onReply, contactName }:
     : m.sender_type === "system" && !inbound ? "System" : null;
   const isMedia = ["image", "video", "audio", "document", "sticker"].includes(m.type);
   const canReply = !!onReply && !!m.wa_message_id && m.status !== "failed";
+  // Phone: slide a message to the right to reply to it, as in WhatsApp. The arrow button is for a mouse.
+  const move = (dx: number, animate: boolean) => { if (bubble.current) { bubble.current.style.transition = animate ? "transform 150ms ease-out" : "none"; bubble.current.style.transform = dx ? `translateX(${dx}px)` : ""; } };
+  const touch = canReply ? {
+    // Not from the very edge of the screen: that swipe belongs to the phone's Back gesture.
+    onTouchStart: (e: React.TouchEvent) => { const t = e.touches[0]; slide.current = t.clientX > 32 ? { x: t.clientX, y: t.clientY, dx: 0 } : null; },
+    onTouchMove: (e: React.TouchEvent) => {
+      const s = slide.current; if (!s) return;
+      const t = e.touches[0]; const dx = t.clientX - s.x, dy = Math.abs(t.clientY - s.y);
+      if (dy > 24 && s.dx < 16) { slide.current = null; move(0, true); return; }
+      s.dx = Math.max(0, Math.min(dx, 84));
+      if (s.dx > 10) move(s.dx, false);
+    },
+    onTouchEnd: () => { const s = slide.current; slide.current = null; move(0, true); if (s && s.dx >= 56) onReply!(m); },
+    onTouchCancel: () => { slide.current = null; move(0, true); },
+  } : {};
   const replyButton = canReply ? (
     <button type="button" aria-label="Reply to this message" title="Reply to this message" onClick={() => onReply!(m)}
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/80 text-muted shadow-sm hover:text-brand md:opacity-0 md:transition-opacity md:focus:opacity-100 md:group-hover:opacity-100">
+      className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/80 text-muted opacity-0 shadow-sm transition-opacity hover:text-brand focus:opacity-100 group-hover:opacity-100 md:flex">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 6 6v4" /></svg>
     </button>
   ) : null;
   return (
     <div id={`m-${m.id}`} className={cn("group flex max-w-[92%] scroll-mt-4 flex-col gap-1 md:max-w-[75%]", inbound ? "self-start" : "self-end items-end")}>
       {label ? <span className={cn("text-[11px] font-semibold", m.sender_type === "ai" ? "text-ai" : "text-muted")}>{label}</span> : null}
-      <div className={cn("flex min-w-0 max-w-full items-center gap-1.5", inbound ? "flex-row" : "flex-row-reverse")}>
+      <div ref={bubble} {...touch} className={cn("flex min-w-0 max-w-full items-center gap-1.5", inbound ? "flex-row" : "flex-row-reverse")}>
       <div className={cn("min-w-0 rounded-[10px] px-3 py-2.5 text-sm leading-normal", inbound ? "bg-white" : "bg-bubble-out", m.status === "failed" && "border border-danger")}>
         {quoted ? (
           <button type="button" title="Go to this message" onClick={() => document.getElementById(`m-${quoted.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}

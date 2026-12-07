@@ -211,7 +211,7 @@ async function agentForForm(companyId: string, form: EnquiryForm, tester: boolea
 }
 
 type RunResult = { decision: string; reason?: string; run_id?: string };
-type RunOpts = { claim?: boolean; depth?: number; lease?: { token: string; started: string } };
+type RunOpts = { claim?: boolean; depth?: number; lease?: { token: string; started: string }; /** Staff asked for a draft: write one, send nothing. */ forceDraft?: boolean };
 const LEASE_MS = 150_000;
 
 /**
@@ -267,7 +267,8 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   const tester = isTester(company.settings, conv.contact?.wa_id);
   // A new enquiry form starts a new enquiry: it goes to the agent of that package, and what the chat
   // held about the previous enquiry (travellers, dates, files already sent) no longer applies.
-  if (conv.holder_type !== "staff") {
+  // A draft asked for by staff never re-routes the chat or changes who holds it.
+  if (conv.holder_type !== "staff" && !opts.forceDraft) {
     const { data: recent } = await db().from("messages").select("id, body, created_at").eq("conversation_id", conversationId).eq("direction", "in").eq("is_internal_note", false).order("created_at", { ascending: false }).limit(5);
     const hit = (recent ?? []).map((m) => ({ m, form: parseEnquiryForm(m.body) })).find((x) => x.form);
     if (hit?.form && (conv.key_details as { enquiry_msg?: string } | null)?.enquiry_msg !== hit.m.id) {
@@ -284,6 +285,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   }
   const model = await modelFor(conv.company_id);
 
+  if (!conv.agent_id && opts.forceDraft) return { decision: "none", reason: "no_agent" };
   if (!conv.agent_id && conv.routing_state !== "routed") {
     const r = await route(conv, company, model);
     if (r !== "routed_agent") return { decision: r };
@@ -301,6 +303,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   // An agent in training only drafts, except for the owner's test numbers, where it answers so it can be tried on real WhatsApp.
   if (agent.status === "training") mode = tester && conv.holder_type === "ai" ? "auto" : mode === "auto" ? "assist" : mode;
   if (conv.holder_type !== "ai" && mode === "auto") mode = "assist"; // staff holds, or handed over: drafts only
+  if (opts.forceDraft && model && agent.status !== "resting") mode = "assist";
   if (mode === "off" || !model) return { decision: "none", reason: "agent_off" };
 
   // --- run ------------------------------------------------------------------

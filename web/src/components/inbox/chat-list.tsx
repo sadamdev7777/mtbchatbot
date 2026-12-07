@@ -7,6 +7,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { STAGES, type Conversation } from "@/lib/types";
 import { MobileBell } from "@/components/shell/app-shell";
 import { PhoneSetup } from "@/components/shell/phone-setup";
+import { isUnread, loadReads, previewSender, useReads } from "@/lib/reads";
 import { plainWa } from "@/lib/wa-format";
 import { labelStyle, cn, timeAgo, waitLabel, waitTone } from "@/lib/utils";
 
@@ -53,6 +54,8 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
   const [now, setNow] = useState(() => Date.now());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // What each tab showed last time, so going back to it is instant; the fresh list then replaces it.
+  const reads = useReads();
+  useEffect(() => { loadReads(me.member_id); }, [me.member_id]);
   const cache = useRef(new Map<string, Row[]>());
   const seq = useRef(0);
   const key = `${tab}|${JSON.stringify(f)}`;
@@ -191,6 +194,9 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
           const lastOut = (r as { last_outbound_at?: string | null }).last_outbound_at ?? null;
           const waiting = r.status !== "closed" && !!r.last_inbound_at && (!lastOut || r.last_inbound_at > lastOut);
           const waitedMin = waiting ? Math.max(0, Math.floor((now - Date.parse(r.last_inbound_at!)) / 60000)) : 0;
+          // New from the customer since this person last opened the chat.
+          const unread = selected !== r.id && r.status !== "closed" && isUnread(reads.get(r.id), r.last_inbound_at);
+          const from = previewSender(r.last_message_preview, r.last_inbound_at, r.last_message_at, me.display_name);
           const waitedText = waitedMin < 60 ? `${waitedMin}m` : waitedMin < 1440 ? `${Math.floor(waitedMin / 60)}h` : `${Math.floor(waitedMin / 1440)}d`;
           return (
             <li key={r.id}>
@@ -199,10 +205,13 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
                 <Avatar name={r.contact.name ?? r.contact.wa_id} light />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline justify-between gap-2">
-                    <span className={cn("truncate text-[15px] text-ink md:text-sm", waiting ? "font-bold" : "font-semibold")}>{r.contact.name ?? `+${r.contact.wa_id}`}</span>
-                    <span className="shrink-0 text-xs text-muted">{timeAgo(r.last_message_at, now)}</span>
+                    <span className={cn("truncate text-[15px] text-ink md:text-sm", unread || waiting ? "font-bold" : "font-semibold")}>{r.contact.name ?? `+${r.contact.wa_id}`}</span>
+                    <span className={cn("flex shrink-0 items-center gap-1.5 text-xs", unread ? "font-semibold text-brand" : "text-muted")}>
+                      {timeAgo(r.last_message_at, now)}
+                      {unread ? <span className="h-2.5 w-2.5 rounded-full bg-whatsapp" role="img" aria-label="New message" /> : null}
+                    </span>
                   </span>
-                  <span className={cn("mt-0.5 block truncate text-sm md:text-[13px]", waiting ? "font-semibold text-ink" : "text-muted")}>{plainWa(r.last_message_preview?.replace(/^\*[^*\n]+\*\n/, "") ?? "")}</span>
+                  <span className={cn("mt-0.5 block truncate text-sm md:text-[13px]", unread ? "font-semibold text-ink" : waiting ? "font-medium text-ink" : "text-muted")}>{from ? <span className="font-normal text-muted">{from}</span> : null}{plainWa(r.last_message_preview?.replace(/^\*[^*\n]+\*\n/, "") ?? "")}</span>
                   <span className="mt-1.5 flex flex-wrap gap-1">
                     {r.needs_staff ? <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-semibold", waitTone(r.needs_staff_since, now) === "lost" ? "bg-danger-soft text-danger" : "bg-warn-soft text-warn-ink")}>Needs staff · {waitLabel(r.needs_staff_since, now)}</span> : null}
                     {waiting && !r.needs_staff ? <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[11px] font-semibold text-brand-darker">Waiting {waitedText}</span> : null}
