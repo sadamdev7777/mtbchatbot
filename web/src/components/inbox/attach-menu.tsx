@@ -17,15 +17,27 @@ export function tourFromFile(name: string | null | undefined): string {
 }
 
 /** What staff read in the list, and the file name the customer receives. */
-export function describeItinerary(f: ItineraryFile): { title: string; detail: string; filename: string; mime: string } {
+export function describeItinerary(f: ItineraryFile): { title: string; detail: string; filename: string; mime: string; tour: string; dates: string[]; range: string } {
   const ext = (f.file_path.split(".").pop() ?? "pdf").toLowerCase();
   const dates = Array.isArray(f.applies_to) ? (f.applies_to as string[]).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort() : [];
   const tour = tourFromFile(f.file_name);
   const title = f.destination || tour || "Itinerary";
   const day = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-  const detail = dates.length ? `${tour} · ${dates.length} ${dates.length === 1 ? "date" : "dates"}, ${day(dates[0])}${dates.length > 1 ? ` to ${day(dates[dates.length - 1])}` : ""}` : "All dates";
+  const range = dates.length ? `${dates.length} ${dates.length === 1 ? "date" : "dates"}, ${day(dates[0])}${dates.length > 1 ? ` to ${day(dates[dates.length - 1])}` : ""}` : "All dates";
+  const detail = dates.length ? `${tour} · ${range}` : range;
   const clean = (dates.length && tour ? tour : title).replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
-  return { title, detail, filename: `${clean}.${ext}`, mime: MIME[ext] ?? "application/octet-stream" };
+  return { title, detail, filename: `${clean}.${ext}`, mime: MIME[ext] ?? "application/octet-stream", tour: dates.length ? tour : "", dates, range };
+}
+
+/** Dates grouped by month for reading at a glance: [["Mar 2027", ["24", "31"]], ["Apr 2027", ["7"]]]. */
+export function datesByMonth(dates: string[]): [string, string[]][] {
+  const out: [string, string[]][] = [];
+  for (const d of [...dates].sort()) {
+    const month = new Date(`${d}T00:00:00`).toLocaleDateString("en-GB", { month: "short", year: "numeric" });
+    const last = out[out.length - 1];
+    if (last && last[0] === month) last[1].push(String(Number(d.slice(8)))); else out.push([month, [String(Number(d.slice(8)))]]);
+  }
+  return out;
 }
 
 const Clip = ({ size }: { size: number }) => (
@@ -74,12 +86,13 @@ function ItineraryPicker({ onClose, onSend }: { onClose: () => void; onSend: (f:
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [open, setOpen] = useState<string[]>([]);
   useEffect(() => {
     supabaseBrowser().rpc("rpc_itinerary_files").then(({ data, error: e }) => { if (e) setError(e.message); setFiles((data ?? []) as ItineraryFile[]); });
   }, []);
   const shown = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return (files ?? []).map((f) => ({ f, d: describeItinerary(f) })).filter(({ d }) => { const hay = `${d.title} ${d.detail}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
+    return (files ?? []).map((f) => ({ f, d: describeItinerary(f) })).filter(({ d }) => { const hay = `${d.title} ${d.detail} ${datesByMonth(d.dates).map((m) => m[0]).join(" ")}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
   }, [files, q]);
   async function send(f: ItineraryFile) {
     setBusy(f.id); setError("");
@@ -95,15 +108,34 @@ function ItineraryPicker({ onClose, onSend }: { onClose: () => void; onSend: (f:
         {files === null ? <p className="py-6 text-center text-sm text-muted">Loading…</p> : null}
         {files && !shown.length ? <p className="py-6 text-center text-sm text-muted">{files.length ? `No itinerary matches "${q.trim()}".` : "No itinerary files yet. They are added on each AI agent's page."}</p> : null}
         <ul className="-mx-1 divide-y divide-line">
-          {shown.map(({ f, d }) => (
-            <li key={f.id} className="flex items-center gap-3 px-1 py-2.5">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-ink">{d.title}</p>
-                <p className="truncate text-xs text-muted">{d.detail}</p>
-              </div>
-              <Button size="sm" disabled={!!busy} onClick={() => send(f)}>{busy === f.id ? "Sending…" : "Send"}</Button>
-            </li>
-          ))}
+          {shown.map(({ f, d }) => {
+            const isOpen = open.includes(f.id);
+            return (
+              <li key={f.id} className="px-1 py-2.5">
+                <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-ink">{d.title}</p>
+                    {d.tour ? <p className="text-[13px] text-body">{d.tour}</p> : null}
+                    {d.dates.length ? (
+                      <button type="button" aria-expanded={isOpen} className="mt-0.5 text-left text-xs font-semibold text-brand underline-offset-2 hover:underline"
+                        onClick={() => setOpen(isOpen ? open.filter((x) => x !== f.id) : [...open, f.id])}>{d.range} · {isOpen ? "Hide dates" : "Show dates"}</button>
+                    ) : <p className="mt-0.5 text-xs text-muted">All dates of this package</p>}
+                  </div>
+                  <Button size="sm" disabled={!!busy} onClick={() => send(f)}>{busy === f.id ? "Sending…" : "Send"}</Button>
+                </div>
+                {isOpen ? (
+                  <dl className="mt-2 flex flex-col gap-1.5 rounded-lg bg-panel px-3 py-2.5">
+                    {datesByMonth(d.dates).map(([month, days]) => (
+                      <div key={month} className="flex gap-3 text-[13px]">
+                        <dt className="w-20 shrink-0 font-semibold text-ink">{month}</dt>
+                        <dd className="flex flex-wrap gap-1">{days.map((x) => <span key={x} className="min-w-7 rounded-md border border-line bg-white px-1.5 py-0.5 text-center tabular-nums text-body">{x}</span>)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
         <p className="text-xs text-muted">The file is sent to the customer as soon as you press Send. Anything typed in the reply box goes along as its caption.</p>
       </div>
