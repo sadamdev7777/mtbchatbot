@@ -21,7 +21,8 @@ self.addEventListener("push", (event) => {
   let data = { title: "MTB Inbox", body: "", url: "/inbox", tag: "mtb" };
   try { data = { ...data, ...event.data.json() }; } catch { /* plain text */ }
   event.waitUntil(self.registration.showNotification(data.title, {
-    body: data.body, tag: data.tag, data: { url: data.url }, icon: "/icons/icon-192.png", badge: "/icons/icon-192.png",
+    // One alert per chat (a newer one replaces the older), and it sounds again each time.
+    body: data.body, tag: data.tag, renotify: true, data: { url: data.url }, icon: "/icons/icon-192.png", badge: "/icons/icon-192.png",
   }));
 });
 
