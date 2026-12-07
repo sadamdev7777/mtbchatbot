@@ -21,7 +21,9 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   const [conv, setConv] = useState<Conv | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
-  useEffect(() => { setReplyTo(null); }, [id]);
+  // Replies just sent that WhatsApp has not confirmed yet: shown at once so sending feels instant.
+  const [pending, setPending] = useState<{ key: string; body: string; known: Set<string> }[]>([]);
+  useEffect(() => { setReplyTo(null); setPending([]); }, [id]);
   // "Tool: search_products …" lines are for debugging; staff see them only when they ask.
   const [showSteps, setShowSteps] = useState(false);
   useEffect(() => { try { setShowSteps(localStorage.getItem("mtb.showBotSteps") === "1"); } catch { /* storage unavailable */ } }, []);
@@ -83,7 +85,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
     return () => { sb.removeChannel(ch); clearInterval(t); };
   }, [id, sb, me.member_id, me.display_name, loadConv, loadMessages, loadLabels, loadDraft]);
 
-  useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [messages.length]);
+  useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [messages.length, pending.length]);
 
   if (!conv) return <div className="flex flex-1 items-center justify-center text-sm text-muted">Loading chat…</div>;
 
@@ -104,6 +106,8 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   }
 
   const byWa = new Map(messages.filter((x) => x.wa_message_id).map((x) => [x.wa_message_id as string, x]));
+  // A placeholder steps aside as soon as the real message arrives.
+  const sending = pending.filter((p) => !messages.some((x) => !p.known.has(x.id) && x.direction === "out" && (x.body ?? "").trimEnd().endsWith(p.body)));
   const withDays = messages.map((m, i) => ({ m, day: fmtDate(m.created_at), sep: i === 0 || fmtDate(messages[i - 1].created_at) !== fmtDate(m.created_at) }));
   return (
     // min-w-0: without it the one-line (truncated) header text sets a minimum width wider than a phone screen.
@@ -198,11 +202,21 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
                 quoted={m.reply_to_wa_id ? byWa.get(m.reply_to_wa_id) ?? null : null} onReply={heldByOther || conv.status === "closed" ? undefined : setReplyTo} />}
             </div>
           ))}
+          {sending.map((p) => (
+            <div key={p.key} className="flex max-w-[92%] flex-col items-end gap-1 self-end md:max-w-[75%]">
+              <div className="rounded-[10px] bg-bubble-out px-3 py-2.5 text-sm leading-normal opacity-70">
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{p.body}</p>
+                <p className="mt-1 text-right text-[11px] text-muted">Sending…</p>
+              </div>
+            </div>
+          ))}
           <div ref={bottom} />
         </div>
 
         <Composer conv={conv} dir={dir} locked={heldByOther} lockedBy={heldByOther ? holderName : undefined} windowOpen={windowOpen} windowLeftMs={remaining}
-          draft={draft} onOpenTemplates={() => setTplOpen(true)} onSent={() => { setReplyTo(null); loadConv(); loadDraft(); }}
+          draft={draft} onOpenTemplates={() => setTplOpen(true)} onSent={() => { loadConv(); loadDraft(); }}
+          onOptimistic={(p) => setPending((list) => [...list, { ...p, known: new Set(messages.map((x) => x.id)) }])}
+          onSettled={(key) => setPending((list) => list.filter((p) => p.key !== key))}
           replyTo={replyTo} replyToName={replyTo?.direction === "in" ? contact.name ?? "Customer" : "Us"} onCancelReply={() => setReplyTo(null)} />
       </section>
 
