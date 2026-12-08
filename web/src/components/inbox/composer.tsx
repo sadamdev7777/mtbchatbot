@@ -58,6 +58,13 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
     return dir.quickReplies.filter((q) => q.shortcut.toLowerCase().startsWith(k)).slice(0, 6);
   }, [text, mode, dir.quickReplies]);
 
+  // Phone buttons show the quick replies this person picks most on this device, then the rest in their usual order.
+  const [used, setUsed] = useState<Record<string, number>>({});
+  useEffect(() => { try { setUsed(JSON.parse(localStorage.getItem("mtb_quick_used") ?? "{}")); } catch { /* storage unavailable */ } }, []);
+  function countQuick(id: string) {
+    setUsed((u) => { const n = { ...u, [id]: (u[id] ?? 0) + 1 }; try { localStorage.setItem("mtb_quick_used", JSON.stringify(n)); } catch { /* storage unavailable */ } return n; });
+  }
+  const favourites = useMemo(() => [...dir.quickReplies].sort((a, b) => (used[b.id] ?? 0) - (used[a.id] ?? 0)).slice(0, 6), [dir.quickReplies, used]);
   const mentionQuery = mode === "note" ? text.match(/@(\w*)$/)?.[1] : undefined;
   const mentionList = mentionQuery !== undefined
     ? dir.members.filter((m) => m.status === "active" && m.display_name.toLowerCase().startsWith(mentionQuery.toLowerCase())).slice(0, 6) : [];
@@ -276,8 +283,8 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
       {/* Phone: the most used quick replies as buttons, since typing "/" on a phone keyboard is awkward. */}
       {mode === "reply" && !replyDisabled && !text && dir.quickReplies.length ? (
         <div className="-mx-3 flex gap-1.5 overflow-x-auto px-3 [scrollbar-width:none] md:hidden" aria-label="Quick replies">
-          {dir.quickReplies.slice(0, 6).map((q) => (
-            <button key={q.id} type="button" onClick={() => onType(q.body)} className="h-9 shrink-0 rounded-full border border-input bg-white px-3 text-[13px] font-medium text-body">/{q.shortcut}</button>
+          {favourites.map((q) => (
+            <button key={q.id} type="button" onClick={() => { countQuick(q.id); onType(q.body); }} className="h-9 shrink-0 rounded-full border border-input bg-white px-3 text-[13px] font-medium text-body">/{q.shortcut}</button>
           ))}
         </div>
       ) : null}
@@ -307,7 +314,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
         {quick.length ? (
           <ul className="absolute bottom-full left-0 z-10 mb-1 w-full rounded-lg border border-line bg-white shadow-lg" aria-label="Quick replies">
             {quick.map((q) => (
-              <li key={q.id}><button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-panel" onClick={() => setText(q.body)}>
+              <li key={q.id}><button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-panel" onClick={() => { countQuick(q.id); setText(q.body); }}>
                 <strong>/{q.shortcut}</strong> <span className="text-muted">{q.body.slice(0, 80)}</span></button></li>
             ))}
           </ul>

@@ -1,4 +1,5 @@
 "use client";
+import { GlobalSearch } from "@/components/shell/global-search";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -31,6 +32,7 @@ export function MoreScreen() {
 
   return (
     <div className="mx-auto flex max-w-xl flex-col gap-4 p-4">
+      {me.role !== "accounts" ? <GlobalSearch /> : null}
       <Card className="flex items-center gap-3 p-4">
         <Avatar name={me.display_name} size={44} />
         <div className="min-w-0 flex-1">

@@ -212,7 +212,7 @@ export function BroadcastApp() {
       </div>
       <Card className="overflow-x-auto">
         <CardHeader title="Past broadcasts" />
-        <table className="w-full min-w-[760px] text-left text-sm">
+        <table className="stack-sm w-full text-left text-sm md:min-w-[760px]">
           <thead className="border-b border-line bg-panel text-xs font-semibold text-muted">
             <tr><th className="px-4 py-3">Name</th><th className="px-3 py-3">Template</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">When</th><th className="px-3 py-3">Sent</th><th className="px-3 py-3">Read</th><th className="px-3 py-3">Replied</th><th className="px-3 py-3">Failed</th><th className="px-3 py-3" /></tr>
           </thead>

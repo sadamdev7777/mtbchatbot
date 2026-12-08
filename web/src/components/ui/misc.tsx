@@ -111,3 +111,12 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
     </button>
   );
 }
+
+/** Grey bars in place of content that is still loading, so a screen never sits empty with the word "Loading". */
+export function Skeleton({ rows = 3, className }: { rows?: number; className?: string }) {
+  return (
+    <div className={cn("flex flex-col gap-3", className)} role="status" aria-label="Loading">
+      {Array.from({ length: rows }, (_, i) => <div key={i} className="skeleton h-5" style={{ width: `${[92, 78, 85, 64, 88, 72][i % 6]}%` }} />)}
+    </div>
+  );
+}

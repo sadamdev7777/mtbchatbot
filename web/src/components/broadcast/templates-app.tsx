@@ -1,4 +1,5 @@
 "use client";
+import { ConfirmDelete } from "@/components/ui/confirm";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
@@ -40,8 +41,9 @@ export function TemplatesApp() {
     try { await callFunction("templates-sync", { action: "submit", template_id: t.id }); setMsg(`${t.name} was sent to Meta for review. Meta usually answers within a few hours; press "Check status now" to refresh.`); } catch (e) { setMsg((e as Error).message); }
     load();
   }
+  const [del, setDel] = useState<Template | null>(null);
   async function remove(t: Template) {
-    if (!confirm(`Delete template ${t.name}?`)) return;
+    setDel(null);
     const { error } = await sb.from("templates").delete().eq("id", t.id);
     setMsg(error ? (error.message.startsWith("template_in_use") ? `Can't delete: ${t.name} is used by ${t.used_by.join(", ")}.` : error.message) : `${t.name} deleted.`);
     load();
@@ -85,7 +87,7 @@ export function TemplatesApp() {
       </ol>
       {msg ? <p role="status" className="rounded-lg bg-panel px-3 py-2 text-sm">{msg}</p> : null}
       <Card className="overflow-x-auto">
-        <table className="w-full min-w-[800px] text-left text-sm">
+        <table className="stack-sm w-full text-left text-sm md:min-w-[800px]">
           <thead className="border-b border-line bg-panel text-xs font-semibold text-muted">
             <tr><th className="px-4 py-3">Name</th><th className="px-3 py-3">Category</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Used by</th><th className="px-3 py-3">Text</th><th className="px-3 py-3"><span className="sr-only">Actions</span></th></tr>
           </thead>
@@ -102,7 +104,7 @@ export function TemplatesApp() {
                   {admin ? (
                     <div className="flex gap-1">
                       {["DRAFT", "REJECTED", "SUGGESTED"].includes(t.status) ? <Button size="sm" onClick={() => submit(t)}>Submit to Meta</Button> : null}
-                      <Button size="sm" variant="ghost" onClick={() => remove(t)} disabled={t.used_by.length > 0} title={t.used_by.length ? "In use" : undefined}>Delete</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setDel(t)} disabled={t.used_by.length > 0} title={t.used_by.length ? "In use" : undefined}>Delete</Button>
                     </div>
                   ) : null}
                 </td>
@@ -144,6 +146,11 @@ export function TemplatesApp() {
           </div>
         </form>
       </Card>
+      ) : null}
+      {del ? (
+        <ConfirmDelete title={`Delete the template "${del.name}"?`} action="Delete template" onCancel={() => setDel(null)} onConfirm={() => remove(del)}>
+          <p>It can no longer be sent from MTB Inbox. If Meta has already approved it, it stays in your Meta account until removed there.</p>
+        </ConfirmDelete>
       ) : null}
     </div>
   );

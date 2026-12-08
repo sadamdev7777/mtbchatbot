@@ -87,7 +87,8 @@ function LoginForm() {
       </label>
       {error ? <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p> : null}
       <Button type="submit" size="lg" disabled={busy}>{busy ? "Logging in…" : "Log in"}</Button>
-      <p className="text-xs text-muted">New staff? Ask your admin to send an invite from Settings › Staff.</p>
+      <p className="text-xs text-muted"><strong className="font-semibold text-body">Forgot your password?</strong> Ask your owner or admin to set a new one for you in Settings › Staff › Edit. No reset email is sent.</p>
+      <p className="text-xs text-muted">New staff? Ask your admin to add you in Settings › Staff.</p>
       <p className="text-xs text-muted">You stay signed in on this device until you log out. To have the password filled in for you, let your phone or browser save it when it asks.</p>
     </form>
   );

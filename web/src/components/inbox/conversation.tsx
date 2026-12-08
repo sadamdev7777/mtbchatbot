@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { isWindowOpen, windowRemainingMs } from "@core/time.ts";
 import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
@@ -117,6 +117,25 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   }, [id, sb, me.member_id, me.display_name, loadConv, loadMessages, loadLabels, loadDraft]);
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [messages.length, pending.length]);
+  // Search inside this chat: step through the messages that contain the words, newest first.
+  const [find, setFind] = useState<string | null>(null);
+  const [findAt, setFindAt] = useState(0);
+  const found = useMemo(() => {
+    const q = (find ?? "").trim().toLowerCase();
+    if (q.length < 2) return [] as string[];
+    return messages.filter((x) => x.type !== "tool" && x.type !== "event" && (x.body ?? "").toLowerCase().includes(q)).map((x) => x.id).reverse();
+  }, [find, messages]);
+  useEffect(() => { setFindAt(0); }, [find]);
+  useEffect(() => { setFind(null); }, [id]);
+  useEffect(() => {
+    const target = found[findAt];
+    if (!target) return;
+    const el = document.getElementById(`m-${target}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.classList.add("rounded-xl", "ring-2", "ring-orange", "ring-offset-2");
+    return () => el.classList.remove("rounded-xl", "ring-2", "ring-orange", "ring-offset-2");
+  }, [found, findAt]);
   // Far from the newest message: offer a way straight back down.
   const [away, setAway] = useState(false);
   const onScroll = (e: React.UIEvent<HTMLDivElement>) => { const el = e.currentTarget; setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 400); };
@@ -187,6 +206,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
                 {conv.holder_type !== "staff" || heldByOther ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_take_over", { p_conv: conv.id }))}>Take over</button> : null}
                 {conv.agent_id && (iHold || conv.holder_type === "none") ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_return_to_bot", { p_conv: conv.id }))}>Return to bot</button> : null}
                 <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => setAssignOpen(true))}>Assign</button>
+                <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => setFind(""))}>Search in chat</button>
                 {conv.status === "closed"
                   ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_reopen", { p_conv: conv.id }))}>Reopen chat</button>
                   : <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_close", { p_conv: conv.id }))}>Close chat</button>}
@@ -222,6 +242,9 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
             {/* Also when nobody holds it (e.g. the bot handed over with Needs staff): give it back to the bot. */}
             {conv.agent_id && (iHold || conv.holder_type === "none") ? <Button variant="secondary" onClick={() => act("rpc_return_to_bot", { p_conv: conv.id })}>Return to bot</Button> : null}
             <Button variant="secondary" onClick={() => setAssignOpen(true)}>Assign</Button>
+            <Button variant="secondary" aria-label="Search in this chat" title="Search in this chat" className="w-10 px-0" onClick={() => setFind(find === null ? "" : null)}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.500-3.500" /></svg>
+            </Button>
             {conv.status === "closed"
               ? <Button variant="secondary" onClick={() => act("rpc_reopen", { p_conv: conv.id })}>Reopen</Button>
               : <Button variant="secondary" onClick={() => act("rpc_close", { p_conv: conv.id })}>Close chat</Button>}
@@ -250,6 +273,17 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
         ) : null}
         {error ? <p role="alert" className="bg-danger-soft px-5 py-2 text-sm text-danger">{error}</p> : null}
 
+        {find !== null ? (
+          <div className="flex items-center gap-2 border-b border-line bg-white px-3 py-2">
+            <input autoFocus type="search" aria-label="Search in this chat" placeholder="Search in this chat" value={find} onChange={(e) => setFind(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && found.length) setFindAt((findAt + 1) % found.length); if (e.key === "Escape") setFind(null); }}
+              className="h-9 min-w-0 flex-1 rounded-lg border border-input px-3 text-sm outline-none focus:border-brand" />
+            <span className="shrink-0 text-xs text-muted" aria-live="polite">{find.trim().length < 2 ? "" : found.length ? `${findAt + 1} of ${found.length}` : "No match"}</span>
+            <button type="button" aria-label="Older match" disabled={found.length < 2} onClick={() => setFindAt((findAt + 1) % found.length)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-input disabled:opacity-40">↑</button>
+            <button type="button" aria-label="Newer match" disabled={found.length < 2} onClick={() => setFindAt((findAt - 1 + found.length) % found.length)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-input disabled:opacity-40">↓</button>
+            <button type="button" aria-label="Close search" onClick={() => setFind(null)} className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-chip">✕</button>
+          </div>
+        ) : null}
         <div className="relative flex min-h-0 flex-1 flex-col">
         <div onScroll={onScroll} className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-4 md:p-5" aria-live="polite">
           {messages.some((m) => m.type === "tool") ? (

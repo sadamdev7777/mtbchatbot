@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
-import { Card, CardHeader } from "@/components/ui/misc";
+import { Card, CardHeader, Skeleton } from "@/components/ui/misc";
 import { useDirectory } from "@/lib/directory";
 import { callFunction } from "@/lib/functions";
 import type { PackageSummary } from "@/lib/packages";
@@ -190,7 +190,7 @@ export function ItineraryReview({ id }: { id: string }) {
     load();
   }
 
-  if (!it || !dir) return <div className="p-8 text-sm text-muted">Loading…</div>;
+  if (!it || !dir) return <Skeleton rows={6} className="p-6 md:p-8" />;
   const answered = qs.filter((q) => (answers[q.id] ?? "").trim()).length;
   const ex = it.extracted ?? { days: [] };
   const steps = ["Upload", "Claude reads", `Answer questions (${answered}/${qs.length})`, "Review & activate"];

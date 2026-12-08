@@ -1,4 +1,5 @@
 "use client";
+import { Skeleton } from "@/components/ui/misc";
 import { useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { downloadMedia, mediaFileName, openMedia } from "@/lib/media";
@@ -22,7 +23,7 @@ export function ContactFiles({ contactId, compact = false, refreshKey }: { conta
       .then(({ data, error }) => { if (!off) { setRows((data ?? []) as unknown as FileRow[]); setMsg(error?.message ?? ""); } });
     return () => { off = true; };
   }, [contactId, refreshKey]);
-  if (rows === null) return <p className={cn("text-sm text-muted", !compact && "p-5")}>Loading…</p>;
+  if (rows === null) return <Skeleton rows={compact ? 2 : 3} className={compact ? "" : "p-5"} />;
   if (!rows.length) return <p className={cn("text-muted", compact ? "text-[13px]" : "p-5 text-sm")}>{msg || "Nothing yet. Documents and photos the customer sends appear here."}</p>;
   const limit = compact ? 4 : 12;
   const shown = all ? rows : rows.slice(0, limit);
