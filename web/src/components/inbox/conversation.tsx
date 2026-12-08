@@ -10,6 +10,7 @@ import { cn, fmtDate, waitLabel, waitTone } from "@/lib/utils";
 import { AssignDialog } from "./assign-dialog";
 import { Composer } from "./composer";
 import { CustomerPanel } from "./customer-panel";
+import { ShareChatDialog } from "./share-chat";
 import { belongsToHandover, HandoverCard, isHandover, MessageBubble } from "./message-bubble";
 import { useNotifications } from "@/components/shell/notifications-provider";
 import { clearAutoOpened, markRead, wasAutoOpened } from "@/lib/reads";
@@ -118,6 +119,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [messages.length, pending.length]);
   // Search inside this chat: step through the messages that contain the words, newest first.
+  const [shareOpen, setShareOpen] = useState(false);
   const [find, setFind] = useState<string | null>(null);
   const [findAt, setFindAt] = useState(0);
   const found = useMemo(() => {
@@ -215,6 +217,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
                 {conv.agent_id && (iHold || conv.holder_type === "none") ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_return_to_bot", { p_conv: conv.id }))}>Return to bot</button> : null}
                 <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => setAssignOpen(true))}>Assign</button>
                 <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => setFind(""))}>Search in chat</button>
+                {me.role !== "accounts" ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => setShareOpen(true))}>Share this chat</button> : null}
                 {conv.status === "closed"
                   ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_reopen", { p_conv: conv.id }))}>Reopen chat</button>
                   : <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_close", { p_conv: conv.id }))}>Close chat</button>}
@@ -253,6 +256,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
             <Button variant="secondary" aria-label="Search in this chat" title="Search in this chat" className="w-10 px-0" onClick={() => setFind(find === null ? "" : null)}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.500-3.500" /></svg>
             </Button>
+            {me.role !== "accounts" ? <Button variant="secondary" onClick={() => setShareOpen(true)}>Share</Button> : null}
             {conv.status === "closed"
               ? <Button variant="secondary" onClick={() => act("rpc_reopen", { p_conv: conv.id })}>Reopen</Button>
               : <Button variant="secondary" onClick={() => act("rpc_close", { p_conv: conv.id })}>Close chat</Button>}
@@ -331,6 +335,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
           replyTo={replyTo} replyToName={replyTo?.direction === "in" ? contact.name ?? "Customer" : "Us"} onCancelReply={() => setReplyTo(null)} />
       </section>
 
+      {shareOpen ? <ShareChatDialog conversationId={conv.id} customer={contact.name ?? "pelanggan"} onClose={() => setShareOpen(false)} /> : null}
       {teach ? <TeachDialog m={teach} messages={messages} dir={dir} agentId={conv?.agent_id ?? null} onClose={() => setTeach(null)} /> : null}
       <div className={cn("w-80 shrink-0", panelOpen ? "fixed inset-0 z-40 w-full bg-white xl:static xl:w-80" : "hidden xl:block")}>
         {panelOpen ? <div className="flex justify-end border-b border-line p-2 xl:hidden"><Button variant="ghost" onClick={() => setPanelOpen(false)}>Close</Button></div> : null}
