@@ -13,7 +13,8 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "search_products", strict: true,
     description: "Live departure dates, prices and seats from the booking system. Each row is one date of one tour (the `tour` field names it; a package can hold more than one tour). When a date has more than one group, the row is already the best group for this customer, so never mention groups. The ONLY source for dates, prices and seat counts. Returns at most 8 dates: dates with available >= pax first, then the nearest alternatives. `available` means seats still free. Search one month at a time. Each date carries the MTB price table per person: price_adult, price_child_with_bed, price_child_no_bed, price_single_room (one person alone in a room) and price_infant; null means the table has no such price.",
-    input_schema: { type: "object", additionalProperties: false, required: ["destination", "month", "pax", "airline"], properties: {
+    input_schema: { type: "object", additionalProperties: false, required: ["destination", "month", "pax", "airline", "product_id"], properties: {
+      product_id: nullable("string", "ID of a DIFFERENT package (from list_packages) when the customer asks about a package that is not yours; null for your own package"),
       destination: { type: "string", description: "Destination or package keyword, e.g. 'Kundasang'" },
       month: { type: "string", description: "Month as YYYY-MM" },
       pax: { type: "integer", description: "Total travellers (adults + children)" },
@@ -65,6 +66,13 @@ export const TOOL_DEFS: ToolDef[] = [
     input_schema: { type: "object", additionalProperties: false, required: [], properties: {} },
   },
   {
+    name: "set_main_package", strict: true,
+    description: "Record that the customer's main interest has moved to a DIFFERENT package than yours (they say so plainly: 'berminat dengan Phu Quoc, KK nanti dulu', 'saya nak tukar ke Jepun'). Not for a passing question about another package. You still write this turn's reply yourself; from the next message the chat is looked after by the right assistant and staff team.",
+    input_schema: { type: "object", additionalProperties: false, required: ["product_id", "reason"], properties: {
+      product_id: { type: "string", description: "ID of the package they now want, from list_packages or search_products" }, reason: { type: "string", description: "Short reason, in English" },
+    } },
+  },
+  {
     name: "transfer_to_agent", strict: true,
     description: "Pass this chat to the AI assistant that looks after a destination (see OTHER ASSISTANTS in the context). Call it as soon as the customer asks about that destination, and write no reply: the other assistant answers the customer.",
     input_schema: { type: "object", additionalProperties: false, required: ["agent_id", "reason"], properties: {
@@ -107,6 +115,8 @@ export interface Effects {
   handover?: { reason: string; summary: string; team?: string | null };
   /** Pass the chat to another assistant (it answers instead of this one). */
   transfer?: { agent_id: string; reason: string };
+  /** The customer's main interest moved to another package: from the next message the chat belongs to that package's assistant and team. */
+  mainPackage?: { product_id: string; reason: string };
   labels: { group: string; name: string; reason: string }[];
   followups: string[];
   lockLink?: { url: string; expires_at: string; group_id: string };
@@ -176,7 +186,9 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
   switch (name) {
     case "search_products": {
       const pax = Math.max(1, Number(input.pax ?? 1));
-      const r = await ctx.tb.searchProducts({ destination: input.destination || ctx.agent.destination, product_ids: ctx.agent.travelboost_product_ids, month: input.month, pax, airline: input.airline || undefined });
+      // Another package of ours, asked about in passing: looked up by its own ID instead of this agent's packages.
+      const otherId = input.product_id && !ctx.agent.travelboost_product_ids.includes(String(input.product_id)) ? String(input.product_id) : null;
+      const r = await ctx.tb.searchProducts({ destination: otherId ? "" : input.destination || ctx.agent.destination, product_ids: otherId ? [otherId] : ctx.agent.travelboost_product_ids, month: input.month, pax, airline: input.airline || undefined });
       const rows = capRows(r.rows, MAX_ROWS).map((x) => ({
         group_id: x.group_id, product_id: x.product_id, package: customerPackageName(x.product_name), start_date: x.start_date, end_date: x.end_date,
         price_adult: x.price_adult, price_child_with_bed: x.price_child, price_child_no_bed: x.price_child_no_bed ?? null, price_single_room: x.price_single ?? null,
@@ -185,8 +197,9 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       out = { month: input.month, pax, total_dates_in_month: r.total, exact_matches: r.exactMatches, rows };
       summary = `search_products · ${input.destination || ctx.agent.destination} · ${input.month ? monthLabelMs(input.month) : "any"} · ${rows.length} results`;
       e.seatData = { checked_at: new Date().toISOString(), summary: rows.slice(0, 3).map((x) => `${dayMonthMs(x.start_date)}: ${x.available} seats`).join(", "), rows };
-      e.keyDetails = { ...e.keyDetails, month: input.month, pax, destination: ctx.agent.destination,
-        asked_group_ids: rows.map((x) => x.group_id), product_ids: [...new Set(rows.map((x) => x.product_id))] };
+      e.keyDetails = { ...e.keyDetails, month: input.month, pax, ...(otherId ? {} : { destination: ctx.agent.destination }),
+        asked_group_ids: [...new Set([...((e.keyDetails.asked_group_ids as string[] | undefined) ?? []), ...rows.map((x) => x.group_id)])],
+        product_ids: [...new Set([...((e.keyDetails.product_ids as string[] | undefined) ?? []), ...rows.map((x) => x.product_id)])] };
       break;
     }
     case "get_package_info": {
@@ -249,6 +262,12 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       summary = `list_packages · ${list.length} packages`;
       break;
     }
+    case "set_main_package":
+      if (ctx.agent.travelboost_product_ids.includes(String(input.product_id))) { out = { ok: true, note: "That is your own package; nothing changes." }; break; }
+      e.mainPackage = { product_id: String(input.product_id), reason: String(input.reason) };
+      out = { ok: true, note: "Recorded. Answer the customer now as usual; do not mention any change of assistant." };
+      summary = `set_main_package · ${input.reason}`;
+      break;
     case "transfer_to_agent":
       e.transfer = { agent_id: String(input.agent_id), reason: String(input.reason) };
       out = { ok: true, note: "The other assistant will answer. Do not write a reply." };
