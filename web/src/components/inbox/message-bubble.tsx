@@ -172,6 +172,7 @@ export function MessageBubble({ m, dir, onTeach, quoted, onReply, contactName }:
           </button>
         ) : null}
         {canReply ? <button type="button" role="menuitem" className={item} onClick={() => { setMenu(false); onReply!(m); }}><span aria-hidden>↩️</span>Reply</button> : null}
+        {onTeach && !inbound && m.type === "text" && m.sender_type === "staff" && m.status !== "failed" ? <button type="button" role="menuitem" className={item} onClick={() => { setMenu(false); onTeach(m); }}><span aria-hidden>🎓</span>Teach the bot this reply</button> : null}
         {m.media_path ? <button type="button" role="menuitem" className={item} onClick={async () => { setMenu(false); await downloadMedia(m.media_path!, mediaFileName(m)); }}><span aria-hidden>⬇️</span>Download</button> : null}
         <button type="button" role="menuitem" className={cn(item, "border-t border-line text-muted")} onClick={() => setMenu(false)}>Cancel</button>
       </div>
@@ -208,8 +209,9 @@ export function MessageBubble({ m, dir, onTeach, quoted, onReply, contactName }:
       {replyButton}
       </div>
       {/* Turn a real reply into a lesson: a bot reply that should have been different, or a staff reply worth copying. */}
-      {onTeach && !inbound && m.type === "text" && (m.sender_type === "ai" || m.sender_type === "staff") && m.status !== "failed" ? (
-        <button type="button" onClick={() => onTeach(m)} className="text-[11px] font-semibold text-ai underline-offset-2 hover:underline">{m.sender_type === "ai" ? "Teach a better reply" : "Teach the bot this reply"}</button>
+      {/* Only under the bot's own replies. A staff reply can still be taught from its press-and-hold menu. */}
+      {onTeach && !inbound && m.type === "text" && m.sender_type === "ai" && m.status !== "failed" ? (
+        <button type="button" onClick={() => onTeach(m)} className="text-[11px] font-semibold text-ai underline-offset-2 hover:underline">Teach a better reply</button>
       ) : null}
       {m.status === "failed" ? (
         <p role="alert" className="text-xs font-semibold text-danger">
