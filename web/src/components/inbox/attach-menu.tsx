@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { callFunction } from "@/lib/functions";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
-export interface ItineraryFile { id: string; destination: string; file_name: string | null; file_path: string; applies_to: unknown }
+export interface ItineraryFile { id: string; destination: string; file_name: string | null; file_path: string; applies_to: unknown; product_id?: string | null; country?: string | null }
 
 const MIME: Record<string, string> = { pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" };
 
@@ -121,13 +122,22 @@ function ItineraryPicker({ onClose, onSend }: { onClose: () => void; onSend: (f:
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string[]>([]);
+  // The package's own tour name from TravelCRM ("5H4M Alishan Taipei"), for files that cover every date of a package.
+  const [tours, setTours] = useState<Record<string, string[]>>({});
+  useEffect(() => { callFunction<{ tours?: Record<string, string[]> }>("tb-webhook", { action: "packages" }).then((r) => setTours(r.tours ?? {})).catch(() => {}); }, []);
   useEffect(() => {
-    supabaseBrowser().rpc("rpc_itinerary_files").then(({ data, error: e }) => { if (e) setError(e.message); setFiles(((data ?? []) as ItineraryFile[]).filter((f) => isCurrent(f))); });
+    supabaseBrowser().rpc("rpc_itinerary_files_v2").then(({ data, error: e }) => { if (e) setError(e.message); setFiles(((data ?? []) as ItineraryFile[]).filter((f) => isCurrent(f))); });
   }, []);
   const shown = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return (files ?? []).map((f) => ({ f, d: describeItinerary(f), c: countryOf(f.destination, f.file_name) })).filter(({ d, c }) => { const hay = `${d.title} ${d.detail} ${c.words} ${datesByMonth(d.dates).map((m) => m[0]).join(" ")}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
-  }, [files, q]);
+    return (files ?? []).map((f) => {
+      const d = describeItinerary(f);
+      const c = countryOf(f.destination, f.file_name);
+      // One file for the whole package: name it after the package's tour in TravelCRM.
+      const pkg = d.tour ? "" : (tours[f.product_id ?? ""] ?? []).map((t) => tourFromFile(t)).filter(Boolean).slice(0, 2).join(" / ");
+      return { f, d, c: c.name ? c : { name: f.country && !/overseas|general/i.test(f.country) ? f.country : "", words: (f.country ?? "").toLowerCase() }, pkg };
+    }).filter(({ d, c, pkg }) => { const hay = `${d.title} ${d.detail} ${pkg} ${c.words} ${datesByMonth(d.dates).map((m) => m[0]).join(" ")}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
+  }, [files, q, tours]);
   async function send(f: ItineraryFile) {
     setBusy(f.id); setError("");
     const problem = await onSend(f);
@@ -142,14 +152,14 @@ function ItineraryPicker({ onClose, onSend }: { onClose: () => void; onSend: (f:
         {files === null ? <Skeleton rows={5} className="py-2" /> : null}
         {files && !shown.length ? <p className="py-6 text-center text-sm text-muted">{files.length ? `No itinerary matches "${q.trim()}".` : "No itinerary files yet. They are added on each AI agent's page."}</p> : null}
         <ul className="-mx-1 divide-y divide-line">
-          {shown.map(({ f, d, c }) => {
+          {shown.map(({ f, d, c, pkg }) => {
             const isOpen = open.includes(f.id);
             return (
               <li key={f.id} className="px-1 py-2.5">
                 <div className="flex items-center gap-3">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-ink">{d.title}{c.name ? <span className="ml-2 rounded bg-chip px-1.5 py-0.5 align-middle text-[11px] font-medium text-body">{c.name}</span> : null}</p>
-                    {d.tour ? <p className="text-[13px] text-body">{d.tour}</p> : null}
+                    {d.tour || pkg ? <p className="text-[13px] text-body">{d.tour || pkg}</p> : null}
                     {d.dates.length ? (
                       <button type="button" aria-expanded={isOpen} className="mt-0.5 text-left text-xs font-semibold text-brand underline-offset-2 hover:underline"
                         onClick={() => setOpen(isOpen ? open.filter((x) => x !== f.id) : [...open, f.id])}>{d.range} · {isOpen ? "Hide dates" : "Show dates"}</button>
