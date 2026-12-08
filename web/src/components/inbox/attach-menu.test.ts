@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { datesByMonth, describeItinerary, tourFromFile } from "./attach-menu";
+import { countryOf, datesByMonth, describeItinerary, isCurrent, tourFromFile } from "./attach-menu";
 
 describe("itinerary picker labels", () => {
   it("reads the tour out of a file name", () => {
@@ -18,5 +18,21 @@ describe("itinerary picker labels", () => {
   });
   it("groups the dates by month", () => {
     expect(datesByMonth(["2027-04-07", "2027-03-31", "2027-03-24"])).toEqual([["Mar 2027", ["24", "31"]], ["Apr 2027", ["7"]]]);
+  });
+  it("finds a package by its country in Malay or English", () => {
+    expect(countryOf("Osaka & Tokyo").name).toBe("Japan");
+    expect(countryOf("Osaka & Tokyo").words).toContain("jepun");
+    expect(countryOf("Guilin & Yangshuo").words).toContain("cina");
+    expect(countryOf("Spain, Morocco & Portugal").words).toMatch(/sepanyol.*|eropah/);
+    expect(countryOf("KK Kundasang").name).toBe("Malaysia");
+    expect(countryOf("Kashmir & Taj Mahal").name).toBe("India");
+  });
+  it("offers only itineraries for 2027 onward", () => {
+    const f = (applies_to: unknown, file_name: string) => ({ id: "x", destination: "A", file_name, file_path: "p.pdf", applies_to });
+    expect(isCurrent(f(["2026-11-01", "2026-12-20"], "A_2026-11-01.pdf"))).toBe(false);
+    expect(isCurrent(f(["2026-12-20", "2027-01-09"], "A_2026-12-20.pdf"))).toBe(true);
+    expect(isCurrent(f("all", "SABAH_4H3M-KK--KUNDASANG-2026-2027.pdf"))).toBe(true);
+    expect(isCurrent(f("all", "Bali_2026-05-01.pdf"))).toBe(false);
+    expect(isCurrent(f("all", "itinerary.pdf"))).toBe(true);
   });
 });

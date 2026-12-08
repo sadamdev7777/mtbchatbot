@@ -17,6 +17,39 @@ export function tourFromFile(name: string | null | undefined): string {
   return t.split(" ").map((w) => /^\d+H\d+M$/i.test(w) ? w.toUpperCase() : w === w.toUpperCase() && w.length > 3 ? w.charAt(0) + w.slice(1).toLowerCase() : w).join(" ");
 }
 
+/** Country of a package, worked out from the places in its name, with the words staff type in Malay or English. */
+const COUNTRIES: { name: string; words: string; places: RegExp }[] = [
+  { name: "Japan", words: "japan jepun", places: /osaka|tokyo|kyoto|nara|fuji|hakone|hokkaido|japan|jepun/i },
+  { name: "China", words: "china cina tiongkok", places: /beijing|harbin|mongolia|chengdu|sichuan|china|guangzhou|guilin|yangshuo|shanghai|shenzhen|xian|yunnan|kunming|lijiang|zhangjiajie/i },
+  { name: "Korea", words: "korea korea selatan south korea", places: /jeju|seoul|korea|busan/i },
+  { name: "Taiwan", words: "taiwan", places: /taiwan|taipei|alishan/i },
+  { name: "Turkiye", words: "turkiye turki turkey", places: /turkiye|turki|turkey|istanbul|cappadocia/i },
+  { name: "Vietnam", words: "vietnam", places: /da nang|hoi an|dalat|ho chi minh|hanoi|sapa|halong|ha long|phu quoc|vietnam/i },
+  { name: "Indonesia", words: "indonesia", places: /bali|jakarta|bandung|labuan bajo|komodo|surabaya|bromo|indonesia|medan|lombok/i },
+  { name: "India", words: "india", places: /kashmir|taj mahal|india/i },
+  { name: "Kazakhstan", words: "kazakhstan asia tengah central asia", places: /kazakhstan|almaty/i },
+  { name: "New Zealand", words: "new zealand nz", places: /new zealand/i },
+  { name: "Russia", words: "russia rusia europe eropah", places: /russia|moscow/i },
+  { name: "Europe", words: "europe eropah", places: /balkan|italy|switzerland|spain|portugal|europe|eropah|paris|london/i },
+  { name: "Morocco", words: "morocco maghribi", places: /morocco/i },
+  { name: "Malaysia", words: "malaysia sabah borneo", places: /kundasang|\bkk\b|kota kinabalu|semporna|mabul|sipadan|sabah/i },
+];
+const ALSO: [RegExp, string][] = [[/italy/i, "itali"], [/spain/i, "sepanyol"], [/switzerland/i, "swiss"], [/portugal/i, "portugis"]];
+export function countryOf(destination: string, fileName?: string | null): { name: string; words: string } {
+  const text = `${destination} ${fileName ?? ""}`.replace(/_/g, " ");
+  const hits = COUNTRIES.filter((c) => c.places.test(text));
+  const extra = ALSO.filter(([re]) => re.test(text)).map(([, w]) => w);
+  return { name: hits[0]?.name ?? "", words: [...hits.map((c) => `${c.name} ${c.words}`), ...extra].join(" ").toLowerCase() };
+}
+
+/** Only itineraries for 2027 onward are offered: by the dates a file covers, or the year in its name when it covers every date. */
+export function isCurrent(f: ItineraryFile, fromYear = 2027): boolean {
+  const dates = Array.isArray(f.applies_to) ? (f.applies_to as string[]).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)) : [];
+  if (dates.length) return dates.some((d) => Number(d.slice(0, 4)) >= fromYear);
+  const years = [...String(f.file_name ?? "").matchAll(/20\d\d/g)].map((m) => Number(m[0]));
+  return !years.length || years.some((y) => y >= fromYear);
+}
+
 /** What staff read in the list, and the file name the customer receives. */
 export function describeItinerary(f: ItineraryFile): { title: string; detail: string; filename: string; mime: string; tour: string; dates: string[]; range: string } {
   const ext = (f.file_path.split(".").pop() ?? "pdf").toLowerCase();
@@ -89,11 +122,11 @@ function ItineraryPicker({ onClose, onSend }: { onClose: () => void; onSend: (f:
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string[]>([]);
   useEffect(() => {
-    supabaseBrowser().rpc("rpc_itinerary_files").then(({ data, error: e }) => { if (e) setError(e.message); setFiles((data ?? []) as ItineraryFile[]); });
+    supabaseBrowser().rpc("rpc_itinerary_files").then(({ data, error: e }) => { if (e) setError(e.message); setFiles(((data ?? []) as ItineraryFile[]).filter((f) => isCurrent(f))); });
   }, []);
   const shown = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return (files ?? []).map((f) => ({ f, d: describeItinerary(f) })).filter(({ d }) => { const hay = `${d.title} ${d.detail} ${datesByMonth(d.dates).map((m) => m[0]).join(" ")}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
+    return (files ?? []).map((f) => ({ f, d: describeItinerary(f), c: countryOf(f.destination, f.file_name) })).filter(({ d, c }) => { const hay = `${d.title} ${d.detail} ${c.words} ${datesByMonth(d.dates).map((m) => m[0]).join(" ")}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
   }, [files, q]);
   async function send(f: ItineraryFile) {
     setBusy(f.id); setError("");
@@ -104,18 +137,18 @@ function ItineraryPicker({ onClose, onSend }: { onClose: () => void; onSend: (f:
   return (
     <Dialog open onClose={onClose} title="Send an itinerary">
       <div className="flex flex-col gap-3">
-        <Input autoFocus type="search" aria-label="Search itineraries" placeholder="Search a package, e.g. Guilin" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input autoFocus type="search" aria-label="Search itineraries" placeholder="Search a package or country, e.g. Guilin, Jepun" value={q} onChange={(e) => setQ(e.target.value)} />
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
         {files === null ? <Skeleton rows={5} className="py-2" /> : null}
         {files && !shown.length ? <p className="py-6 text-center text-sm text-muted">{files.length ? `No itinerary matches "${q.trim()}".` : "No itinerary files yet. They are added on each AI agent's page."}</p> : null}
         <ul className="-mx-1 divide-y divide-line">
-          {shown.map(({ f, d }) => {
+          {shown.map(({ f, d, c }) => {
             const isOpen = open.includes(f.id);
             return (
               <li key={f.id} className="px-1 py-2.5">
                 <div className="flex items-center gap-3">
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-ink">{d.title}</p>
+                    <p className="text-sm font-semibold text-ink">{d.title}{c.name ? <span className="ml-2 rounded bg-chip px-1.5 py-0.5 align-middle text-[11px] font-medium text-body">{c.name}</span> : null}</p>
                     {d.tour ? <p className="text-[13px] text-body">{d.tour}</p> : null}
                     {d.dates.length ? (
                       <button type="button" aria-expanded={isOpen} className="mt-0.5 text-left text-xs font-semibold text-brand underline-offset-2 hover:underline"
