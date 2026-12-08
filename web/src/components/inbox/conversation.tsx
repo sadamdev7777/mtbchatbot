@@ -18,6 +18,23 @@ import { PhoneLink } from "@/components/ui/phone-link";
 import { TeachDialog } from "./teach-dialog";
 import { TemplatePicker } from "./template-picker";
 
+/** Call the customer, or open them in WhatsApp, straight from the top of the chat. */
+function ContactActions({ waId, small = false }: { waId: string; small?: boolean }) {
+  const digits = waId.replace(/\D/g, "");
+  const box = small ? "h-7 w-7" : "h-11 w-9";
+  const size = small ? 16 : 20;
+  return (
+    <>
+      <a href={`tel:+${digits}`} aria-label="Call the customer" title="Call" className={`flex ${box} items-center justify-center rounded-lg text-brand hover:bg-chip`}>
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.300-1.300a2 2 0 0 1 2.1-.4c.9.3 1.800.6 2.800.7a2 2 0 0 1 1.700 2z" /></svg>
+      </a>
+      <a href={`https://wa.me/${digits}`} target="_blank" rel="noreferrer" aria-label="Open the customer in WhatsApp" title="Open in WhatsApp" className={`flex ${box} items-center justify-center rounded-lg text-whatsapp hover:bg-chip`}>
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M12 2a10 10 0 0 0-8.600 15.100L2 22l5-1.300A10 10 0 1 0 12 2zm0 18.200a8.200 8.200 0 0 1-4.200-1.150l-.300-.180-2.960.780.790-2.890-.200-.300A8.200 8.200 0 1 1 12 20.200zm4.500-6.140c-.250-.120-1.460-.720-1.680-.800-.230-.080-.390-.120-.560.120-.160.250-.640.800-.780.970-.140.160-.290.180-.530.060a6.700 6.700 0 0 1-1.980-1.220 7.400 7.400 0 0 1-1.370-1.700c-.140-.250 0-.380.110-.500.110-.110.250-.290.370-.430.120-.140.160-.250.250-.410.080-.160.040-.310-.020-.430-.060-.120-.560-1.340-.760-1.840-.200-.480-.410-.420-.560-.420h-.480a.920.920 0 0 0-.660.310 2.800 2.800 0 0 0-.870 2.070c0 1.220.890 2.400 1.010 2.570.120.160 1.750 2.670 4.240 3.740.590.260 1.050.410 1.410.520.590.190 1.130.160 1.560.100.480-.070 1.460-.600 1.670-1.170.210-.580.210-1.070.140-1.170-.060-.110-.220-.170-.470-.290z" /></svg>
+      </a>
+    </>
+  );
+}
+
 // Chats opened in this session, so reopening one shows it at once while the latest is fetched.
 const SEEN = new Map<string, { conv: Conv | null; messages: Message[] }>();
 function remember(id: string, patch: Partial<{ conv: Conv | null; messages: Message[] }>) {
@@ -142,6 +159,8 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
     const item: (typeof items)[number] = { m, day: fmtDate(m.created_at), sep: i === 0 || fmtDate(visible[i - 1].created_at) !== fmtDate(m.created_at) };
     if (isHandover(m)) {
       while (i + 1 < visible.length && Date.parse(visible[i + 1].created_at) - Date.parse(m.created_at) < 120_000) {
+        // The same handover logged twice in a row is shown once.
+        if (isHandover(visible[i + 1]) && visible[i + 1].body === m.body) { i++; continue; }
         const kind = belongsToHandover(visible[i + 1]);
         if (!kind || item[kind]) break;
         item[kind] = visible[++i];
@@ -160,9 +179,10 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
               <p className="truncate text-[15px] font-bold">{contact.name ?? `+${contact.wa_id}`}</p>
               <p className="truncate text-xs text-muted">{conv.key_details?.destination ? `${conv.key_details.destination} · ` : ""}{holderName}</p>
             </div>
-            <button type="button" onClick={() => setPanelOpen(true)} aria-label="Customer profile" className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-chip">ⓘ</button>
+            <ContactActions waId={contact.wa_id} />
+            <button type="button" onClick={() => setPanelOpen(true)} aria-label="Customer profile" className="flex h-11 w-9 items-center justify-center rounded-lg hover:bg-chip">ⓘ</button>
             <details className="relative" ref={menuRef}>
-              <summary aria-label="More actions" className="flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-lg text-xl hover:bg-chip [&::-webkit-details-marker]:hidden">⋯</summary>
+              <summary aria-label="More actions" className="flex h-11 w-9 cursor-pointer list-none items-center justify-center rounded-lg text-xl hover:bg-chip [&::-webkit-details-marker]:hidden">⋯</summary>
               <div className="absolute right-1 top-12 z-10 flex w-52 flex-col rounded-lg border border-line bg-white py-1 shadow-lg">
                 {conv.holder_type !== "staff" || heldByOther ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_take_over", { p_conv: conv.id }))}>Take over</button> : null}
                 {conv.agent_id && (iHold || conv.holder_type === "none") ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_return_to_bot", { p_conv: conv.id }))}>Return to bot</button> : null}
@@ -189,6 +209,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
               <p className="truncate text-base font-bold">{contact.name ?? `+${contact.wa_id}`}</p>
               <p className="text-[13px] text-muted">
                 <PhoneLink waId={contact.wa_id} className="font-normal text-muted" /> · {channel?.display_name ?? "WhatsApp"}
+                <span className="ml-2 inline-flex align-middle"><ContactActions waId={contact.wa_id} small /></span>
               </p>
               <p className="text-[13px] text-muted">Owner: <strong className="text-ink">{holderName}</strong>
                 {viewers.length ? <span className="ml-2">· {viewers.map((v) => v.name).join(", ")} viewing</span> : null}</p>
