@@ -91,7 +91,7 @@ insert into public.agents (id, company_id, name, avatar_color, description, pers
  '30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000004','follow_schedule','live',
  array['tb-kk-kundasang'], array['kundasang','kk','kota kinabalu','kinabalu','sabah','desa dairy','mesilau'],
  '20000000-0000-0000-0000-000000000001', now(),
- 'Tanya bulan dan bilangan pax dahulu. Senaraikan maksimum 8 tarikh. Selepas beri harga, ajak pelanggan kunci seat.',
+ 'Tanya bulan dan bilangan pax dahulu. Senaraikan maksimum 8 tarikh. Selepas beri harga, ajak pelanggan lock seat.',
  'Bantu pelanggan selepas deposit: resit, itinerary, passport, peringatan baki.'),
 ('50000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000001','Sari','#5B4BC4',
  'Semporna island hopping 3D2N',
@@ -117,7 +117,7 @@ insert into public.knowledge_docs (company_id, scope, section, version, status, 
 - Tukar nama peserta dibenarkan sehingga 14 hari sebelum trip.', now()),
 ('00000000-0000-0000-0000-000000000001','company','booking_documents',1,'active','seed',
 '# Tempahan & dokumen
-- Untuk kunci seat: nama penuh ketua rombongan, No. IC dan emel.
+- Untuk lock seat: nama penuh ketua rombongan, No. IC dan emel.
 - Trip luar negara: passport sah sekurang-kurangnya 6 bulan dari tarikh pulang.
 - Salinan passport dikumpul 60 hari sebelum trip.', now()),
 ('00000000-0000-0000-0000-000000000001','company','language_style',1,'active','seed',
