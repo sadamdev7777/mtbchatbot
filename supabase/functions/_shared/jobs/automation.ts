@@ -55,8 +55,9 @@ export async function runNeedsStaffChase(now = new Date()) {
   for (const co of companies ?? []) {
     if (!isWithinOfficeHours(now, co.office_hours as OfficeHours, co.timezone)) continue;
     const { data: convs } = await db().from("conversations")
-      .select("id, team_id, needs_staff_since, needs_staff_reason, contact:contacts(name, wa_id)")
-      .eq("company_id", co.id).eq("needs_staff", true).neq("status", "closed").neq("holder_type", "staff")
+      .select("id, team_id, needs_staff_since, needs_staff_reason, holder_type, holder_member_id, contact:contacts(name, wa_id)")
+      // Also chats already given to a person who has not answered yet (needs_staff clears when they reply).
+      .eq("company_id", co.id).eq("needs_staff", true).neq("status", "closed")
       .lt("needs_staff_since", new Date(now.getTime() - 15 * 60000).toISOString());
     if (!convs?.length) continue;
     const { data: bosses } = await db().from("members").select("id").eq("company_id", co.id).eq("status", "active").in("role", ["owner", "admin"]);
@@ -81,7 +82,8 @@ export async function runNeedsStaffChase(now = new Date()) {
       if (await once("15")) {
         const { data: tm } = c.team_id ? await db().from("team_members").select("member:members!inner(id, status)").eq("team_id", c.team_id) : { data: [] as { member: { id: string; status: string } }[] };
         const team = ((tm ?? []) as unknown as { member: { id: string; status: string } }[]).filter((x) => x.member.status === "active").map((x) => x.member.id);
-        await tell(team.length ? team : bossIds, `Still waiting: ${who} needs staff`);
+        const holder = c.holder_type === "staff" && c.holder_member_id ? [c.holder_member_id as string] : [];
+        await tell([...holder, ...(team.length ? team : bossIds)], `Still waiting: ${who} needs staff`);
       }
     }
   }
@@ -162,10 +164,15 @@ export async function runBotTakeback(now = new Date()) {
     const mins = Math.max(1, Number(r.config?.minutes ?? 15));
     const cutoff = new Date(now.getTime() - mins * 60000).toISOString();
     const { data: convs } = await db().from("conversations")
-      .select("id, last_inbound_at, last_staff_reply_at, staff_typing_until")
+      .select("id, last_inbound_at, last_staff_reply_at, staff_typing_until, needs_staff, holder_since")
       .eq("company_id", co.id).eq("holder_type", "staff").neq("status", "closed").not("agent_id", "is", null)
       .lt("last_inbound_at", cutoff);
     for (const c of convs ?? []) {
+      // The person must have had the chat for the full wait: someone who took over a minute ago is about to answer.
+      if (c.holder_since && c.holder_since > cutoff) continue;
+      // A chat the bot itself handed over (it had no answer) does not go back to the bot: that only loops
+      // bot → staff → bot while the customer waits. Those are chased with alerts instead (runNeedsStaffChase).
+      if (c.needs_staff) continue;
       if (c.last_staff_reply_at && c.last_staff_reply_at >= c.last_inbound_at) continue;
       if (c.staff_typing_until && c.staff_typing_until > now.toISOString()) continue;
       const { data: waiting } = await db().rpc("customer_waiting", { p_conv: c.id });
