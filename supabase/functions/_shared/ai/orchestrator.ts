@@ -297,6 +297,10 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
 
   // --- work mode -------------------------------------------------------------
   if (await capReached(conv.company_id)) return { decision: "none", reason: "spend_cap_reached" };
+  // The customer keeps talking to the first name they met: when a chat has moved to another package's assistant,
+  // that assistant answers under the earlier name (key_details.front_name) for the rest of the enquiry.
+  const frontName = String((conv.key_details as Record<string, unknown> | null)?.front_name ?? "").trim();
+  if (frontName && frontName !== agent.name) agent.name = frontName;
   const officeHours = (agent as any).schedule?.office_hours ?? company.office_hours;
   let mode = effectiveMode(agent.mode as any, isWithinOfficeHours(new Date(), officeHours, company.timezone), { claudeConnected: !!model });
   if (agent.status === "resting") mode = "off";
@@ -422,6 +426,32 @@ async function labelId(companyId: string, group: string, name: string): Promise<
   return data?.id ?? null;
 }
 
+/**
+ * The customer's main interest moved to another package. From the next message the chat belongs to that package's
+ * team, and to its assistant when that assistant is live. Nothing is said to the customer, and the name they have
+ * been talking to stays (front_name). An assistant still in training cannot take a live chat, so then only the
+ * team changes and the current assistant keeps answering with what it can look up.
+ */
+async function moveToPackage(conv: any, agent: AgentRow, m: { product_id: string; reason: string }, keyDetails: Record<string, unknown>) {
+  const { data: owners } = await db().from("agents").select("id, name, team_id, status, destination").eq("company_id", conv.company_id).eq("is_general", false)
+    .contains("travelboost_product_ids", [m.product_id]).neq("status", "resting");
+  const target = (owners ?? []).find((a) => a.status === "live") ?? (owners ?? [])[0];
+  if (!target || target.id === conv.agent_id) return;
+  const live = target.status === "live";
+  const { data: team } = target.team_id ? await db().from("teams").select("name").eq("id", target.team_id).maybeSingle() : { data: null };
+  await db().from("conversations").update({
+    ...(live ? { agent_id: target.id, routing_state: "routed" } : {}),
+    team_id: target.team_id ?? conv.team_id,
+    key_details: { ...keyDetails, destination: target.destination ?? keyDetails.destination, ...(live ? { front_name: String(keyDetails.front_name ?? agent.name) } : {}) },
+  }).eq("id", conv.id);
+  await db().rpc("add_system_event", {
+    p_conv: conv.id,
+    p_body: live ? `Customer now wants ${target.destination}: chat moved to ${target.name}${team?.name ? ` (${team.name} team)` : ""}. The customer still sees ${String(keyDetails.front_name ?? agent.name)}.`
+      : `Customer now wants ${target.destination}: ${team?.name ? `${team.name} team` : "its team"} looks after this chat. ${agent.name} keeps answering (${target.name} is still in training).`,
+    p_meta: { kind: "route", agent_id: live ? target.id : conv.agent_id, via: "main_package", product_id: m.product_id },
+  });
+}
+
 async function applyEffects(conv: any, agent: AgentRow, turn: TurnResult, o: { sent: boolean }) {
   const e = turn.effects;
   for (const l of e.labels) {
@@ -436,6 +466,7 @@ async function applyEffects(conv: any, agent: AgentRow, turn: TurnResult, o: { s
   if (Object.keys(e.keyDetails).length) {
     await db().from("conversations").update({ key_details: { ...(conv.key_details ?? {}), ...e.keyDetails } }).eq("id", conv.id);
   }
+  if (o.sent && e.mainPackage) await moveToPackage(conv, agent, e.mainPackage, { ...(conv.key_details ?? {}), ...e.keyDetails });
   if (o.sent && e.toolEvents.length) {
     await db().from("messages").insert(e.toolEvents.map((t) => ({
       company_id: conv.company_id, conversation_id: conv.id, direction: "out", sender_type: "ai", sender_agent_id: agent.id, type: "tool", body: t, status: "sent",
