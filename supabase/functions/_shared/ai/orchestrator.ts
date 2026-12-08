@@ -1,5 +1,5 @@
 // AI orchestration: debounce → route → decide mode → run agent → re-check → send / draft / discard.
-import { isAutoReply, asksForHuman, effectiveMode, routeFirstMessage, type RoutingRule } from "../core/rules.ts";
+import { isAutoReply, asksForHuman, effectiveMode, routeFirstMessage, type RoutingRule, temperatureFrom, type Temperature } from "../core/rules.ts";
 import { isWithinOfficeHours, type OfficeHours } from "../core/time.ts";
 import { db } from "../db.ts";
 import { type SendRequest, sendViaGateway } from "../functions.ts";
@@ -452,8 +452,30 @@ async function moveToPackage(conv: any, agent: AgentRow, m: { product_id: string
   });
 }
 
+/**
+ * Lead temperature from the customer's signals, by fixed rules (core/rules.ts). The number of questions only
+ * goes up, so a rerun or a draft cannot lower it. A temperature a person set in the last 7 days is left alone,
+ * unless the customer has now said they are not going.
+ */
+async function applyTemperature(conv: any, agent: AgentRow, e: TurnResult["effects"]) {
+  const { data: rows } = await db().from("conversation_labels").select("set_by_type, updated_at, label:labels!inner(name, group)")
+    .eq("conversation_id", conv.id).eq("label.group", "temperature").limit(1);
+  const row = (rows ?? [])[0] as unknown as { set_by_type: string; updated_at: string; label: { name: string } } | undefined;
+  const current = (row?.label.name ?? null) as Temperature | null;
+  const known = Number((conv.key_details ?? {}).questions_asked ?? 0);
+  const questions = Math.max(known, e.signals?.questions_so_far ?? 0);
+  if (questions > known) e.keyDetails = { ...e.keyDetails, questions_asked: questions };
+  const next = temperatureFrom(current, e.signals ?? { questions_so_far: 0, ready_to_book: null, lost: null, detail: "" }, questions);
+  if (!next) return;
+  const byStaff = row?.set_by_type === "staff" && Date.now() - Date.parse(row.updated_at) < 7 * 86400000;
+  if (byStaff && next.name !== "COLD") return;
+  const id = await labelId(conv.company_id, "temperature", next.name);
+  if (id) await db().rpc("apply_label", { p_conv: conv.id, p_label: id, p_by_type: "ai", p_member: null, p_agent: agent.id, p_reason: next.reason, p_confirmed: true });
+}
+
 async function applyEffects(conv: any, agent: AgentRow, turn: TurnResult, o: { sent: boolean }) {
   const e = turn.effects;
+  await applyTemperature(conv, agent, e);
   for (const l of e.labels) {
     const id = await labelId(conv.company_id, l.group, l.name);
     if (id) await db().rpc("apply_label", { p_conv: conv.id, p_label: id, p_by_type: "ai", p_member: null, p_agent: agent.id, p_reason: l.reason, p_confirmed: l.group === "temperature" });

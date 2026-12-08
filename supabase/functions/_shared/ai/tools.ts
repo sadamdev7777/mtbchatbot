@@ -81,10 +81,20 @@ export const TOOL_DEFS: ToolDef[] = [
   },
   {
     name: "set_label", strict: true,
-    description: "Set Temperature (HOT, WARM, COLD) from buying signals, or suggest an Attention label (VIP, Complaint, Large group 10+) for staff to confirm.",
+    description: "Suggest an Attention label (VIP, Complaint, Large group 10+) for staff to confirm. Temperature is not set here: report note_customer_signals instead.",
     input_schema: { type: "object", additionalProperties: false, required: ["group", "name", "reason"], properties: {
-      group: { type: "string", enum: ["temperature", "attention"] }, name: { type: "string", enum: ["HOT", "WARM", "COLD", "VIP", "Complaint", "Large group 10+"] },
+      group: { type: "string", enum: ["attention"] }, name: { type: "string", enum: ["VIP", "Complaint", "Large group 10+"] },
       reason: { type: "string" },
+    } },
+  },
+  {
+    name: "note_customer_signals", strict: true,
+    description: "Report, every turn, what the customer has done so far. The system works out the lead's temperature from it by fixed rules; do not mention it to the customer.",
+    input_schema: { type: "object", additionalProperties: false, required: ["questions_so_far", "ready_to_book", "lost", "detail"], properties: {
+      questions_so_far: { type: "integer", description: "How many real questions the customer has asked about trips in this WHOLE chat: itinerary, hotel, meals, flight, baggage, visa, what is included, the difference between dates or airlines, payment terms, cancellation, and the like. Do NOT count greetings, thanks, 'ok', a bare 'harga?' or 'info', the details of an enquiry form, or the same question asked again." },
+      ready_to_book: nullable("string", "The strongest sign in the customer's LATEST messages that they are ready to book, or null: chose_date (picked one departure date), asked_lock_seat, asked_quotation (asked for a formal quotation), gave_booking_details (gave a full name, IC or email to book), asked_payment (how to pay, deposit, bank account), sent_receipt"),
+      lost: nullable("string", "When the customer says they are not going (tak jadi, bajet tak cukup, dah book tempat lain, tak berminat): their reason in a few words. Otherwise null."),
+      detail: { type: "string", description: "A few words of evidence for ready_to_book or lost, e.g. '12 Mei 2027, 5 orang'. Empty string if none." },
     } },
   },
   {
@@ -115,6 +125,8 @@ export interface Effects {
   handover?: { reason: string; summary: string; team?: string | null };
   /** Pass the chat to another assistant (it answers instead of this one). */
   transfer?: { agent_id: string; reason: string };
+  /** What the customer has done so far; the system turns it into the lead's temperature. */
+  signals?: import("../core/rules.ts").CustomerSignals;
   /** The customer's main interest moved to another package: from the next message the chat belongs to that package's assistant and team. */
   mainPackage?: { product_id: string; reason: string };
   labels: { group: string; name: string; reason: string }[];
@@ -278,7 +290,14 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       out = { ok: true, note: "Staff will be notified. Tell the customer politely in Malay that a staff member will continue and roughly when." };
       summary = `handover_to_staff · ${input.reason}`;
       break;
+    case "note_customer_signals":
+      e.signals = { questions_so_far: Math.max(0, Math.round(Number(input.questions_so_far) || 0)), ready_to_book: input.ready_to_book ? String(input.ready_to_book) : null,
+        lost: input.lost ? String(input.lost) : null, detail: String(input.detail ?? "") };
+      out = { ok: true };
+      summary = `note_customer_signals · ${e.signals.questions_so_far} questions${e.signals.ready_to_book ? ` · ${e.signals.ready_to_book}` : ""}${e.signals.lost ? " · lost" : ""}`;
+      break;
     case "set_label":
+      if (input.group !== "attention") { out = { ok: false, note: "Temperature is set from note_customer_signals." }; break; }
       e.labels.push({ group: input.group, name: input.name, reason: input.reason });
       out = { ok: true };
       summary = `set_label · ${input.name}`;
