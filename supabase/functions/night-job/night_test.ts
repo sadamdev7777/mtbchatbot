@@ -42,3 +42,10 @@ Deno.test("night job: audit finds price-without-ask, staff style applied directl
   assert(rep!.body!.includes("bot chats audited"));
   assertEquals(Object.keys(rep!.phases).length, 7);
 });
+
+Deno.test("the trainer does not propose a question the bot already has", async () => {
+  const { sameQuestion } = await import("./phases.ts");
+  if (!sameQuestion("Berapa kg bagasi?", "berapa KG bagasi")) throw new Error("exact short question should match");
+  if (!sameQuestion("Berapa kilogram bagasi yang dibenarkan untuk penerbangan Batik Air ke Kunming?", "Untuk penerbangan Batik Air ke Kunming, berapa kilogram bagasi yang dibenarkan?")) throw new Error("reworded question should match");
+  if (sameQuestion("Berapa kg bagasi?", "Hotel berapa bintang?")) throw new Error("different questions must not match");
+});

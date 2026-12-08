@@ -13,6 +13,39 @@ interface Report { id: string; report_date: string; summary: any; body: string |
 interface Sug { id: string; kind: string; title: string; payload: any; evidence: any[]; status: string; auto_applied: boolean; team_id: string | null }
 const KIND_LABEL: Record<string, string> = { official_answer: "Official answer", rule: "Rule", knowledge: "Knowledge", style: "Language style", staff: "Staff & leads", label: "Label", question: "Question" };
 
+/** An answer for the bot: its text, and, when the trainer took it from a staff chat, where it came from and how long it holds. */
+function AnswerBody({ s, draft, onChange }: { s: Sug; draft: any; onChange: (d: any) => void }) {
+  const p = draft ?? s.payload;
+  const fromChat = s.payload?.from === "staff_chat";
+  const ev = (s.evidence ?? [])[0] as { conversation_id?: string; customer?: string; staff_answer?: string } | undefined;
+  return (
+    <div className="flex flex-col gap-2">
+      {draft
+        ? <Textarea aria-label="Edit answer" value={draft.answer} onChange={(e) => onChange({ ...draft, answer: e.target.value })} />
+        : <p className="whitespace-pre-wrap text-body">{s.payload.answer}</p>}
+      {fromChat ? (
+        <>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            <span>{s.payload.agent_id ? <>Only for <strong className="text-body">{s.payload.package}</strong></> : "For every package"}</span>
+            {draft ? (
+              <label className="flex items-center gap-1.5">Stop using after
+                <input type="date" value={draft.valid_until ?? ""} onChange={(e) => onChange({ ...draft, valid_until: e.target.value || null })} className="h-8 rounded-lg border border-input px-2 text-ink" /></label>
+            ) : p.valid_until ? <Badge tone="warn">Until {fmtDate(p.valid_until)}</Badge>
+              : p.temporary ? <Badge tone="warn">Time-limited: press Edit to set an end date</Badge> : null}
+          </div>
+          {ev?.staff_answer ? (
+            <div className="rounded-lg bg-panel px-3 py-2 text-xs text-muted">
+              {ev.customer ? <p><strong className="text-body">Customer:</strong> {ev.customer}</p> : null}
+              <p><strong className="text-body">Staff:</strong> {ev.staff_answer}</p>
+              {ev.conversation_id ? <Link href={`/inbox?c=${ev.conversation_id}`} className="mt-1 inline-block font-semibold">Open the chat</Link> : null}
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 export function MorningReport() {
   const me = useMe();
   const admin = isAdmin(me.role);
@@ -76,7 +109,11 @@ export function MorningReport() {
   }
 
   const sm = rep?.summary ?? {};
-  const canDecide = (s: Sug) => admin || (me.role === "team_lead" && s.kind === "staff");
+  // Team leads decide for their own team: staff findings and the answers picked up from their team's chats.
+  const canDecide = (s: Sug) => admin || (me.role === "team_lead" && (s.kind === "staff" || s.kind === "official_answer"));
+  const learned = sugs.filter((s) => s.status === "pending" && s.payload?.from === "staff_chat");
+  const trainer = (rep?.phases as any)?.proposals?.trainer ?? learned[0]?.payload?.trainer ?? "Cikgu Zara";
+  const chatsRead = Number((rep?.phases as any)?.proposals?.staff_chats_read ?? 0);
   const questions = sugs.filter((s) => s.kind === "question" && s.status === "pending");
   const waiting = sugs.filter((s) => s.kind !== "question" && s.status === "pending");
   const decided = sugs.filter((s) => s.kind !== "question" && s.status !== "pending");
@@ -97,6 +134,15 @@ export function MorningReport() {
             <Stat label="Needs-staff leads nobody touched" value={sm.untouched_needs_staff ?? 0} tone={sm.untouched_needs_staff ? "warn" : undefined} />
           </div>
           {sm.insights?.length ? <Card className="p-5 text-sm"><h2 className="font-semibold">Deposit or no deposit: what differed</h2><ul className="mt-2 list-disc pl-5">{sm.insights.map((i: string) => <li key={i}>{i}</li>)}</ul></Card> : null}
+          {learned.length || chatsRead ? (
+            <Card className="flex items-center gap-3 p-4 md:p-5">
+              <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#F5F3FF] text-xl">🎓</span>
+              <div className="min-w-0 text-sm">
+                <p className="font-semibold">{trainer} <span className="font-normal text-muted">· AI trainer</span></p>
+                <p className="text-muted">{chatsRead ? `Read ${chatsRead} ${chatsRead === 1 ? "chat" : "chats"} your staff answered yesterday. ` : ""}{learned.length ? <><strong className="text-ink">{learned.length} {learned.length === 1 ? "answer is" : "answers are"} ready to review</strong> below. The bot learns one only after it is approved.</> : "Nothing new worth teaching the bot this time."}</p>
+              </div>
+            </Card>
+          ) : null}
           <Card>
             <CardHeader title={`Waiting for your decision${waiting.length ? ` (${waiting.length})` : ""}`} description="From this night and earlier ones. Nothing here changes the bot until you approve it."
               action={admin && waiting.length > 1 ? (
@@ -120,10 +166,10 @@ export function MorningReport() {
                   <div className="flex flex-wrap items-center gap-2"><Badge tone="info">{KIND_LABEL[s.kind] ?? s.kind}</Badge><strong>{s.title}</strong>
                     {Number(s.payload?.nights) > 1 ? <span className="text-xs text-muted">seen {s.payload.nights} nights in a row</span> : null}
                     {outcome(s) ? <Badge tone={outcome(s)!.tone}>{outcome(s)!.text}</Badge> : null}</div>
-                  {s.kind === "official_answer" ? (edit[s.id] ? <Textarea aria-label="Edit answer" value={edit[s.id].answer} onChange={(e) => setEdit({ ...edit, [s.id]: { ...edit[s.id], answer: e.target.value } })} /> : <p className="text-body">{s.payload.answer}</p>) : null}
+                  {s.kind === "official_answer" ? <AnswerBody s={s} draft={edit[s.id]} onChange={(d) => setEdit({ ...edit, [s.id]: d })} /> : null}
                   {s.kind === "style" ? <ul className="list-disc pl-5">{(s.payload.additions ?? []).map((a: any) => <li key={a.rule}>{a.rule}</li>)}</ul> : null}
                   {s.payload.dropped_reason ? <p className="text-danger">Reason: {s.payload.dropped_reason}</p> : null}
-                  {s.evidence?.length ? <p className="text-xs text-muted">Evidence: {s.evidence.map((e: any) => typeof e === "string" ? `"${e}"` : e.conversation_id ? <Link key={e.conversation_id} href={`/inbox?c=${e.conversation_id}`} className="mr-2">chat</Link> : JSON.stringify(e)).map((x, i) => <span key={i}>{x} </span>)}</p> : null}
+                  {s.evidence?.length && s.payload?.from !== "staff_chat" ? <p className="text-xs text-muted">Evidence: {s.evidence.map((e: any) => typeof e === "string" ? `"${e}"` : e.conversation_id ? <Link key={e.conversation_id} href={`/inbox?c=${e.conversation_id}`} className="mr-2">chat</Link> : JSON.stringify(e)).map((x, i) => <span key={i}>{x} </span>)}</p> : null}
                   {canDecide(s) ? (
                     <div className="flex flex-wrap gap-2">
                       {s.status === "pending" ? <>
@@ -147,10 +193,10 @@ export function MorningReport() {
                   <div className="flex flex-wrap items-center gap-2"><Badge tone="info">{KIND_LABEL[s.kind] ?? s.kind}</Badge><strong>{s.title}</strong>
                     {Number(s.payload?.nights) > 1 ? <span className="text-xs text-muted">seen {s.payload.nights} nights in a row</span> : null}
                     {outcome(s) ? <Badge tone={outcome(s)!.tone}>{outcome(s)!.text}</Badge> : null}</div>
-                  {s.kind === "official_answer" ? (edit[s.id] ? <Textarea aria-label="Edit answer" value={edit[s.id].answer} onChange={(e) => setEdit({ ...edit, [s.id]: { ...edit[s.id], answer: e.target.value } })} /> : <p className="text-body">{s.payload.answer}</p>) : null}
+                  {s.kind === "official_answer" ? <AnswerBody s={s} draft={edit[s.id]} onChange={(d) => setEdit({ ...edit, [s.id]: d })} /> : null}
                   {s.kind === "style" ? <ul className="list-disc pl-5">{(s.payload.additions ?? []).map((a: any) => <li key={a.rule}>{a.rule}</li>)}</ul> : null}
                   {s.payload.dropped_reason ? <p className="text-danger">Reason: {s.payload.dropped_reason}</p> : null}
-                  {s.evidence?.length ? <p className="text-xs text-muted">Evidence: {s.evidence.map((e: any) => typeof e === "string" ? `"${e}"` : e.conversation_id ? <Link key={e.conversation_id} href={`/inbox?c=${e.conversation_id}`} className="mr-2">chat</Link> : JSON.stringify(e)).map((x, i) => <span key={i}>{x} </span>)}</p> : null}
+                  {s.evidence?.length && s.payload?.from !== "staff_chat" ? <p className="text-xs text-muted">Evidence: {s.evidence.map((e: any) => typeof e === "string" ? `"${e}"` : e.conversation_id ? <Link key={e.conversation_id} href={`/inbox?c=${e.conversation_id}`} className="mr-2">chat</Link> : JSON.stringify(e)).map((x, i) => <span key={i}>{x} </span>)}</p> : null}
                   {canDecide(s) ? (
                     <div className="flex flex-wrap gap-2">
                       {s.status === "pending" ? <>
