@@ -55,6 +55,8 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // What each tab showed last time, so going back to it is instant; the fresh list then replaces it.
   const reads = useReads();
+  // "Unread" narrows whatever tab is open to chats with a customer message this person has not opened yet.
+  const [unreadOnly, setUnreadOnly] = useState(false);
   useEffect(() => { loadReads(me.member_id); }, [me.member_id]);
   const cache = useRef(new Map<string, Row[]>());
   const seq = useRef(0);
@@ -124,6 +126,9 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
 
   const labelsById = useMemo(() => new Map(dir.labels.map((l) => [l.id, l])), [dir.labels]);
 
+  const unreadOf = (r: Row) => selected !== r.id && r.status !== "closed" && isUnread(reads.get(r.id), r.last_inbound_at);
+  const unreadCount = rows.filter(unreadOf).length;
+  const shownRows = unreadOnly ? rows.filter((r) => unreadOf(r) || r.id === selected) : rows;
   return (
     <section aria-label="Chat list" className="flex h-full min-h-0 flex-col border-r border-line bg-white">
       <div className="flex flex-col gap-3 border-b border-line p-4">
@@ -161,7 +166,8 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
             );
           })}
         </div>
-        <details className="text-[13px]">
+        <div className="flex items-start justify-between gap-3">
+        <details className="min-w-0 flex-1 text-[13px]">
           <summary className="cursor-pointer font-semibold text-muted">Filters{[f.label, f.stage, f.agent, f.scope, f.showClosed ? "1" : ""].filter(Boolean).length ? ` (${[f.label, f.stage, f.agent, f.scope, f.showClosed ? "1" : ""].filter(Boolean).length} on)` : ""}</summary>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <select aria-label="Label" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} className="h-9 rounded-lg border border-input px-2">
@@ -182,11 +188,18 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
             <label className="flex items-center gap-2"><input type="checkbox" checked={f.showClosed} onChange={(e) => setF({ ...f, showClosed: e.target.checked })} /> Show closed</label>
           </div>
         </details>
+          {unreadCount || unreadOnly ? (
+            <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(!unreadOnly)}
+              className={cn("inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold", unreadOnly ? "border-brand bg-brand-soft text-brand-darker" : "border-input bg-white text-body")}>
+              <span aria-hidden className="h-2 w-2 rounded-full bg-whatsapp" />Unread{unreadCount ? ` ${unreadCount}` : ""}
+            </button>
+          ) : null}
+        </div>
       </div>
       <PhoneSetup />
       <ul className="min-h-0 flex-1 overflow-y-auto" aria-label="Chats">
-        {rows.length === 0 ? <li className="p-6 text-center text-sm text-muted">No chats here.</li> : null}
-        {rows.map((r) => {
+        {shownRows.length === 0 ? <li className="p-6 text-center text-sm text-muted">{unreadOnly ? "Nothing unread here. You have opened every chat in this tab." : "No chats here."}</li> : null}
+        {shownRows.map((r) => {
           const owner = r.holder_type === "staff" ? dir.member(r.holder_member_id)?.display_name : r.holder_type === "ai" ? `${dir.agent(r.agent_id)?.name ?? "AI"} (AI)` : null;
           const temp = r.conversation_labels.map((l) => labelsById.get(l.label_id)).find((l) => l?.group === "temperature");
           const waitMin = r.needs_staff_since ? Math.floor((now - Date.parse(r.needs_staff_since)) / 60000) : 0;

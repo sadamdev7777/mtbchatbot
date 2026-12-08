@@ -4,7 +4,7 @@ import { HBars, VBars } from "@/components/charts/bars";
 import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
-import { Card, CardHeader, Stat } from "@/components/ui/misc";
+import { Card, CardHeader, Stat, Skeleton } from "@/components/ui/misc";
 import { download, toCsv } from "@/lib/csv";
 import { isAdmin } from "@/lib/roles";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -48,11 +48,11 @@ export function Reports() {
           <Button variant="secondary" onClick={exportCsv} className="self-end">Export CSV</Button>
         </div>
       </div>
-      {!d ? <p className="text-sm text-muted">Loading…</p> : null}
+      {!d ? <Skeleton rows={6} /> : null}
       {d && tab === "staff" ? (
         <Card className="overflow-x-auto">
           <CardHeader title="Staff performance" />
-          <table className="w-full min-w-[560px] text-left text-sm">
+          <table className="stack-sm w-full text-left text-sm md:min-w-[560px]">
             <thead className="border-b border-line bg-panel text-xs text-muted"><tr><th className="px-5 py-2.5">Staff</th><th className="px-3 py-2.5">Chats</th><th className="px-3 py-2.5">First reply</th><th className="px-3 py-2.5">Deposits</th><th className="px-3 py-2.5">Closing rate</th></tr></thead>
             <tbody className="divide-y divide-line">{d.staff.map((s: any) => <tr key={s.id}><td className="px-5 py-2.5 font-semibold">{s.name}</td><td className="px-3 py-2.5">{s.chats}</td><td className="px-3 py-2.5">{s.first_reply_s ? dur(s.first_reply_s) : "–"}</td><td className="px-3 py-2.5">{s.deposits}</td><td className="px-3 py-2.5">{s.chats ? `${Math.round((s.deposits / s.chats) * 100)}%` : "–"}</td></tr>)}</tbody>
           </table>
@@ -62,7 +62,7 @@ export function Reports() {
         <div className="grid gap-5 lg:grid-cols-2">
           <Card className="overflow-x-auto lg:col-span-2">
             <CardHeader title="By agent" />
-            <table className="w-full min-w-[640px] text-left text-sm">
+            <table className="stack-sm w-full text-left text-sm md:min-w-[640px]">
               <thead className="border-b border-line bg-panel text-xs text-muted"><tr><th className="px-5 py-2.5">Agent</th><th className="px-3 py-2.5">Chats handled</th><th className="px-3 py-2.5">Handovers</th><th className="px-3 py-2.5">Handover rate</th><th className="px-3 py-2.5">Deposits from AI alone</th><th className="px-3 py-2.5">Drafts used unedited</th></tr></thead>
               <tbody className="divide-y divide-line">{d.bot.map((b: any) => <tr key={b.id}><td className="px-5 py-2.5 font-semibold">{b.name}</td><td className="px-3 py-2.5">{b.chats}</td><td className="px-3 py-2.5">{b.handovers}</td><td className="px-3 py-2.5">{b.chats ? `${Math.round((b.handovers / b.chats) * 100)}%` : "–"}</td><td className="px-3 py-2.5">{b.deposits_ai_only}</td><td className="px-3 py-2.5">{b.drafts_decided ? `${Math.round((b.drafts_used / b.drafts_decided) * 100)}%` : "–"}</td></tr>)}</tbody>
             </table>
@@ -75,7 +75,7 @@ export function Reports() {
         <div className="grid gap-5 lg:grid-cols-2">
           <Card className="overflow-x-auto lg:col-span-2">
             <CardHeader title="Funnel by source" />
-            <table className="w-full min-w-[560px] text-left text-sm">
+            <table className="stack-sm w-full text-left text-sm md:min-w-[560px]">
               <thead className="border-b border-line bg-panel text-xs text-muted"><tr><th className="px-5 py-2.5">Source</th><th className="px-3 py-2.5">Incoming chats</th><th className="px-3 py-2.5">Price given</th><th className="px-3 py-2.5">Booking link</th><th className="px-3 py-2.5">Deposit</th></tr></thead>
               <tbody className="divide-y divide-line">{d.funnel_by_source.map((f: any) => <tr key={f.source}><td className="px-5 py-2.5 font-semibold">{f.source}</td><td className="px-3 py-2.5">{f.chats}</td><td className="px-3 py-2.5">{f.price_given}</td><td className="px-3 py-2.5">{f.booking_link}</td><td className="px-3 py-2.5">{f.deposits}</td></tr>)}</tbody>
             </table>
@@ -93,7 +93,7 @@ export function Reports() {
           </div>
           <Card className="overflow-x-auto">
             <CardHeader title="Claude by model" />
-            <table className="w-full min-w-[560px] text-left text-sm">
+            <table className="stack-sm w-full text-left text-sm md:min-w-[560px]">
               <thead className="border-b border-line bg-panel text-xs text-muted"><tr><th className="px-5 py-2.5">Model</th><th className="px-3 py-2.5">Input tokens</th><th className="px-3 py-2.5">Output tokens</th><th className="px-3 py-2.5">Cache reads</th><th className="px-3 py-2.5">Cost</th></tr></thead>
               <tbody className="divide-y divide-line">{d.claude_by_model.map((c: any) => <tr key={c.model}><td className="px-5 py-2.5">{c.model}</td><td className="px-3 py-2.5">{Number(c.input_tokens).toLocaleString()}</td><td className="px-3 py-2.5">{Number(c.output_tokens).toLocaleString()}</td><td className="px-3 py-2.5">{Number(c.cache_read_tokens).toLocaleString()}</td><td className="px-3 py-2.5">{rm(Number(c.rm))} (${c.usd})</td></tr>)}</tbody>
             </table>

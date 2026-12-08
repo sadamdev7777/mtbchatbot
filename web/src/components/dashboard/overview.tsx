@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { HBars, ShareBar } from "@/components/charts/bars";
 import { useMe } from "@/components/shell/me-context";
 import { Select } from "@/components/ui/input";
-import { Card, CardHeader, Stat } from "@/components/ui/misc";
+import { Card, CardHeader, Stat, Skeleton } from "@/components/ui/misc";
 import { useDirectory } from "@/lib/directory";
 import { isAdmin } from "@/lib/roles";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -53,7 +53,7 @@ export function DashboardOverview() {
           {me.role !== "staff" ? <label className="text-[13px] font-semibold">Team <Select value={team} onChange={(e) => setTeam(e.target.value)} className="h-9 w-full sm:w-40"><option value="">All teams</option>{dir?.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></label> : null}
         </div>
       </div>
-      {!d ? <p className="text-sm text-muted">Loading…</p> : (
+      {!d ? <Skeleton rows={6} /> : (
         <>
           {/* 1. The numbers that matter, first. */}
           <div className={cn("grid grid-cols-2 gap-3", x?.claude ? "lg:grid-cols-5" : "lg:grid-cols-4")}>

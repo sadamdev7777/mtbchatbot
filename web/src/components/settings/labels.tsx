@@ -1,4 +1,5 @@
 "use client";
+import { ConfirmDelete } from "@/components/ui/confirm";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
@@ -46,9 +47,10 @@ export function LabelSettings() {
     setEdit(null);
     load();
   }
+  const [del, setDel] = useState<{ id: string; name: string } | null>(null);
   async function remove(id: string) {
-    if (!confirm("Delete this label? It is removed from every chat.")) return;
     await sb.from("labels").delete().eq("id", id);
+    setDel(null);
     load();
   }
 
@@ -62,13 +64,13 @@ export function LabelSettings() {
       {stale.map((l) => (
         <div key={l.id} role="note" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn-line bg-warn-soft px-4 py-3 text-sm text-warn-ink">
           <span>Label &ldquo;{l.name}&rdquo; unused for 60 days. The night job suggests removing it.</span>
-          <Button size="sm" variant="secondary" onClick={() => remove(l.id)}>Remove label</Button>
+          <Button size="sm" variant="secondary" onClick={() => setDel({ id: l.id, name: l.name })}>Remove label</Button>
         </div>
       ))}
       {GROUPS.map((g) => (
         <Card key={g.key} className="overflow-x-auto">
           <CardHeader title={g.name} description={g.rule} action={<Button size="sm" variant="secondary" onClick={() => setEdit({ group: g.key, name: "", colour: "#475467", description: "" })}>+ Label in group</Button>} />
-          <table className="w-full min-w-[600px] text-left text-sm">
+          <table className="stack-sm w-full text-left text-sm md:min-w-[600px]">
             <thead className="border-b border-line bg-panel text-xs font-semibold text-muted"><tr><th className="px-4 py-2.5">Label</th><th className="px-3 py-2.5">How it&apos;s set</th><th className="px-3 py-2.5">Active chats</th><th className="px-3 py-2.5" /></tr></thead>
             <tbody>
               {labels.filter((l) => l.group === g.key).map((l) => (
@@ -83,6 +85,11 @@ export function LabelSettings() {
           </table>
         </Card>
       ))}
+      {del ? (
+        <ConfirmDelete title={`Delete the label "${del.name}"?`} action="Delete label" onCancel={() => setDel(null)} onConfirm={() => remove(del.id)}>
+          <p>It is removed from {counts[del.id] ? `the ${counts[del.id]} ${counts[del.id] === 1 ? "chat" : "chats"} that carry it` : "every chat that carries it"}. This cannot be undone.</p>
+        </ConfirmDelete>
+      ) : null}
       {edit ? (
         <Dialog open onClose={() => setEdit(null)} title={edit.id ? "Edit label" : "New label"} footer={<Button onClick={save} disabled={!edit.name.trim()}>Save</Button>}>
           <div className="flex flex-col gap-3">

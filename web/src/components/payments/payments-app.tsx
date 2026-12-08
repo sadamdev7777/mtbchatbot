@@ -98,7 +98,7 @@ export function PaymentsApp() {
                     <div className="flex gap-1">{p.edited_suspect ? <Badge tone="danger">Looks edited</Badge> : null}{p.status === "asked_customer" ? <Badge tone="warn">Asked customer</Badge> : null}{!p.bank_email ? <Badge>No bank email yet</Badge> : null}</div>
                   </div>
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[480px] text-left text-sm">
+                    <table className="stack-sm w-full text-left text-sm md:min-w-[480px]">
                       <thead className="text-xs text-muted"><tr><th className="px-3 py-1" /><th className="px-3 py-1">Invoice</th><th className="px-3 py-1">Receipt</th><th className="px-3 py-1">Bank email</th></tr></thead>
                       <tbody className="divide-y divide-line">
                         <tr><td className="px-3 py-2 text-muted">Amount</td><td className="px-3 py-2">{rm(p.invoice_amount)}</td>{cell(amountOk, rm(p.receipt_amount))}{cell(p.bank_email ? c.amount : undefined, p.bank_email ? rm(p.bank_email.amount) : null)}</tr>

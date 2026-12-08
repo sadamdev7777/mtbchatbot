@@ -100,6 +100,9 @@ export function MessageBubble({ m, dir, onTeach, quoted, onReply, contactName }:
 }) {
   const slide = useRef<{ x: number; y: number; dx: number } | null>(null);
   const bubble = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
   if (m.type === "event") {
     const handover = m.meta?.kind === "needs_staff" || m.meta?.kind === "handover";
     return (
@@ -133,19 +136,47 @@ export function MessageBubble({ m, dir, onTeach, quoted, onReply, contactName }:
   const canReply = !!onReply && !!m.wa_message_id && m.status !== "failed";
   // Phone: slide a message to the right to reply to it, as in WhatsApp. The arrow button is for a mouse.
   const move = (dx: number, animate: boolean) => { if (bubble.current) { bubble.current.style.transition = animate ? "transform 150ms ease-out" : "none"; bubble.current.style.transform = dx ? `translateX(${dx}px)` : ""; } };
-  const touch = canReply ? {
-    // Not from the very edge of the screen: that swipe belongs to the phone's Back gesture.
-    onTouchStart: (e: React.TouchEvent) => { const t = e.touches[0]; slide.current = t.clientX > 32 ? { x: t.clientX, y: t.clientY, dx: 0 } : null; },
+  // Press and hold (or right-click) for the message's own menu: copy its text, reply to it, save its file.
+  const stopHold = () => { if (hold.current) { clearTimeout(hold.current); hold.current = null; } };
+  const plain = plainWa((inbound ? m.body : stripPrefix(m.body ?? "")) ?? "").trim();
+  const touch = {
+    onTouchStart: (e: React.TouchEvent) => {
+      const t = e.touches[0];
+      // Not from the very edge of the screen: that swipe belongs to the phone's Back gesture.
+      slide.current = canReply && t.clientX > 32 ? { x: t.clientX, y: t.clientY, dx: 0 } : null;
+      stopHold();
+      hold.current = setTimeout(() => { hold.current = null; slide.current = null; move(0, true); setMenu(true); }, 550);
+    },
     onTouchMove: (e: React.TouchEvent) => {
-      const s = slide.current; if (!s) return;
-      const t = e.touches[0]; const dx = t.clientX - s.x, dy = Math.abs(t.clientY - s.y);
+      const s = slide.current;
+      const t = e.touches[0];
+      if (!s) { stopHold(); return; }
+      const dx = t.clientX - s.x, dy = Math.abs(t.clientY - s.y);
+      if (Math.abs(dx) > 8 || dy > 8) stopHold();
       if (dy > 24 && s.dx < 16) { slide.current = null; move(0, true); return; }
       s.dx = Math.max(0, Math.min(dx, 84));
       if (s.dx > 10) move(s.dx, false);
     },
-    onTouchEnd: () => { const s = slide.current; slide.current = null; move(0, true); if (s && s.dx >= 56) onReply!(m); },
-    onTouchCancel: () => { slide.current = null; move(0, true); },
-  } : {};
+    onTouchEnd: () => { stopHold(); const s = slide.current; slide.current = null; move(0, true); if (s && s.dx >= 56) onReply!(m); },
+    onTouchCancel: () => { stopHold(); slide.current = null; move(0, true); },
+    onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); setMenu(true); },
+  };
+  const item = "flex min-h-12 w-full items-center gap-3 px-4 text-left text-[15px] font-medium text-ink hover:bg-panel";
+  const sheet = menu ? (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 md:items-center" onClick={() => setMenu(false)}>
+      <div role="menu" aria-label="Message actions" className="w-full overflow-hidden rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl md:w-72 md:rounded-2xl md:pb-0" onClick={(e) => e.stopPropagation()}>
+        <p className="line-clamp-2 border-b border-line px-4 py-3 text-[13px] text-muted">{messageSnippet(m)}</p>
+        {plain ? (
+          <button type="button" role="menuitem" className={item} onClick={async () => { try { await navigator.clipboard.writeText(plain); setCopied(true); setTimeout(() => { setCopied(false); setMenu(false); }, 700); } catch { setMenu(false); } }}>
+            <span aria-hidden>📋</span>{copied ? "Copied" : "Copy text"}
+          </button>
+        ) : null}
+        {canReply ? <button type="button" role="menuitem" className={item} onClick={() => { setMenu(false); onReply!(m); }}><span aria-hidden>↩️</span>Reply</button> : null}
+        {m.media_path ? <button type="button" role="menuitem" className={item} onClick={async () => { setMenu(false); await downloadMedia(m.media_path!, mediaFileName(m)); }}><span aria-hidden>⬇️</span>Download</button> : null}
+        <button type="button" role="menuitem" className={cn(item, "border-t border-line text-muted")} onClick={() => setMenu(false)}>Cancel</button>
+      </div>
+    </div>
+  ) : null;
   const replyButton = canReply ? (
     <button type="button" aria-label="Reply to this message" title="Reply to this message" onClick={() => onReply!(m)}
       className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/80 text-muted opacity-0 shadow-sm transition-opacity hover:text-brand focus:opacity-100 group-hover:opacity-100 md:flex">
@@ -155,7 +186,8 @@ export function MessageBubble({ m, dir, onTeach, quoted, onReply, contactName }:
   return (
     <div id={`m-${m.id}`} className={cn("group flex max-w-[92%] scroll-mt-4 flex-col gap-1 md:max-w-[75%]", inbound ? "self-start" : "self-end items-end")}>
       {label ? <span className={cn("text-[11px] font-semibold", m.sender_type === "ai" ? "text-ai" : "text-muted")}>{label}</span> : null}
-      <div ref={bubble} {...touch} className={cn("flex min-w-0 max-w-full items-center gap-1.5", inbound ? "flex-row" : "flex-row-reverse")}>
+      {sheet}
+      <div ref={bubble} {...touch} className={cn("flex min-w-0 max-w-full select-none items-center gap-1.5 [-webkit-touch-callout:none] md:select-text", inbound ? "flex-row" : "flex-row-reverse")}>
       <div className={cn("min-w-0 rounded-[10px] px-3 py-2.5 text-sm leading-normal", inbound ? "bg-white" : "bg-bubble-out", m.status === "failed" && "border border-danger")}>
         {quoted ? (
           <button type="button" title="Go to this message" onClick={() => document.getElementById(`m-${quoted.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}

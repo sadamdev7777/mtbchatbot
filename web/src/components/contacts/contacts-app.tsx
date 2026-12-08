@@ -144,7 +144,7 @@ export function ContactsApp() {
       ) : null}
 
       <Card className="overflow-x-auto">
-        <table className="w-full min-w-[860px] text-left text-sm">
+        <table className="stack-sm w-full text-left text-sm md:min-w-[860px]">
           <thead className="border-b border-line bg-panel text-xs font-semibold text-muted">
             <tr>
               <th className="w-10 px-4 py-3"><input type="checkbox" aria-label="Select all on this page" checked={allOnPage}

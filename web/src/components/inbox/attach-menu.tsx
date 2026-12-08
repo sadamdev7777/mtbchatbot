@@ -1,4 +1,5 @@
 "use client";
+import { Skeleton } from "@/components/ui/misc";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -105,7 +106,7 @@ function ItineraryPicker({ onClose, onSend }: { onClose: () => void; onSend: (f:
       <div className="flex flex-col gap-3">
         <Input autoFocus type="search" aria-label="Search itineraries" placeholder="Search a package, e.g. Guilin" value={q} onChange={(e) => setQ(e.target.value)} />
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
-        {files === null ? <p className="py-6 text-center text-sm text-muted">Loading…</p> : null}
+        {files === null ? <Skeleton rows={5} className="py-2" /> : null}
         {files && !shown.length ? <p className="py-6 text-center text-sm text-muted">{files.length ? `No itinerary matches "${q.trim()}".` : "No itinerary files yet. They are added on each AI agent's page."}</p> : null}
         <ul className="-mx-1 divide-y divide-line">
           {shown.map(({ f, d }) => {
