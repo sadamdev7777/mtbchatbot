@@ -31,6 +31,8 @@ export function AgentsList() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [review, setReview] = useState<Record<string, ReviewRow> | null>(null);
+  // The night trainer: an AI staff member who talks to no customer; she reads staff chats and proposes what the bot should learn.
+  const [trainer, setTrainer] = useState<{ name: string; read: number; waiting: number } | null>(null);
   useEffect(() => {
     const sb = supabaseBrowser();
     sb.from("agents").select("id, name, avatar_color, description, destination, status, mode, is_general, team:teams(id, name, is_general)").order("name")
@@ -43,6 +45,13 @@ export function AgentsList() {
         if (["deposit", "full_payment"].includes(r.stage)) c[r.agent_id].after++;
       }
       setCounts(c);
+    });
+    Promise.all([
+      sb.from("night_reports").select("phases").order("report_date", { ascending: false }).limit(1).maybeSingle(),
+      sb.from("suggestions").select("id", { count: "exact", head: true }).eq("kind", "official_answer").eq("status", "pending").eq("payload->>from", "staff_chat"),
+    ]).then(([rep, sug]) => {
+      const p = (rep.data?.phases as Record<string, any> | undefined)?.proposals ?? {};
+      setTrainer({ name: p.trainer ?? "Cikgu Zara", read: Number(p.staff_chats_read ?? 0), waiting: sug.count ?? 0 });
     });
     sb.rpc("rpc_itinerary_review").then(({ data }) => setReview(Object.fromEntries(((data ?? []) as ReviewRow[]).map((r) => [r.agent_id, r]))));
     sb.from("routing_rules").select("type").eq("enabled", true).then(({ data }) => {
@@ -181,6 +190,22 @@ export function AgentsList() {
           </div>
         </section>
       ))}
+
+      {trainer ? (
+        <section aria-label="Back office" className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Back office</h2>
+          <Link href="/morning-report" className="no-underline">
+            <Card className="flex items-center gap-3 p-4 text-ink hover:bg-panel">
+              <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#F5F3FF] text-xl">🎓</span>
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">{trainer.name} <span className="font-normal text-muted">· AI trainer</span></p>
+                <p className="text-sm text-muted">Reads every chat your staff answered, each night, and proposes what the bot should learn. Nothing reaches the bot until a team lead or admin approves it.</p>
+                <p className="mt-0.5 text-xs font-semibold text-ai-dark">{trainer.read ? `Last night: ${trainer.read} staff ${trainer.read === 1 ? "chat" : "chats"} read · ` : ""}{trainer.waiting ? `${trainer.waiting} ${trainer.waiting === 1 ? "answer" : "answers"} waiting for review` : "nothing waiting for review"}</p>
+              </div>
+            </Card>
+          </Link>
+        </section>
+      ) : null}
 
       {isAdmin(me.role) && agents !== null ? (
         <Link href="/ai/new" className="no-underline">
