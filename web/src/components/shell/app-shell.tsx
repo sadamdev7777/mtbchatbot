@@ -63,7 +63,7 @@ export function AppShell({ me, children }: { me: Me; children: React.ReactNode }
     router.replace("/login");
   }
 
-  const PHONE_OK = ["/inbox", "/notifications", "/more", "/payments", "/settings/notifications"];
+  const PHONE_OK = ["/inbox", "/notifications", "/more", "/payments", "/settings/notifications", "/contacts"];
   const desktopOnly = !PHONE_OK.some((p) => pathname === p || pathname.startsWith(p + "/"));
   // On a phone the home screen is the chat list (or payments for accounts), never the dashboard.
   useEffect(() => {
