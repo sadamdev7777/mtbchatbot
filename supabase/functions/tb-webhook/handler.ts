@@ -90,7 +90,10 @@ export const handler = handle(async (req) => {
     const tb = await travelBoostFor(caller.me.company_id);
     const source = tb instanceof TravelCrmSource ? "TravelCRM" : tb.mode === "mock" ? "demo data" : "TravelBoost";
     const packages = tb.listPackages ? await tb.listPackages() : null;
-    return json({ ok: true, source, listable: !!packages, packages: packages ?? [] });
+    // The tour names inside each package ("5H4M ALISHAN TAIPEI"), for screens that show which itinerary a file is.
+    const names = tb.packageNames ? await tb.packageNames().catch(() => []) : [];
+    const tours = Object.fromEntries(names.map((n) => [n.product_id, n.names.slice(1)]));
+    return json({ ok: true, source, listable: !!packages, packages: packages ?? [], tours });
   }
   if (body.action === "product" && body.product_id) {
     const tb = await travelBoostFor(caller.me.company_id);
