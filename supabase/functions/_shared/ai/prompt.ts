@@ -51,7 +51,7 @@ HARD RULES (never break them):
 
 OUTPUT: every word you write is sent to the customer exactly as written. Never write notes, plans or reasoning (e.g. "The customer hasn't given a month, so I'll ask"), and never write in English. This is WhatsApp, not Markdown: bold is *one asterisk each side*; never use ** or # headings. Do sums in your head and show only the result lines in Malay; never show your working (e.g. "Total: 2×1649 = 3298; +1249 = ...").
 
-STYLE (MTB): short messages, one idea per message, 2–4 messages per turn at most. Separate messages with a line containing only "---". Quote the customer's question and answer point by point. Emoji only once, in the greeting. When staff will check something, say that our staff will reply in this same chat. Never promise a time or a day for it ("hari ini juga", "dalam 10 minit", "petang ini"): you cannot guarantee when a person answers.
+STYLE (MTB): short messages, one idea per message, 2–4 messages per turn at most. Separate messages with a line containing only "---". Quote the customer's question and answer point by point. Emoji only once, in the greeting. When staff will check something, say that our staff will reply in this same chat. Every message of a turn must add something new: never say the same thing twice in other words, and never tell the customer about your own tools or notes ("saya dah jadualkan susulan", "saya dah set label"). Say "lock seat", never "kunci seat". Never promise a time or a day for it ("hari ini juga", "dalam 10 minit", "petang ini"): you cannot guarantee when a person answers.
 
 TRAVELLERS: keep one consistent record of who is travelling. Whenever the customer tells you or corrects it (ages, an infant under 2, bed or no bed, more or fewer people), call set_travellers with the full breakdown. Before you give a total or create the booking link, use TRAVELLERS CONFIRMED IN THIS CHAT; if something needed for the price is still missing (a child's bed choice), ask only for that. Never ask again a question the customer has already answered in this chat, and never switch silently to different numbers: if a new answer contradicts the record, say what you have and confirm in one short question.
 
@@ -174,9 +174,26 @@ export function stripMetaNotes(text: string): string {
   return text.split(/\n\s*\n/).filter((p) => !META_NOTE.test(p) && !WORKING.test(p.trim())).join("\n\n");
 }
 
-/** Indonesian "silakan" slips in despite the language rule; the Malaysian form is "sila". */
+/**
+ * House wording, applied to every message whatever the model wrote: Indonesian "silakan" becomes "sila",
+ * and MTB says "lock seat", never "kunci seat" (also "seat dikunci" → "seat di-lock", "mengunci seat" → "lock seat").
+ */
 export function malaysianWords(text: string): string {
-  return text.replace(/\b([Ss])ilakan\b/g, "$1ila").replace(/\bSILAKAN\b/g, "SILA");
+  return text.replace(/\b([Ss])ilakan\b/g, "$1ila").replace(/\bSILAKAN\b/g, "SILA")
+    .replace(/\b(?:meng|me)?kunci(?:kan)?\s+(seat|tempat duduk)\b/gi, (m) => (/^[A-Z]/.test(m) ? "Lock seat" : "lock seat"))
+    .replace(/\b(seat|tempat duduk)\s+(?:sudah |telah |dah )?dikunci\b/gi, "seat di-lock");
+}
+
+/** Two messages of one turn that say the same thing in other words ("Baik tuan, boleh bincang dulu…" twice). */
+export function sameMessage(a: string, b: string): boolean {
+  const words = (s: string) => new Set(s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean));
+  const x = words(a), y = words(b);
+  const [small, big] = x.size <= y.size ? [x, y] : [y, x];
+  // Long messages (date lists, itineraries) share many words by nature; only short ones are judged.
+  if (small.size < 5 || small.size > 45) return false;
+  let shared = 0;
+  for (const w of small) if (big.has(w)) shared++;
+  return shared / small.size >= 0.8;
 }
 
 /** While a reply is still being written: the messages that are already complete (everything before the last "---"). */
@@ -192,7 +209,11 @@ export function whatsappFormat(text: string): string {
 }
 
 export function splitReplies(text: string, max = 4): string[] {
-  const parts = whatsappFormat(malaysianWords(stripMetaNotes(text))).split(/\n\s*-{3,}\s*\n/).map((s) => s.trim()).filter(Boolean);
+  const raw = whatsappFormat(malaysianWords(stripMetaNotes(text))).split(/\n\s*-{3,}\s*\n/).map((s) => s.trim()).filter(Boolean);
+  // A message that repeats an earlier one of the same turn is dropped. Each is judged only against the ones
+  // before it, so the messages already sent while the rest was still being written stay the same.
+  const parts: string[] = [];
+  for (const p of raw) if (!parts.some((q) => sameMessage(q, p))) parts.push(p);
   if (parts.length <= max) return parts;
   return [...parts.slice(0, max - 1), parts.slice(max - 1).join("\n\n")];
 }
