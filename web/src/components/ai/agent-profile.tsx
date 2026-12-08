@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
-import { Card, CardHeader, Stat, Toggle } from "@/components/ui/misc";
+import { Card, CardHeader, Stat, Toggle, Skeleton } from "@/components/ui/misc";
 import { useDirectory } from "@/lib/directory";
 import { isAdmin } from "@/lib/roles";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -55,7 +55,7 @@ export function AgentProfile({ id }: { id: string }) {
     load();
   }
 
-  if (!a || !dir) return <div className="p-8 text-sm text-muted">Loading…</div>;
+  if (!a || !dir) return <Skeleton rows={6} className="p-6 md:p-8" />;
   return (
     <div className="mx-auto flex max-w-[1280px] flex-col gap-5 p-4 md:p-8">
       <header className="flex flex-col gap-4">

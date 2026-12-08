@@ -54,7 +54,7 @@ export function ActivityLog() {
         <Button variant="secondary" onClick={() => download("activity-log.csv", toCsv([["When", "Who", "Type", "Action", "Details"], ...rows.map((r) => [r.created_at, r.actor_type === "staff" ? name(r.actor_member_id) : r.actor_type, ENTITY_LABEL[r.entity] ?? r.entity, r.action, describe(r, name)])]))}>Export CSV</Button>
       </div>
       <Card className="overflow-x-auto">
-        <table className="w-full min-w-[720px] text-left text-sm">
+        <table className="stack-sm w-full text-left text-sm md:min-w-[720px]">
           <thead className="border-b border-line bg-panel text-xs font-semibold text-muted"><tr><th className="px-4 py-3">When</th><th className="px-3 py-3">Who</th><th className="px-3 py-3">What</th><th className="px-3 py-3">Details</th></tr></thead>
           <tbody>
             {rows.map((r) => (

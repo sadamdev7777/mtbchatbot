@@ -38,7 +38,12 @@ export function PhoneSetup() {
     setBusy(true);
     const r = await enablePush(supabaseBrowser(), me).catch((e) => ({ state: "off" as const, error: (e as Error).message }));
     setBusy(false);
-    if (r.state === "on") { setMsg("Alerts are on for this phone."); setTimeout(() => setStep("none"), 2500); }
+    if (r.state === "on") {
+      // Prove it straight away: a test alert should arrive on this phone within a few seconds.
+      const { error } = await supabaseBrowser().rpc("rpc_test_push");
+      setMsg(error ? "Alerts are on for this phone." : "Alerts are on. A test alert is on its way to this phone now; if it does not arrive, open More and press Test.");
+      setTimeout(() => setStep("none"), 7000);
+    }
     else setMsg(r.state === "denied" ? "Alerts are blocked for this site. Allow notifications in the phone's settings, then try again." : r.state === "no_key" ? "Push is not set up yet. Ask the owner to connect Web Push in Settings." : r.error ?? "Could not turn alerts on.");
   }
 

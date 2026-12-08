@@ -7,7 +7,7 @@ import { ContactFiles } from "@/components/contacts/contact-files";
 import { Button } from "@/components/ui/button";
 import { PhoneLink } from "@/components/ui/phone-link";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
-import { Card, CardHeader } from "@/components/ui/misc";
+import { Card, CardHeader, Skeleton } from "@/components/ui/misc";
 import { useDirectory } from "@/lib/directory";
 import { callFunction } from "@/lib/functions";
 import { isAdmin } from "@/lib/roles";
@@ -64,7 +64,7 @@ export function ContactProfile({ id }: { id: string }) {
       .catch((e) => setTbMsg((e as Error).message));
   }, [id]);
 
-  if (!c || !dir) return <div className="p-8 text-sm text-muted">Loading…</div>;
+  if (!c || !dir) return <Skeleton rows={6} className="p-6 md:p-8" />;
 
   async function save(e: React.FormEvent) {
     e.preventDefault();

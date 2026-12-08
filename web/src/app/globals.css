@@ -77,5 +77,29 @@ a:hover { color: var(--color-brand-dark); }
   input, textarea, select { font-size: 16px !important; }
   button, a, label, summary { touch-action: manipulation; }
 }
+/* Phone: a table marked "stack-sm" becomes a list of cards, one per row. The first cell is the card's title;
+   every other cell shows its column heading on the left (data-label, filled in by <StackTables />). */
+@media (max-width: 767px) {
+  table.stack-sm { display: block; min-width: 0 !important; }
+  table.stack-sm thead { display: none; }
+  table.stack-sm tbody { display: block; }
+  table.stack-sm tr { display: block; padding: 0.7rem 1rem; border-bottom: 1px solid var(--color-line); }
+  table.stack-sm tr:last-child { border-bottom: 0; }
+  table.stack-sm td { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; min-width: 0; padding: 0.2rem 0 !important; text-align: right; overflow-wrap: anywhere; }
+  table.stack-sm td::before { content: attr(data-label); flex: none; max-width: 45%; text-align: left; font-size: 0.75rem; font-weight: 600; color: var(--color-muted); }
+  table.stack-sm td:first-child { justify-content: flex-start; text-align: left; font-weight: 600; }
+  table.stack-sm td:first-child::before, table.stack-sm td[data-label=""]::before, table.stack-sm td:not([data-label])::before { content: none; }
+  table.stack-sm td[data-label=""] { justify-content: flex-end; }
+  table.stack-sm td:empty { display: none; }
+  /* A row that starts with a tick box: the box sits in the card's corner and the next cell is the title. */
+  table.stack-sm tr { position: relative; }
+  table.stack-sm td:first-child:has(> input[type="checkbox"]) { position: absolute; right: 1rem; top: 0.7rem; padding: 0 !important; }
+  table.stack-sm td:has(> input[type="checkbox"]) + td { justify-content: flex-start; padding-right: 2rem !important; text-align: left; font-weight: 600; }
+  table.stack-sm td:has(> input[type="checkbox"]) + td::before { content: none; }
+}
+/* A soft grey block that stands in for content while it loads. */
+.skeleton { border-radius: 0.5rem; background: linear-gradient(90deg, #eceff1 25%, #f6f7f8 37%, #eceff1 63%); background-size: 400% 100%; animation: skeleton 1.4s ease infinite; }
+@keyframes skeleton { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
 }

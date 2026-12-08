@@ -77,7 +77,7 @@ export function NotificationSettings() {
       </Card>
       <Card className="overflow-x-auto">
         <CardHeader title="What to notify me about" />
-        <table className="w-full min-w-[520px] text-left text-sm">
+        <table className="stack-sm w-full text-left text-sm md:min-w-[520px]">
           <thead className="border-b border-line bg-panel text-xs font-semibold text-muted"><tr><th className="px-4 py-3">Event</th><th className="px-3 py-3">Sound</th><th className="px-3 py-3">Push</th></tr></thead>
           <tbody>
             {events.map((e) => {

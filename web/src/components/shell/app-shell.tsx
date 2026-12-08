@@ -1,4 +1,6 @@
 "use client";
+import { GlobalSearch } from "@/components/shell/global-search";
+import { StackTables } from "@/components/shell/stack-tables";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -71,6 +73,7 @@ export function AppShell({ me, children }: { me: Me; children: React.ReactNode }
   return (
     <MeProvider me={me}>
       <NotificationsProvider>
+        <StackTables />
       <div className="flex min-h-dvh">
         <nav aria-label="Main menu" className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-0.5 overflow-y-auto bg-sidebar px-3 py-5 text-sidebar-text md:flex">
           <div className="flex items-center gap-2.5 px-2 pb-5">
@@ -82,6 +85,7 @@ export function AppShell({ me, children }: { me: Me; children: React.ReactNode }
               <div className="text-xs text-sidebar-muted">{me.company_name.replace(" Sdn Bhd", "")}</div>
             </div>
           </div>
+          {me.role !== "accounts" ? <div className="pb-3"><GlobalSearch dark /></div> : null}
           {items.map((it) => (
             <div key={it.key}>
               {it.header ? <div className="px-3 pb-1.5 pt-4 text-[11px] font-semibold uppercase tracking-[0.08em] text-sidebar-header">{it.header}</div> : null}
@@ -139,6 +143,7 @@ const ICONS: Record<string, React.ReactNode> = {
   needs: <><circle cx="12" cy="12" r="9" /><path d="M12 7v6" /><path d="M12 16.5v.5" /></>,
   payments: <><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18" /></>,
   bell: <><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6" /><path d="M10 19a2 2 0 0 0 4 0" /></>,
+  contacts: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8" /><path d="M18 14.2a6.500 6.500 0 0 1 3.500 5.800" /></>,
   more: <><circle cx="5" cy="12" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="19" cy="12" r="1.4" /></>,
 };
 
@@ -163,6 +168,7 @@ function MobileNav({ role, needs, payments }: { role: Me["role"]; needs: number;
     : [
       { key: "chats", label: "Chats", href: "/inbox", on: inInbox && tab !== "needs", count: 0 },
       { key: "needs", label: "Needs staff", href: "/inbox?tab=needs", on: inInbox && tab === "needs", count: needs },
+      { key: "contacts", label: "Contacts", href: "/contacts", on: pathname.startsWith("/contacts"), count: 0 },
       { key: "more", label: "More", href: "/more", on: pathname.startsWith("/more") || pathname.startsWith("/notifications"), count: 0 },
     ];
   return (
