@@ -12,22 +12,22 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 export function NotificationSettings() {
   const me = useMe();
   const sb = supabaseBrowser();
-  const [prefs, setPrefs] = useState<Record<string, { sound: boolean; push: boolean }>>({});
+  const [prefs, setPrefs] = useState<Record<string, { sound: boolean; push: boolean; every?: boolean }>>({});
   const [quiet, setQuiet] = useState<{ start: string; end: string } | null>(null);
   const [pushState, setPushState] = useState<PushState>("unknown");
   const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
-    const { data } = await sb.from("notification_prefs").select("event, sound, push");
-    setPrefs(Object.fromEntries((data ?? []).map((p) => [p.event, { sound: p.sound, push: p.push }])));
+    const { data } = await sb.from("notification_prefs").select("event, sound, push, every");
+    setPrefs(Object.fromEntries((data ?? []).map((p) => [p.event, { sound: p.sound, push: p.push, every: p.every }])));
     const { data: m } = await sb.from("members").select("push_quiet_hours").eq("id", me.member_id).single();
     setQuiet(m?.push_quiet_hours ?? null);
     setPushState(await readPushState());
   }, [sb, me.member_id]);
   useEffect(() => { load(); }, [load]);
 
-  async function setPref(event: string, field: "sound" | "push", v: boolean) {
-    const cur = prefs[event] ?? { sound: true, push: true };
+  async function setPref(event: string, field: "sound" | "push" | "every", v: boolean) {
+    const cur = prefs[event] ?? { sound: true, push: true, every: false };
     const next = { ...cur, [field]: v };
     setPrefs({ ...prefs, [event]: next });
     await sb.from("notification_prefs").upsert({ company_id: me.company_id, member_id: me.member_id, event, ...next }, { onConflict: "member_id,event" });
@@ -84,7 +84,17 @@ export function NotificationSettings() {
               const p = prefs[e.key] ?? { sound: true, push: true };
               return (
                 <tr key={e.key} className="border-b border-line last:border-0">
-                  <td className="px-4 py-3">{e.label}</td>
+                  <td className="px-4 py-3"><div>
+                    {e.label}
+                    {e.key === "customer_replied" ? (
+                      <span className="mt-1.5 flex flex-col gap-1 text-[13px] font-normal text-body">
+                        <label className="flex items-start gap-2"><input type="radio" name="reply-alerts" className="mt-0.5" checked={!p.every} onChange={() => setPref(e.key, "every", false)} />
+                          <span>Once per chat <span className="text-muted">· one alert when a customer writes, then no more for that chat until I open it</span></span></label>
+                        <label className="flex items-start gap-2"><input type="radio" name="reply-alerts" className="mt-0.5" checked={!!p.every} onChange={() => setPref(e.key, "every", true)} />
+                          <span>Every message <span className="text-muted">· an alert for each message the customer sends</span></span></label>
+                      </span>
+                    ) : null}
+                  </div></td>
                   <td className="px-3 py-3"><Toggle checked={p.sound} onChange={(v) => setPref(e.key, "sound", v)} label={`Sound for ${e.label}`} /></td>
                   <td className="px-3 py-3"><Toggle checked={p.push} onChange={(v) => setPref(e.key, "push", v)} label={`Push for ${e.label}`} /></td>
                 </tr>

@@ -182,10 +182,22 @@ async function handleInbound(channel: any, m: any, profileName: string | null): 
 
   // Notify the staff member who holds the chat
   if (conv.holder_type === "staff" && conv.holder_member_id) {
-    await db().rpc("notify_member", {
-      p_member: conv.holder_member_id, p_event: "customer_replied", p_title: `${contact.name ?? contact.wa_id} replied`,
-      p_body: (mapped.body ?? `[${mapped.type}]`).slice(0, 140), p_link: `/inbox?c=${conv.id}`,
-    });
+    // By default one alert per chat: while an earlier alert for this chat is still unread (the chat has not been
+    // opened since), further messages do not alert again. Staff who want every message turn that on in their settings.
+    const link = `/inbox?c=${conv.id}`;
+    const { data: pref } = await db().from("notification_prefs").select("every").eq("member_id", conv.holder_member_id).eq("event", "customer_replied").maybeSingle();
+    let tell = true;
+    if (!pref?.every) {
+      const { count } = await db().from("notifications").select("id", { count: "exact", head: true }).eq("member_id", conv.holder_member_id).eq("event", "customer_replied")
+        .eq("link", link).is("read_at", null).gte("created_at", new Date(Date.now() - 12 * 3600_000).toISOString());
+      tell = !count;
+    }
+    if (tell) {
+      await db().rpc("notify_member", {
+        p_member: conv.holder_member_id, p_event: "customer_replied", p_title: `${contact.name ?? contact.wa_id} replied`,
+        p_body: (mapped.body ?? `[${mapped.type}]`).slice(0, 140), p_link: link,
+      });
+    }
   }
 
   // The AI will answer this one itself: show blue ticks and "typing…" right away so the customer
