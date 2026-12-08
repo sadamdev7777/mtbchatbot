@@ -126,6 +126,14 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
 
   const labelsById = useMemo(() => new Map(dir.labels.map((l) => [l.id, l])), [dir.labels]);
 
+  // Desktop: there is room for a chat beside the list, so the first one opens by itself instead of an empty pane.
+  // (On a phone the list is the whole screen, so nothing opens until it is tapped.)
+  const firstId = rows[0]?.id ?? null;
+  useEffect(() => {
+    if (selected || !firstId || !window.matchMedia("(min-width: 768px)").matches) return;
+    onSelect(firstId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, firstId]);
   const unreadOf = (r: Row) => selected !== r.id && r.status !== "closed" && isUnread(reads.get(r.id), r.last_inbound_at);
   const unreadCount = rows.filter(unreadOf).length;
   const shownRows = unreadOnly ? rows.filter((r) => unreadOf(r) || r.id === selected) : rows;
