@@ -7,7 +7,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { STAGES, type Conversation } from "@/lib/types";
 import { MobileBell } from "@/components/shell/app-shell";
 import { PhoneSetup } from "@/components/shell/phone-setup";
-import { isUnread, loadReads, previewSender, useReads } from "@/lib/reads";
+import { isUnread, loadReads, noteAutoOpened, previewSender, useReads, wasAutoOpened } from "@/lib/reads";
 import { plainWa } from "@/lib/wa-format";
 import { labelStyle, cn, timeAgo, waitLabel, waitTone } from "@/lib/utils";
 
@@ -131,10 +131,12 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
   const firstId = rows[0]?.id ?? null;
   useEffect(() => {
     if (selected || !firstId || !window.matchMedia("(min-width: 768px)").matches) return;
+    noteAutoOpened(firstId);
     onSelect(firstId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, firstId]);
-  const unreadOf = (r: Row) => selected !== r.id && r.status !== "closed" && isUnread(reads.get(r.id), r.last_inbound_at);
+  // The open chat counts as read, unless it opened by itself and has not been touched yet.
+  const unreadOf = (r: Row) => r.status !== "closed" && isUnread(reads.get(r.id), r.last_inbound_at) && (selected !== r.id || wasAutoOpened(r.id));
   const unreadCount = rows.filter(unreadOf).length;
   const shownRows = unreadOnly ? rows.filter((r) => unreadOf(r) || r.id === selected) : rows;
   return (
@@ -216,12 +218,12 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
           const waiting = r.status !== "closed" && !!r.last_inbound_at && (!lastOut || r.last_inbound_at > lastOut);
           const waitedMin = waiting ? Math.max(0, Math.floor((now - Date.parse(r.last_inbound_at!)) / 60000)) : 0;
           // New from the customer since this person last opened the chat.
-          const unread = selected !== r.id && r.status !== "closed" && isUnread(reads.get(r.id), r.last_inbound_at);
+          const unread = unreadOf(r);
           const from = previewSender(r.last_message_preview, r.last_inbound_at, r.last_message_at, me.display_name);
           const waitedText = waitedMin < 60 ? `${waitedMin}m` : waitedMin < 1440 ? `${Math.floor(waitedMin / 60)}h` : `${Math.floor(waitedMin / 1440)}d`;
           return (
             <li key={r.id}>
-              <button type="button" onClick={() => onSelect(r.id)} aria-current={selected === r.id ? "true" : undefined}
+              <button type="button" onClick={() => { if (selected === r.id) window.dispatchEvent(new CustomEvent("mtb:engage", { detail: r.id })); onSelect(r.id); }} aria-current={selected === r.id ? "true" : undefined}
                 className={cn("flex min-h-16 w-full gap-3 border-b border-line px-4 py-3 text-left hover:bg-panel", selected === r.id && "bg-brand-tint")}>
                 <Avatar name={r.contact.name ?? r.contact.wa_id} light />
                 <span className="min-w-0 flex-1">

@@ -12,7 +12,7 @@ import { Composer } from "./composer";
 import { CustomerPanel } from "./customer-panel";
 import { belongsToHandover, HandoverCard, isHandover, MessageBubble } from "./message-bubble";
 import { useNotifications } from "@/components/shell/notifications-provider";
-import { markRead } from "@/lib/reads";
+import { clearAutoOpened, markRead, wasAutoOpened } from "@/lib/reads";
 import { WaText } from "./wa-text";
 import { PhoneLink } from "@/components/ui/phone-link";
 import { TeachDialog } from "./teach-dialog";
@@ -142,12 +142,20 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   // Having the chat open counts as having read it: clear its unread mark and the alerts that pointed here.
   const { markChat } = useNotifications();
   const lastInbound = conv?.last_inbound_at ?? null;
+  // A chat the inbox opened by itself is only "read" once the person clicks, scrolls or types in it.
+  const [engaged, setEngaged] = useState(() => !wasAutoOpened(id));
+  const engage = () => { if (!engaged) { clearAutoOpened(id); setEngaged(true); } };
   useEffect(() => {
-    if (!conv || conv.id !== id || document.visibilityState !== "visible") return;
+    const onEngage = (e: Event) => { if ((e as CustomEvent).detail === id) { clearAutoOpened(id); setEngaged(true); } };
+    window.addEventListener("mtb:engage", onEngage);
+    return () => window.removeEventListener("mtb:engage", onEngage);
+  }, [id]);
+  useEffect(() => {
+    if (!engaged || !conv || conv.id !== id || document.visibilityState !== "visible") return;
     markRead(me, id);
     markChat(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, conv?.id, lastInbound]);
+  }, [id, conv?.id, lastInbound, engaged]);
 
   if (!conv) return <div className="flex flex-1 items-center justify-center text-sm text-muted">Loading chat…</div>;
 
@@ -190,7 +198,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   return (
     // min-w-0: without it the one-line (truncated) header text sets a minimum width wider than a phone screen.
     <div className="flex h-full min-h-0 w-full min-w-0 flex-1">
-      <section aria-label="Conversation" className="flex min-w-0 flex-1 flex-col bg-chat-bg">
+      <section aria-label="Conversation" onPointerDown={engage} onWheel={engage} onKeyDown={engage} onTouchMove={engage} className="flex min-w-0 flex-1 flex-col bg-chat-bg">
         <header className="border-b border-line bg-white md:hidden">
           <div className="flex items-center gap-1 px-1 py-1">
             {onBack ? <button type="button" onClick={onBack} aria-label="Back to inbox" className="flex h-11 w-11 items-center justify-center rounded-lg text-lg hover:bg-chip">←</button> : null}

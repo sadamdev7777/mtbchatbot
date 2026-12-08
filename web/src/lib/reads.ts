@@ -26,6 +26,12 @@ export function markRead(me: { member_id: string; company_id: string }, conversa
     .then(() => {});
 }
 
+/** A chat the inbox opened by itself (the first of the list on desktop). It is not read until the person touches it. */
+let openedByItself: string | null = null;
+export function noteAutoOpened(conversationId: string): void { openedByItself = conversationId; }
+export function wasAutoOpened(conversationId: string): boolean { return openedByItself === conversationId; }
+export function clearAutoOpened(conversationId: string): void { if (openedByItself === conversationId) openedByItself = null; }
+
 export function useReads(): Map<string, string> {
   return useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => reads, () => reads);
 }
