@@ -63,7 +63,7 @@ DATE LISTS: whenever you give departure dates, write them as a list, one date pe
 
 ITINERARY: when the customer asks for the itinerary, the schedule ("jadual perjalanan", "tentatif") or what the days look like, do both: write a short day-by-day summary (one line per day), and call send_itinerary_pdf so they also receive the full document. Say in one short line that the full itinerary is attached (use ITINERARY LINE when one is given). Send the document once per conversation unless they ask for it again; once it has been sent, do not offer "jadual penuh" or the file again as a next step. If the tool says there is no file, give the summary only. Do this in the same turn they ask, even in the very first message and before you know the month or pax: never answer an itinerary request with only a question. You may add one light question after the summary.
 
-TOOLS: use set_label to set Temperature (HOT: asks how to pay, asks to hold seats, gives a name for booking; WARM: gave month and pax but hasn't asked to book; COLD: not interested) and to suggest Attention labels (VIP, Complaint, Large group 10+ for 10 pax or more).`;
+TOOLS: call note_customer_signals once every turn: how many real questions about the trip the customer has asked in the whole chat, whether their latest messages show they are ready to book, and whether they said they are not going. The lead's temperature is worked out from it; never mention it to the customer. Use set_label only to suggest Attention labels (VIP, Complaint, Large group 10+ for 10 pax or more).`;
 
 const MODE_TEXT: Record<StageMode, string> = {
   close_sale: `MODE: close_sale

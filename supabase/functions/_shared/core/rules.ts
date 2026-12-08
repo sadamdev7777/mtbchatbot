@@ -278,9 +278,41 @@ export function runCostUsd(model: string, u: { input: number; output: number; ca
   return (u.input * p.input + u.output * p.output + u.cacheRead * p.cacheRead + u.cacheWrite * p.cacheWrite) / 1_000_000;
 }
 
-/** Temperature decay: HOT becomes WARM after 7 quiet days. */
-export function decayTemperature(current: "HOT" | "WARM" | "COLD", lastInboundAt: Date | null, now: Date): "HOT" | "WARM" | "COLD" {
-  if (current === "HOT" && lastInboundAt && now.getTime() - lastInboundAt.getTime() >= 7 * 86400000) return "WARM";
+/**
+ * Lead temperature, decided by fixed rules from what the customer did (the AI only reports the signals):
+ * NEW   an enquiry came in, the customer has not discussed it yet (even a form with every detail is NEW)
+ * WARM  the customer asked at least WARM_QUESTIONS real questions about the trip
+ * HOT   the customer is ready to book (chose a date, asked to lock a seat or for a quotation, gave booking details, asked how to pay, sent a receipt)
+ * COLD  the customer said they are not going, or went quiet too long
+ */
+export type Temperature = "NEW" | "WARM" | "HOT" | "COLD";
+export const WARM_QUESTIONS = 4;
+export const READY_SIGNALS: Record<string, string> = {
+  chose_date: "Chose a date", asked_lock_seat: "Asked to lock a seat", asked_quotation: "Asked for a formal quotation",
+  gave_booking_details: "Gave name, IC or email to book", asked_payment: "Asked how to pay", sent_receipt: "Sent a payment receipt",
+};
+export interface CustomerSignals { questions_so_far: number; ready_to_book: string | null; lost: string | null; detail: string }
+
+/** The temperature the signals call for, with the reason staff see; null when it stays as it is. */
+export function temperatureFrom(current: Temperature | null, s: CustomerSignals, questions: number): { name: Temperature; reason: string } | null {
+  const detail = (s.detail ?? "").trim().slice(0, 120);
+  const pick = (name: Temperature, reason: string) => (name === current ? null : { name, reason: detail && name !== "WARM" ? `${reason}: ${detail}` : reason });
+  if (s.lost?.trim()) return pick("COLD", `Not going (${s.lost.trim().slice(0, 80)})`);
+  if (s.ready_to_book && READY_SIGNALS[s.ready_to_book]) return pick("HOT", READY_SIGNALS[s.ready_to_book]);
+  if (current === "HOT") return null; // only a ready signal makes HOT; it cools with time, not with questions
+  if (questions >= WARM_QUESTIONS) return current === "WARM" ? null : pick("WARM", `Asked ${questions} questions about the trip`);
+  if (current === null) return pick("NEW", "New enquiry");
+  if (current === "COLD") return pick("NEW", "Wrote again after going quiet");
+  return null;
+}
+
+/** Quiet customers cool down: HOT → WARM after 7 days, WARM → COLD after 14, NEW → COLD after 3 (counted from their last message). */
+export function decayTemperature<T extends Temperature>(current: T, lastInboundAt: Date | null, now: Date): Temperature {
+  if (!lastInboundAt) return current;
+  const days = (now.getTime() - lastInboundAt.getTime()) / 86400000;
+  if (current === "HOT" && days >= 7) return days >= 14 ? "COLD" : "WARM";
+  if (current === "WARM" && days >= 14) return "COLD";
+  if (current === "NEW" && days >= 3) return "COLD";
   return current;
 }
 
