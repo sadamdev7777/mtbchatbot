@@ -12,7 +12,7 @@ import { labelStyle } from "@/lib/utils";
 import type { Label } from "@/lib/types";
 
 const GROUPS = [
-  { key: "temperature", name: "Temperature", rule: "One per chat · AI sets it, staff can change it · HOT drops to WARM after 7 quiet days" },
+  { key: "temperature", name: "Temperature", rule: "One per chat, set by fixed rules: NEW when an enquiry comes in · WARM after 4 real questions about the trip · HOT when ready to book (picks a date, asks to lock a seat or for a quotation, gives booking details, asks how to pay) · COLD when they say they are not going. Quiet customers cool down: NEW → COLD after 3 days, HOT → WARM after 7, WARM → COLD after 14. A temperature set by staff is kept for 7 days." },
   { key: "source", name: "Source", rule: "Automatic · from Click-to-WhatsApp ads or TravelBoost booking history" },
   { key: "attention", name: "Attention", rule: "AI suggests, staff confirms" },
   { key: "custom", name: "Custom", rule: "Created by admins for anything else" },

@@ -1,6 +1,6 @@
 import { assert, assertEquals } from "@std/assert";
 import {
-  aiPrefix, asksForHuman, asksIfBot, autoVerify, capRows, decayTemperature, effectiveMode, findBannedWords,
+  aiPrefix, asksForHuman, asksIfBot, autoVerify, capRows, decayTemperature, effectiveMode, findBannedWords, temperatureFrom, type CustomerSignals,
   asksDataDeletion, followupVerdict, INDONESIAN_WORDS, isOptOut, normalizePhone, routeFirstMessage, runCostUsd, stageMode, withPrefix,
   type FollowupContext, type RoutingRule,
 } from "./rules.ts";
@@ -128,6 +128,26 @@ Deno.test("cost and temperature decay", () => {
   const now = new Date("2026-11-17T00:00:00Z");
   assertEquals(decayTemperature("HOT", new Date("2026-11-09T00:00:00Z"), now), "WARM");
   assertEquals(decayTemperature("HOT", new Date("2026-11-12T00:00:00Z"), now), "HOT");
+  assertEquals(decayTemperature("WARM", new Date("2026-11-04T00:00:00Z"), now), "WARM");
+  assertEquals(decayTemperature("WARM", new Date("2026-11-02T00:00:00Z"), now), "COLD");
+  assertEquals(decayTemperature("NEW", new Date("2026-11-15T00:00:00Z"), now), "NEW");
+  assertEquals(decayTemperature("NEW", new Date("2026-11-13T23:00:00Z"), now), "COLD");
+  assertEquals(decayTemperature("COLD", new Date("2026-01-01T00:00:00Z"), now), "COLD");
+});
+
+Deno.test("lead temperature rules", () => {
+  const s = (p: Partial<CustomerSignals>): CustomerSignals => ({ questions_so_far: 0, ready_to_book: null, lost: null, detail: "", ...p });
+  // A form with every detail is still NEW until the customer discusses it
+  assertEquals(temperatureFrom(null, s({}), 0)?.name, "NEW");
+  assertEquals(temperatureFrom("NEW", s({}), 3), null);
+  assertEquals(temperatureFrom("NEW", s({}), 4)?.name, "WARM");
+  assertEquals(temperatureFrom("WARM", s({}), 9), null);
+  assertEquals(temperatureFrom("WARM", s({ ready_to_book: "asked_quotation", detail: "Eropah 2 April" }), 5), { name: "HOT", reason: "Asked for a formal quotation: Eropah 2 April" });
+  assertEquals(temperatureFrom("NEW", s({ ready_to_book: "asked_payment" }), 0)?.name, "HOT");
+  assertEquals(temperatureFrom("HOT", s({}), 10), null);
+  assertEquals(temperatureFrom("HOT", s({ lost: "bajet tak cukup" }), 10)?.name, "COLD");
+  assertEquals(temperatureFrom("COLD", s({}), 2), { name: "NEW", reason: "Wrote again after going quiet" });
+  assertEquals(temperatureFrom("NEW", s({ ready_to_book: "not_a_signal" }), 0), null);
 });
 
 Deno.test("data deletion requests", () => {

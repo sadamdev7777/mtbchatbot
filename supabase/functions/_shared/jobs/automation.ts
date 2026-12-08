@@ -1,3 +1,4 @@
+import { decayTemperature, type Temperature } from "../core/rules.ts";
 import { isWithinOfficeHours, type OfficeHours } from "../core/time.ts";
 import { db } from "../db.ts";
 
@@ -136,19 +137,25 @@ export async function runLeave(now = new Date(), onLeaveFromHr: (companyId: stri
   return { moved };
 }
 
-/** HOT decays to WARM after 7 quiet days. */
+/** Quiet customers cool down (decayTemperature): HOT → WARM after 7 days, WARM → COLD after 14, NEW → COLD after 3. */
 export async function runTemperatureDecay(now = new Date()) {
-  const { data: hot } = await db().from("conversation_labels").select("id, conversation_id, company_id, label:labels!inner(name, group), conversation:conversations!inner(last_inbound_at)")
-    .eq("label.name", "HOT").eq("label.group", "temperature");
+  const { data: rows } = await db().from("conversation_labels")
+    .select("conversation_id, company_id, label:labels!inner(name, group), conversation:conversations!inner(last_inbound_at, status)")
+    .eq("label.group", "temperature").in("label.name", ["HOT", "WARM", "NEW"]).neq("conversation.status", "closed");
   let decayed = 0;
-  for (const row of hot ?? []) {
+  const ids = new Map<string, string | null>();
+  for (const row of rows ?? []) {
     const conv = row.conversation as unknown as { last_inbound_at: string | null };
-    if (!conv.last_inbound_at || now.getTime() - Date.parse(conv.last_inbound_at) < 7 * 86400000) continue;
-    const { data: warm } = await db().from("labels").select("id").eq("company_id", row.company_id).eq("group", "temperature").eq("name", "WARM").single();
-    if (warm) {
-      await db().rpc("apply_label", { p_conv: row.conversation_id, p_label: warm.id, p_by_type: "system", p_member: null, p_agent: null, p_reason: "7 quiet days", p_confirmed: true });
-      decayed++;
-    }
+    const from = (row.label as unknown as { name: Temperature }).name;
+    const to = decayTemperature(from, conv.last_inbound_at ? new Date(conv.last_inbound_at) : null, now);
+    if (to === from) continue;
+    const key = `${row.company_id}:${to}`;
+    if (!ids.has(key)) ids.set(key, (await db().from("labels").select("id").eq("company_id", row.company_id).eq("group", "temperature").eq("name", to).maybeSingle()).data?.id ?? null);
+    const id = ids.get(key);
+    if (!id) continue;
+    const quiet = Math.floor((now.getTime() - Date.parse(conv.last_inbound_at!)) / 86400000);
+    await db().rpc("apply_label", { p_conv: row.conversation_id, p_label: id, p_by_type: "system", p_member: null, p_agent: null, p_reason: `${quiet} quiet days (was ${from})`, p_confirmed: true });
+    decayed++;
   }
   return { decayed };
 }
