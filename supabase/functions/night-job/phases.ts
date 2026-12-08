@@ -7,6 +7,7 @@ import { sendViaGateway } from "../_shared/functions.ts";
 import { jsonOf, modelFor, type ChatModel } from "../_shared/ai/model.ts";
 import { addClaudeSpend, modelName } from "../_shared/ai/orchestrator.ts";
 import { runAllScenarios } from "../_shared/ai/scenarios.ts";
+import { sameMessage } from "../_shared/ai/prompt.ts";
 
 export interface Ctx { companyId: string; reportId: string; reportDate: string; from: string; to: string; settings: Record<string, any>; model: ChatModel | null }
 
@@ -205,7 +206,90 @@ async function proposals(ctx: Ctx) {
       questions++;
     }
   }
-  return { official_answers_proposed: created, questions_for_owner: questions };
+  return { official_answers_proposed: created, questions_for_owner: questions, ...(await staffLearning(ctx)) };
+}
+
+// ---------------------------------------------------------------------------
+// 03:00 (with proposals) — the trainer reads every chat a person answered and proposes what the bot should learn
+// ---------------------------------------------------------------------------
+/** The AI staff member who does this reading. Her name shows on the morning report and the AI Team page. */
+export const TRAINER = "Cikgu Zara";
+const TRAINER_SYSTEM = `You are ${TRAINER}, the AI trainer at a Malaysian Muslim travel agency. Every night you read the WhatsApp chats that human staff answered, and you pick out what the company's chatbot should learn from them.
+
+From ONE chat, return the answers worth teaching: places where STAFF gave the customer real information or handled a situation in a way the bot can reuse with other customers.
+
+Take: facts about a package or the company (baggage, hotels, meals, visa, payment steps, what is included, how something works), and good ways to handle a common situation.
+Leave out: greetings, thanks, "ok", small talk; anything about one customer only (their booking, their names, their documents, their payment); prices, dates, seat counts and availability (the bot reads those live from the booking system); anything the staff member was unsure of or promised to check; personal data of any kind.
+
+For each one:
+- question: the customer's question as a general question any customer could ask, in Malaysian Malay.
+- answer: what the bot should reply, in Malaysian Malay in the agency's voice (address the customer as cik / puan / tuan, never "anda"; no Indonesian words; say "lock seat", never "kunci seat"). Keep exactly the facts the staff member gave. Add none of your own, and do not make it sound more certain than they did.
+- scope: "package" when the fact is about this chat's package only (its airline, baggage, hotel, itinerary); "company" when it holds for every package.
+- temporary: true when the answer will stop being true (a promotion, a current offer, "this month", seats filling up).
+- valid_until: the last date it holds as YYYY-MM-DD when the chat says so, otherwise "".
+- customer_said / staff_said: the exact words from the chat it comes from, shortened.
+- why: one short English sentence on why this is worth teaching.
+
+Return an empty list when the chat has nothing worth teaching. Most chats have none or one. JSON only.`;
+const LESSON_SCHEMA = {
+  type: "object", additionalProperties: false, required: ["lessons"],
+  properties: { lessons: { type: "array", items: { type: "object", additionalProperties: false,
+    required: ["question", "answer", "scope", "temporary", "valid_until", "customer_said", "staff_said", "why"],
+    properties: { question: { type: "string" }, answer: { type: "string" }, scope: { type: "string", enum: ["package", "company"] }, temporary: { type: "boolean" },
+      valid_until: { type: "string" }, customer_said: { type: "string" }, staff_said: { type: "string" }, why: { type: "string" } } } } },
+};
+type Lesson = { question: string; answer: string; scope: "package" | "company"; temporary: boolean; valid_until: string; customer_said: string; staff_said: string; why: string };
+
+const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+/** The same question in other words, or word for word (short questions are compared exactly). */
+export function sameQuestion(a: string, b: string): boolean { return norm(a) === norm(b) || sameMessage(a, b); }
+
+async function staffLearning(ctx: Ctx) {
+  const chats = (await chatsOfDay(ctx, "staff")).slice(0, 60);
+  if (!chats.length) return { trainer: TRAINER, staff_chats_read: 0, answers_proposed: 0 };
+  if (!ctx.model || ctx.model.mode === "mock") return { trainer: TRAINER, staff_chats_read: chats.length, answers_proposed: 0, learning_skipped: "no_model" };
+  const { data: convs } = await db().from("conversations").select("id, team_id, agent:agents(id, destination, is_general, team_id)").in("id", chats.map((c) => c.id));
+  // What the bot already has, or what is already waiting for a decision: not proposed again.
+  const { data: have } = await db().from("official_answers").select("question").eq("company_id", ctx.companyId).eq("status", "active").limit(500);
+  const { data: waiting } = await db().from("suggestions").select("title").eq("company_id", ctx.companyId).eq("kind", "official_answer").eq("status", "pending").limit(500);
+  const known = [...(have ?? []).map((h) => h.question as string), ...(waiting ?? []).map((w) => w.title as string)];
+  let proposed = 0;
+  const perTeam = new Map<string, number>();
+  for (const chat of chats) {
+    const lines = chat.messages.filter((m) => m.body && (m.type === "text" || m.type === "interactive"))
+      .map((m) => `${m.direction === "in" ? "CUSTOMER" : m.sender_type === "staff" ? "STAFF" : "BOT"}: ${strip(m.body).slice(0, 700)}`);
+    if (!lines.some((l) => l.startsWith("STAFF")) || !lines.some((l) => l.startsWith("CUSTOMER"))) continue;
+    const conv = (convs ?? []).find((c) => c.id === chat.id) as unknown as { team_id: string | null; agent: { id: string; destination: string | null; is_general: boolean | null; team_id: string | null } | null } | undefined;
+    const pkg = conv?.agent && !conv.agent.is_general ? conv.agent.destination ?? "" : "";
+    const r = await opus<{ lessons: Lesson[] }>(ctx, TRAINER_SYSTEM, `PACKAGE OF THIS CHAT: ${pkg || "(general enquiry, no single package)"}\nDATE: ${ctx.reportDate}\n\n${lines.join("\n").slice(0, 14000)}`, LESSON_SCHEMA);
+    for (const l of r?.lessons ?? []) {
+      const question = (l.question ?? "").trim().slice(0, 200), answer = (l.answer ?? "").trim().slice(0, 900);
+      if (!question || !answer || known.some((k) => sameQuestion(k, question))) continue;
+      known.push(question);
+      const teamId = conv?.team_id ?? conv?.agent?.team_id ?? null;
+      await suggest(ctx, {
+        kind: "official_answer", team_id: teamId, title: question,
+        payload: {
+          question, answer, agent_id: l.scope === "package" && pkg ? conv!.agent!.id : null, from: "staff_chat", trainer: TRAINER, package: pkg || null,
+          temporary: !!l.temporary, valid_until: /^\d{4}-\d{2}-\d{2}$/.test(l.valid_until ?? "") ? l.valid_until : null, why: (l.why ?? "").slice(0, 200),
+        },
+        evidence: [{ conversation_id: chat.id, customer: (l.customer_said ?? "").slice(0, 240), staff_answer: (l.staff_said ?? "").slice(0, 400) }],
+      });
+      proposed++;
+      if (teamId) perTeam.set(teamId, (perTeam.get(teamId) ?? 0) + 1);
+    }
+  }
+  // Each team's leads hear that there is something of theirs to review. Owners and admins see everything in the morning report.
+  for (const [teamId, n] of perTeam) {
+    const { data: team } = await db().from("teams").select("name, lead_member_id").eq("id", teamId).maybeSingle();
+    const { data: tm } = await db().from("team_members").select("member:members!inner(id, role, status)").eq("team_id", teamId);
+    const leads = new Set<string>(((tm ?? []) as unknown as { member: { id: string; role: string; status: string } }[]).filter((x) => x.member.role === "team_lead" && x.member.status === "active").map((x) => x.member.id));
+    if (team?.lead_member_id) leads.add(team.lead_member_id);
+    for (const id of leads) {
+      await db().rpc("notify_member", { p_member: id, p_event: "morning_report", p_title: `${TRAINER}: ${n} ${n === 1 ? "answer" : "answers"} to review for ${team?.name ?? "your team"}`, p_body: "Picked up from yesterday's staff chats. The bot learns them only after you approve.", p_link: "/morning-report" });
+    }
+  }
+  return { trainer: TRAINER, staff_chats_read: chats.length, answers_proposed: proposed };
 }
 
 // ---------------------------------------------------------------------------
