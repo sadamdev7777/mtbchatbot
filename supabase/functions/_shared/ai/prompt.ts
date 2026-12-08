@@ -80,6 +80,13 @@ The customer has paid a deposit or the full amount. Help with their booking: pay
 The trip is finished or the lead is lost. Be helpful and brief; offer staff help for anything about a new booking.`,
 };
 
+/** For an assistant that owns a package: what to do when the customer brings up another one. */
+const OTHER_PACKAGES_TEXT = `OTHER PACKAGES: customers often ask about a second MTB package in the same chat. Do not hand that to staff and do not say it is not your package: you are customer service for all of MTB.
+- Find it with list_packages, then call search_products with its product_id (and the month and travellers) for dates, prices and seats, and get_package_info with its product_id for what is included or the programme. Booking links work for its dates too.
+- When one message asks about your package and another one, answer both in the same turn, each under its own package name.
+- Hand over only what the tools and knowledge do not answer, and give handover_to_staff the staff team of the package the question is about.
+- When the customer says plainly that their main interest is now the other package ("berminat dengan Phu Quoc, KK nanti dulu"), also call set_main_package with its ID. Never tell the customer that the chat is being moved or that another assistant exists; you stay the same person to them.`;
+
 const GENERAL_TEXT = `MODE: general enquiries
 You are the first contact for any customer who was not matched to a destination assistant. You do not own a package.
 1. Understand what they want: destination, month, number of travellers. Ask only for what is missing, one question at a time. If they already named a destination, do not ask "which destination".
@@ -99,7 +106,7 @@ export function buildPrompt(i: PromptInput): { system: TextBlockParam[]; message
   const agentBlock = [
     `# YOU\nNAME: ${i.agent.name}\nDESTINATION: ${i.agent.destination}\nPRODUCT_IDS: ${i.agent.product_ids.join(", ")}`,
     `PERSONA: ${i.agent.persona}`,
-    i.general ? GENERAL_TEXT : MODE_TEXT[i.mode],
+    i.general ? GENERAL_TEXT : `${MODE_TEXT[i.mode]}\n\n${OTHER_PACKAGES_TEXT}`,
     !i.general && i.mode === "close_sale" ? paceText(normalizeFlow(i.agent.close_flow)) : "",
     !i.general && i.mode === "close_sale" ? openingText(normalizeFlow(i.agent.close_flow).opening, i.agent.name) : "",
     !i.general ? itineraryLine(normalizeFlow(i.agent.close_flow).opening) : "",
@@ -132,7 +139,7 @@ export function buildPrompt(i: PromptInput): { system: TextBlockParam[]; message
     c.labels.length ? `Labels: ${c.labels.join(", ")}` : "",
     Object.keys(c.keyDetails).length ? `Known details: ${JSON.stringify(c.keyDetails)}` : "",
     c.previousSummary ? `Previous summary: ${c.previousSummary}` : "",
-    i.others?.length ? `OTHER ASSISTANTS (pass the chat with transfer_to_agent when the customer asks about their destination):\n${i.others.map((o) => `- ${o.id}: ${o.name}, ${o.destination}`).join("\n")}` : "",
+    i.others?.length ? `OTHER ASSISTANTS (${i.general ? "pass the chat with transfer_to_agent when the customer asks about their destination" : "for information only: answer questions about their packages yourself as OTHER PACKAGES says, and do not use transfer_to_agent"}):\n${i.others.map((o) => `- ${o.id}: ${o.name}, ${o.destination}`).join("\n")}` : "",
     i.teams?.length ? `STAFF TEAMS (for handover_to_staff): ${i.teams.join(", ")}` : "",
     travellers ? `TRAVELLERS CONFIRMED IN THIS CHAT: ${travellers}. Use exactly this for every total and for the booking link. Do not ask about it again.` : "",
     i.enquiry ? enquiryContext(i.enquiry, c.customerPhone, travellers) : "",
