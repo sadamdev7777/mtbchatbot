@@ -26,6 +26,19 @@ export function markRead(me: { member_id: string; company_id: string }, conversa
     .then(() => {});
 }
 
+/** Marked unread by hand: stored as a read time far in the past, so it shows unread even with nothing new from the customer. */
+export const MANUAL_UNREAD = "1970-01-01T00:00:00.000Z";
+export function markUnread(me: { member_id: string; company_id: string }, conversationId: string): void {
+  reads.set(conversationId, MANUAL_UNREAD);
+  // If it is the chat on screen, it stays unread until the person touches it again.
+  noteAutoOpened(conversationId);
+  emit();
+  window.dispatchEvent(new CustomEvent("mtb:unread", { detail: conversationId }));
+  void supabaseBrowser().from("conversation_reads")
+    .upsert({ member_id: me.member_id, conversation_id: conversationId, company_id: me.company_id, read_at: MANUAL_UNREAD }, { onConflict: "member_id,conversation_id" })
+    .then(() => {});
+}
+
 /** A chat the inbox opened by itself (the first of the list on desktop). It is not read until the person touches it. */
 let openedByItself: string | null = null;
 export function noteAutoOpened(conversationId: string): void { openedByItself = conversationId; }
@@ -38,6 +51,7 @@ export function useReads(): Map<string, string> {
 
 /** The customer has written since this person last opened the chat. */
 export function isUnread(readAt: string | undefined, lastInboundAt: string | null | undefined): boolean {
+  if (readAt && Date.parse(readAt) === 0) return true;
   if (!lastInboundAt) return false;
   return !readAt || Date.parse(readAt) < Date.parse(lastInboundAt);
 }
