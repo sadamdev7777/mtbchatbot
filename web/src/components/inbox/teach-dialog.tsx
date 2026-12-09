@@ -18,12 +18,14 @@ export function TeachDialog({ m, messages, dir, agentId, onClose }: { m: Message
     if (x.direction !== "in") { if (asked.length) break; else continue; }
     if (x.body) asked.unshift(x.body);
   }
-  // For a bot reply split over several messages, the lesson starts from all of them together.
+  // A bot reply split over several messages: the lesson starts from the tapped message only; staff can pull in the rest.
   const parts: string[] = [strip(m.body)];
   if (m.sender_type === "ai") {
     for (let i = idx - 1; i >= 0 && messages[i].sender_type === "ai" && messages[i].direction === "out"; i--) if (messages[i].type === "text") parts.unshift(strip(messages[i].body));
     for (let i = idx + 1; i < messages.length && messages[i].sender_type === "ai" && messages[i].direction === "out"; i++) if (messages[i].type === "text") parts.push(strip(messages[i].body));
   }
+  const [whole, setWhole] = useState(false);
+  const one = strip(m.body);
   const [agent, setAgent] = useState(agentId ?? m.sender_agent_id ?? dir.agents[0]?.id ?? "");
   const name = dir.agent(agent)?.name ?? "the bot";
 
@@ -39,8 +41,14 @@ export function TeachDialog({ m, messages, dir, agentId, onClose }: { m: Message
             <Select value={agent} onChange={(e) => setAgent(e.target.value)}>{dir.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select>
           </label>
         ) : null}
-        <TeachForm key={agent} agentId={agent} agentName={name} messageId={m.id} canSave onSaved={() => setTimeout(onClose, 1200)} onCancel={onClose}
-          initial={{ kind: "example", customer_text: asked.join(" ").slice(0, 400), reply_text: parts.filter(Boolean).join("\n\n") }} />
+        {parts.filter(Boolean).length > 1 ? (
+          <label className="flex items-center gap-2 text-sm text-muted">
+            <input type="checkbox" checked={whole} onChange={(e) => setWhole(e.target.checked)} className="h-4 w-4 accent-[#0E7C66]" />
+            Include the other {parts.filter(Boolean).length - 1 === 1 ? "message" : `${parts.filter(Boolean).length - 1} messages`} the bot sent with this one
+          </label>
+        ) : null}
+        <TeachForm key={`${agent}-${whole}`} agentId={agent} agentName={name} messageId={m.id} canSave onSaved={() => setTimeout(onClose, 1200)} onCancel={onClose}
+          initial={{ kind: "example", customer_text: asked.join(" ").slice(0, 400), reply_text: whole ? parts.filter(Boolean).join("\n\n") : one }} />
       </div>
     </div>
   );
