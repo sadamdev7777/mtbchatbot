@@ -7,7 +7,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { STAGES, type Conversation } from "@/lib/types";
 import { MobileBell } from "@/components/shell/app-shell";
 import { PhoneSetup } from "@/components/shell/phone-setup";
-import { isUnread, loadReads, noteAutoOpened, previewSender, useReads, wasAutoOpened } from "@/lib/reads";
+import { isUnread, loadReads, markRead, markUnread, noteAutoOpened, previewSender, useReads, wasAutoOpened } from "@/lib/reads";
 import { plainWa } from "@/lib/wa-format";
 import { labelStyle, cn, timeAgo, waitLabel, waitTone } from "@/lib/utils";
 
@@ -57,6 +57,8 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
   const reads = useReads();
   // "Unread" narrows whatever tab is open to chats with a customer message this person has not opened yet.
   const [unreadOnly, setUnreadOnly] = useState(false);
+  // The one row slid open on a phone to show its Read / Unread button.
+  const [swiped, setSwiped] = useState<string | null>(null);
   useEffect(() => { loadReads(me.member_id); }, [me.member_id]);
   const cache = useRef(new Map<string, Row[]>());
   const seq = useRef(0);
@@ -221,10 +223,14 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
           const unread = unreadOf(r);
           const from = previewSender(r.last_message_preview, r.last_inbound_at, r.last_message_at, me.display_name);
           const waitedText = waitedMin < 60 ? `${waitedMin}m` : waitedMin < 1440 ? `${Math.floor(waitedMin / 60)}h` : `${Math.floor(waitedMin / 1440)}d`;
+          const toggleRead = () => { setSwiped(null); if (unread) { if (selected === r.id) window.dispatchEvent(new CustomEvent("mtb:engage", { detail: r.id })); markRead(me, r.id); } else markUnread(me, r.id); };
           return (
-            <li key={r.id}>
+            <SwipeRow key={r.id} open={swiped === r.id} onOpen={(o) => setSwiped(o ? r.id : null)}
+              action={<button type="button" onClick={toggleRead} className="flex h-full w-24 flex-col items-center justify-center gap-1 bg-brand text-xs font-semibold text-white">
+                <span aria-hidden className={cn("h-3 w-3 rounded-full", unread ? "border-2 border-white" : "bg-white")} />{unread ? "Read" : "Unread"}</button>}
+              hoverAction={<button type="button" onClick={toggleRead} title={unread ? "Mark as read" : "Mark as unread"} className="rounded-full border border-input bg-white px-2 py-0.5 text-[11px] font-semibold text-body shadow-sm hover:bg-panel">{unread ? "Mark read" : "Mark unread"}</button>}>
               <button type="button" onClick={() => { if (selected === r.id) window.dispatchEvent(new CustomEvent("mtb:engage", { detail: r.id })); onSelect(r.id); }} aria-current={selected === r.id ? "true" : undefined}
-                className={cn("flex min-h-16 w-full gap-3 border-b border-line px-4 py-3 text-left hover:bg-panel", selected === r.id && "bg-brand-tint")}>
+                className={cn("flex min-h-16 w-full gap-3 border-b border-line bg-white px-4 py-3 text-left hover:bg-panel", selected === r.id && "bg-brand-tint hover:bg-brand-tint")}>
                 <Avatar name={r.contact.name ?? r.contact.wa_id} light />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline justify-between gap-2">
@@ -245,10 +251,36 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
                   </span>
                 </span>
               </button>
-            </li>
+            </SwipeRow>
           );
         })}
       </ul>
     </section>
+  );
+}
+
+/** A chat row that slides left on a phone to show an action; on a computer the action shows on hover. */
+function SwipeRow({ open, onOpen, action, hoverAction, children }: { open: boolean; onOpen: (open: boolean) => void; action: React.ReactNode; hoverAction: React.ReactNode; children: React.ReactNode }) {
+  const W = 96;
+  const start = useRef<{ x: number; y: number; base: number; dir: "" | "h" | "v" } | null>(null);
+  const [drag, setDrag] = useState<number | null>(null);
+  const x = drag ?? (open ? -W : 0);
+  return (
+    <li className="group relative overflow-hidden">
+      <div className="absolute inset-y-0 right-0 flex md:hidden" aria-hidden={!open}>{action}</div>
+      <div style={{ transform: `translateX(${x}px)`, transition: drag === null ? "transform 180ms ease-out" : "none", touchAction: "pan-y" }}
+        onClickCapture={(e) => { if (open) { e.preventDefault(); e.stopPropagation(); onOpen(false); } }}
+        onTouchStart={(e) => { const t = e.touches[0]; start.current = { x: t.clientX, y: t.clientY, base: open ? -W : 0, dir: "" }; }}
+        onTouchMove={(e) => {
+          const s = start.current; if (!s) return;
+          const t = e.touches[0]; const dx = t.clientX - s.x; const dy = t.clientY - s.y;
+          if (!s.dir) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; s.dir = Math.abs(dx) > Math.abs(dy) ? "h" : "v"; }
+          if (s.dir === "h") setDrag(Math.max(-W - 20, Math.min(0, s.base + dx)));
+        }}
+        onTouchEnd={() => { const s = start.current; start.current = null; if (s?.dir === "h" && drag !== null) onOpen(drag < -W / 2); setDrag(null); }}>
+        {children}
+      </div>
+      <div className="absolute bottom-2 right-3 hidden md:group-hover:block">{hoverAction}</div>
+    </li>
   );
 }

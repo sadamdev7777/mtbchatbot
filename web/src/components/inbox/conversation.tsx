@@ -149,8 +149,10 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   const engage = () => { if (!engaged) { clearAutoOpened(id); setEngaged(true); } };
   useEffect(() => {
     const onEngage = (e: Event) => { if ((e as CustomEvent).detail === id) { clearAutoOpened(id); setEngaged(true); } };
+    const onUnread = (e: Event) => { if ((e as CustomEvent).detail === id) setEngaged(false); };
     window.addEventListener("mtb:engage", onEngage);
-    return () => window.removeEventListener("mtb:engage", onEngage);
+    window.addEventListener("mtb:unread", onUnread);
+    return () => { window.removeEventListener("mtb:engage", onEngage); window.removeEventListener("mtb:unread", onUnread); };
   }, [id]);
   useEffect(() => {
     if (!engaged || !conv || conv.id !== id || document.visibilityState !== "visible") return;
