@@ -45,7 +45,7 @@ export interface SearchResult { rows: ProductDate[]; total: number; exactMatches
 
 export interface TravelBoostProvider {
   readonly mode: "real" | "mock";
-  searchProducts(q: { destination?: string; product_ids?: string[]; month?: string; pax?: number; airline?: string }): Promise<SearchResult>;
+  searchProducts(q: { destination?: string; product_ids?: string[]; month?: string; pax?: number; airline?: string; limit?: number }): Promise<SearchResult>;
   getProduct(id: string): Promise<Product | null>;
   findCustomer(phone: string): Promise<Customer | null>;
   getBooking(id: string): Promise<Booking | null>;
@@ -218,7 +218,7 @@ export class MockTravelBoost implements TravelBoostProvider {
     return mockDates().map(({ base, ...d }) => ({ ...d, available: Math.max(0, base - (taken.get(d.group_id) ?? 0)) }));
   }
 
-  async searchProducts(q: { destination?: string; product_ids?: string[]; month?: string; pax?: number }): Promise<SearchResult> {
+  async searchProducts(q: { destination?: string; product_ids?: string[]; month?: string; pax?: number; limit?: number }): Promise<SearchResult> {
     const pax = q.pax ?? 1;
     let rows = await this.allDates();
     if (q.product_ids?.length) rows = rows.filter((r) => q.product_ids!.includes(r.product_id));
@@ -232,7 +232,7 @@ export class MockTravelBoost implements TravelBoostProvider {
     // Server-side rule: dates with enough seats first, then the nearest alternatives; at most 8 rows.
     const enough = rows.filter((r) => r.available >= pax);
     const short = rows.filter((r) => r.available < pax && r.available > 0).sort((a, b) => b.available - a.available);
-    return { rows: capRows([...enough, ...short], MAX_ROWS), total, exactMatches: enough.length };
+    return { rows: capRows([...enough, ...short], q.limit ?? MAX_ROWS), total, exactMatches: enough.length };
   }
 
   getProduct(id: string) {
