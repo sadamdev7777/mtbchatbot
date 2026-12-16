@@ -150,7 +150,7 @@ export class TravelCrmSource implements TravelBoostProvider {
     return this.cache;
   }
 
-  async searchProducts(q: { destination?: string; product_ids?: string[]; month?: string; pax?: number; airline?: string }): Promise<SearchResult> {
+  async searchProducts(q: { destination?: string; product_ids?: string[]; month?: string; pax?: number; airline?: string; limit?: number }): Promise<SearchResult> {
     const pax = q.pax ?? 1;
     let rows = toProductDates(await this.packages());
     // Agent product IDs only apply when they are TravelCRM package IDs (numbers).
@@ -163,7 +163,7 @@ export class TravelCrmSource implements TravelBoostProvider {
     const total = rows.length;
     const enough = rows.filter((r) => r.available >= pax);
     const short = rows.filter((r) => r.available < pax && r.available > 0).sort((a, b) => b.available - a.available);
-    return { rows: capRows([...enough, ...short], MAX_ROWS), total, exactMatches: enough.length };
+    return { rows: capRows([...enough, ...short], q.limit ?? MAX_ROWS), total, exactMatches: enough.length };
   }
 
   /**
