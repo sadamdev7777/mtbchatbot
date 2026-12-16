@@ -32,7 +32,7 @@ export interface SandboxResult {
   replies: string[];
   handover: { reason: string; summary: string } | null;
   what_bot_saw: {
-    knowledge: "live" | "draft"; knowledge_versions: Record<string, number>; official_answers: string[];
+    knowledge: "live" | "draft"; knowledge_versions: Record<string, number>; official_answers: string[]; stop_reason?: string | null;
     tools: { name: string; input: unknown; summary: string; ms: number }[]; rows_shown: number; reply_ms: number;
     labels: { group: string; name: string; reason: string }[]; model: string; cost_usd: number;
   };
@@ -106,7 +106,7 @@ export async function sandboxTurn(companyId: string, input: SandboxInput): Promi
     replies: turn.replies,
     handover: turn.effects.handover ?? null,
     what_bot_saw: {
-      knowledge: kind, knowledge_versions: turn.knowledgeVersions, official_answers: turn.officialAnswersShown, tools: turn.effects.toolCalls,
+      knowledge: kind, knowledge_versions: turn.knowledgeVersions, official_answers: turn.officialAnswersShown, tools: turn.effects.toolCalls, stop_reason: turn.stopReason,
       rows_shown: (turn.effects.seatData?.rows as unknown[] | undefined)?.length ?? 0, reply_ms: Date.now() - started,
       labels: turn.effects.labels, model: turn.model, cost_usd: turn.costUsd,
     },

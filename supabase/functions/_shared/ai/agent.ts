@@ -135,6 +135,9 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
   };
 
   let streamed = 0;
+  // A reply written in the same step as a tool call (for example together with note_customer_signals). If the model then
+  // ends its turn with nothing more to say, that text is the reply; without this the customer would get no answer at all.
+  let withTools = { text: "", emitted: 0 };
   for (let round = 0; round < (i.maxToolRounds ?? 6); round++) {
     // Streaming: a message is finished once its "---" separator has arrived, so it can go out while the next one is written.
     let buf = "", emitted = 0, chain: Promise<void> = Promise.resolve();
@@ -165,6 +168,8 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
       streamed = Math.min(emitted, all.length);
       break;
     }
+    const said = textOf(res.content);
+    if (said.trim()) withTools = { text: said, emitted };
     messages.push({ role: "assistant", content: res.content } as unknown as MessageParam);
     const results = [];
     for (const u of uses) {
@@ -179,6 +184,10 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
     messages.push({ role: "user", content: results });
   }
 
+  if (!finalText.trim() && withTools.text.trim() && stopReason !== "refusal") {
+    finalText = withTools.text;
+    streamed = Math.min(withTools.emitted, splitReplies(finalText).length);
+  }
   const versions: Record<string, number> = {};
   for (const d of [...knowledge.company, ...knowledge.agent]) versions[d.section] = d.version;
   if (effects.officialAnswerId) await db().rpc("bump_official_answer", { p_id: effects.officialAnswerId });
