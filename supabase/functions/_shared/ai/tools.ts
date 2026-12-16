@@ -9,6 +9,19 @@ import type { ToolDef } from "./model.ts";
 
 const nullable = (type: string, description: string) => ({ type: [type, "null"], description });
 
+/** One package's dates as a price list: every date with its adult price, and which dates carry the lowest price. */
+export function packagePrices(rows: { product_id: string; product_name: string; start_date: string; end_date: string; price_adult: number; available: number; airline?: string | null }[]) {
+  const dates = rows.filter((x) => x.price_adult > 0).sort((a, b) => a.start_date.localeCompare(b.start_date))
+    .map((x) => ({ start_date: x.start_date, end_date: x.end_date, price_adult: x.price_adult, available: x.available, airline: x.airline ?? null }));
+  const low = dates.length ? Math.min(...dates.map((d) => d.price_adult)) : null;
+  return {
+    product_id: rows[0]?.product_id ?? null, package: rows[0] ? customerPackageName(rows[0].product_name) : null,
+    lowest: low === null ? null : { price_adult: low, dates: dates.filter((d) => d.price_adult === low).map((d) => d.start_date) },
+    highest_price_adult: dates.length ? Math.max(...dates.map((d) => d.price_adult)) : null,
+    dates: dates.slice(0, 60),
+  };
+}
+
 export const TOOL_DEFS: ToolDef[] = [
   {
     name: "search_products", strict: true,
@@ -19,6 +32,13 @@ export const TOOL_DEFS: ToolDef[] = [
       month: { type: "string", description: "Month as YYYY-MM" },
       pax: { type: "integer", description: "Total travellers (adults + children)" },
       airline: { type: "string", description: "Only dates on this airline, e.g. 'AirAsia X' or 'Emirates', once the customer has chosen one. Empty string for every airline." },
+    } },
+  },
+  {
+    name: "package_prices", strict: true,
+    description: "Every future date of ONE package with its adult price and seats left, across all months, plus the lowest adult price and the dates that have it. Call it when the customer quotes a price from an ad, a poster, a picture or another person that differs from the price you gave, or asks which date is cheapest. For an ordinary 'what dates are there in <month>' question use search_products instead.",
+    input_schema: { type: "object", additionalProperties: false, required: ["product_id"], properties: {
+      product_id: nullable("string", "Package ID from search_products or list_packages; null for your own package"),
     } },
   },
   {
@@ -212,6 +232,27 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       e.keyDetails = { ...e.keyDetails, month: input.month, pax, ...(otherId ? {} : { destination: ctx.agent.destination }),
         asked_group_ids: [...new Set([...((e.keyDetails.asked_group_ids as string[] | undefined) ?? []), ...rows.map((x) => x.group_id)])],
         product_ids: [...new Set([...((e.keyDetails.product_ids as string[] | undefined) ?? []), ...rows.map((x) => x.product_id)])] };
+      break;
+    }
+    case "package_prices": {
+      const id = String(input.product_id || ctx.agent.travelboost_product_ids[0] || "");
+      if (!id) { out = { error: "Say which package: give a product_id from list_packages or search_products." }; break; }
+      // No month: every future date of the package that still has a seat.
+      const all = await ctx.tb.searchProducts({ destination: "", product_ids: [id], pax: 1, limit: 200 });
+      const seen = new Map<string, (typeof all.rows)[number]>();
+      for (const x of all.rows) seen.set(x.group_id, x);
+      // A booking system that keeps to its usual 8 rows is asked month by month instead.
+      if (all.rows.length === MAX_ROWS && all.total > MAX_ROWS) {
+        const d = new Date();
+        for (let k = 0; k < 24; k++) {
+          const month = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + k, 1)).toISOString().slice(0, 7);
+          for (const x of (await ctx.tb.searchProducts({ destination: "", product_ids: [id], month, pax: 1, limit: 200 })).rows) seen.set(x.group_id, x);
+        }
+      }
+      const out0 = packagePrices([...seen.values()]);
+      out = out0.dates.length ? { ...out0, note: "Adult prices per person. Group the dates by price when you show them, lowest first. Child, infant and single-room prices for a date come from search_products." }
+        : { error: "No future dates found for this package." };
+      summary = `package_prices · ${out0.package ?? id} · ${out0.dates.length} dates${out0.lowest ? ` · from RM${out0.lowest.price_adult}` : ""}`;
       break;
     }
     case "get_package_info": {

@@ -11,6 +11,7 @@ import { type EnquiryForm, matchPackage, parseEnquiryForm } from "./enquiry-form
 import { scheduleCloseSaleFollowups } from "./lifecycle.ts";
 import { type ChatModel, jsonOf, modelFor, textOf } from "./model.ts";
 import type { TranscriptMessage } from "./prompt.ts";
+import { attachImages } from "./images.ts";
 
 export const DEFAULT_MODELS = { router: "claude-haiku-5-5", chat: "claude-sonnet-5-5", night: "claude-opus-5-5", judge: "claude-haiku-5-5" };
 
@@ -84,7 +85,7 @@ async function staffNameFor(conv: any, agent: AgentRow): Promise<string> {
 
 /** `since`: a new enquiry form starts the chat afresh, so the agent is not shown the previous enquiry. */
 async function transcriptFor(conversationId: string, since?: string | null): Promise<TranscriptMessage[]> {
-  let q = db().from("messages").select("direction, sender_type, body, type, created_at, member:members(display_name)")
+  let q = db().from("messages").select("direction, sender_type, body, type, created_at, media_path, media_mime, member:members(display_name)")
     .eq("conversation_id", conversationId).eq("is_internal_note", false);
   if (since) q = q.gte("created_at", since);
   const { data } = await q.order("created_at", { ascending: false }).limit(40);
@@ -325,7 +326,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   };
   const turn = await runAgentTurn({
     model, modelName: modelName(company.settings, "chat", agent.model_chat), tb, agent, conversation: conv, contact: conv.contact,
-    transcript: await transcriptFor(conv.id, (conv.key_details as { enquiry_at?: string } | null)?.enquiry_at), labels: (labelRows ?? []).map((l: any) => l.label.name), staffName: await staffNameFor(conv, agent),
+    transcript: await attachImages(await transcriptFor(conv.id, (conv.key_details as { enquiry_at?: string } | null)?.enquiry_at), conv.company_id), labels: (labelRows ?? []).map((l: any) => l.label.name), staffName: await staffNameFor(conv, agent),
     onPart,
   });
   const runId = await logRun(conv.company_id, conv.id, agent.id, mode === "auto" ? "reply" : "draft", turn, {

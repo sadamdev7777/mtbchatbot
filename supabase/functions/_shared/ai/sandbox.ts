@@ -9,11 +9,13 @@ import { activeLessons, normalizeLesson } from "./lessons.ts";
 import { modelFor } from "./model.ts";
 import { modelName } from "./orchestrator.ts";
 import type { KnowledgeDoc, TranscriptMessage } from "./prompt.ts";
+import { attachImages } from "./images.ts";
 
 export interface SandboxInput {
   agent_id: string;
   /** Previous turns plus the new customer message at the end. */
-  messages: { role: "customer" | "bot"; text: string }[];
+  /** media_path: a picture already in this company's media storage, to test what the agent makes of it. */
+  messages: { role: "customer" | "bot"; text: string; media_path?: string; media_mime?: string }[];
   knowledge?: "live" | "draft";
   stage?: string;
   /** Override knowledge (e.g. a proposed change from the night job). */
@@ -88,9 +90,11 @@ export async function sandboxTurn(companyId: string, input: SandboxInput): Promi
   }
   const now = Date.now();
   const transcript: TranscriptMessage[] = input.messages.map((m, i) => ({
-    direction: m.role === "customer" ? "in" : "out", sender_type: m.role === "customer" ? "customer" : "ai", body: m.text, type: "text",
+    direction: m.role === "customer" ? "in" : "out", sender_type: m.role === "customer" ? "customer" : "ai", body: m.text || null,
+    type: m.role === "customer" && m.media_path ? "image" : "text", media_path: m.media_path ?? null, media_mime: m.media_mime ?? (m.media_path ? "image/jpeg" : null),
     created_at: new Date(now - (input.messages.length - i) * 1000).toISOString(),
   }));
+  await attachImages(transcript, companyId);
   const started = Date.now();
   const turn: TurnResult = await runAgentTurn({
     model, modelName: modelName(company?.settings ?? {}, "chat", agent.model_chat), tb: readOnly(input.fixture ? new MockTravelBoost(companyId) : await travelBoostFor(companyId)), agent,
