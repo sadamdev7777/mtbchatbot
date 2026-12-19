@@ -495,7 +495,8 @@ async function applyEffects(conv: any, agent: AgentRow, turn: TurnResult, o: { s
       company_id: conv.company_id, conversation_id: conv.id, direction: "out", sender_type: "ai", sender_agent_id: agent.id, type: "tool", body: t, status: "sent",
     })));
   }
-  for (const key of e.followups) {
+  // A follow-up is a sales nudge: only a lead gets one, never a customer who has paid.
+  for (const key of ["lead", "booking"].includes(conv.stage) ? e.followups : []) {
     const { data: step } = await db().from("followup_steps").select("id, delay_minutes").eq("company_id", conv.company_id).eq("key", key).maybeSingle();
     if (step) await db().from("followup_jobs").insert({ company_id: conv.company_id, conversation_id: conv.id, step_id: step.id, kind: "followup", step_key: key, due_at: new Date(Date.now() + step.delay_minutes * 60000).toISOString() });
   }
