@@ -80,6 +80,8 @@ async function runJob(job: any, now: Date): Promise<string> {
   if (!conv) { await finish(job.id, "cancelled", "no_conversation"); return "cancelled"; }
   const { data: agent } = conv.agent_id ? await db().from("agents").select("*").eq("id", conv.agent_id).single() : { data: null };
   const isAfter = job.kind === "aftersales";
+  // Sales follow-ups and seat/date alerts are for leads only. A customer who has paid is never chased.
+  if (!isAfter && ["deposit", "full_payment", "trip_done"].includes(conv.stage)) { await finish(job.id, "cancelled", "customer_paid"); return "cancelled"; }
   const step = job.step ?? {};
   const templateName: string | null = isAfter ? job.payload?.template_name ?? null : step.message_kind === "template" ? step.template_name : null;
   const isTemplate = !!templateName && (!isWindowOpen(conv.last_inbound_at, now) || !isAfter);
