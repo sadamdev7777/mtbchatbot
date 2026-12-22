@@ -41,9 +41,23 @@ async function aiFollowup(conv: any, agent: AgentRow, hint: string): Promise<str
   return turn.replies[0] ?? null;
 }
 
-function templateParams(name: string, conv: any, staff: string, extra: Record<string, string> = {}): string[] {
+/** The package for "…pakej {{3}}" in a template: a real name without the word "pakej", or words that still read well. */
+export function packageLabel(...names: (string | null | undefined)[]): string {
+  for (const n of names) {
+    const s = (n ?? "").replace(/^\s*pakej\s+/i, "").trim();
+    if (s && !/general|enquir|umum|^mtb$|muslimtravelbug/i.test(s)) return s;
+  }
+  return "percutian kami";
+}
+
+/** "ini {{2}} dari Muslimtravelbug": a person's name, else "customer service" (never the company name twice). */
+export function senderLabel(...names: (string | null | undefined)[]): string {
+  return names.map((n) => (n ?? "").trim()).find((n) => n && !/^mtb$|muslimtravelbug/i.test(n)) ?? "customer service";
+}
+
+export function templateParams(name: string, conv: any, staff: string, extra: Record<string, string> = {}): string[] {
   const cname = conv.contact?.name ?? "Cik";
-  const dest = conv.key_details?.destination ?? extra.product ?? "pakej MTB";
+  const dest = packageLabel(conv.key_details?.destination, conv.key_details?.enquiry?.package, conv.key_details?.enquiry?.destination, extra.product);
   switch (name) {
     case "susulan_pertanyaan_v1": return [cname, staff, dest];
     case "sebab_tak_jadi_v1": return [cname, dest];
@@ -83,6 +97,7 @@ async function runJob(job: any, now: Date): Promise<string> {
   const isAfter = job.kind === "aftersales";
   // Sales follow-ups and seat/date alerts are for leads only. A customer who has paid is never chased.
   if (!isAfter && ["deposit", "full_payment", "trip_done"].includes(conv.stage)) { await finish(job.id, "cancelled", "customer_paid"); return "cancelled"; }
+  if (conv.not_customer) { await finish(job.id, "cancelled", "not_customer"); return "cancelled"; }
   // Staff closed the chat: it is finished, so nobody is chased.
   if (!isAfter && conv.status === "closed") { await finish(job.id, "cancelled", "chat_closed"); return "cancelled"; }
   const step = job.step ?? {};
@@ -127,7 +142,7 @@ async function runJob(job: any, now: Date): Promise<string> {
   }
 
   // ---- send ----
-  const staff = await staffName(conv, agent);
+  const staff = senderLabel(await staffName(conv, agent), conv.key_details?.front_name, agent?.name);
   const extra = await aftersalesExtras(conv);
   let ok = false;
   if (isTemplate && templateName) {

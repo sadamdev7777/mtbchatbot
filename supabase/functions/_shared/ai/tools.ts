@@ -74,10 +74,19 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "handover_to_staff", strict: true,
     description: "Hand the chat to a human. Use when: the customer asks for a person; the question is not covered by knowledge or an official answer; seats are not enough and the customer insists; a payment issue or complaint; you failed to understand twice; or the customer needs something the tools can't do.",
-    input_schema: { type: "object", additionalProperties: false, required: ["reason", "summary", "team"], properties: {
-      reason: { type: "string", description: "Short reason staff will see, in English" },
+    input_schema: { type: "object", additionalProperties: false, required: ["reason", "summary", "team", "suggested_reply"], properties: {
+      reason: { type: "string", description: "What staff see in the alert, under 120 characters: the customer's open question in their own words first, then why you cannot answer. Example: \"Ada promo untuk 10 orang? - group price not in knowledge\"" },
       summary: { type: "string", description: "2–3 sentence summary of the chat for staff, in English" },
       team: nullable("string", "Staff team that should take it, by name from STAFF TEAMS in the context; null for your own team"),
+      suggested_reply: nullable("string", "A reply in Malay for staff to complete and send themselves, with ___ where a fact is missing. The customer does not see it. null when you have nothing useful"),
+    } },
+  },
+  {
+    name: "mark_not_customer", strict: true,
+    description: "This person is not a customer (see NOT A CUSTOMER). The bot stops answering and following up this chat, and staff find it under Not customers. Write no message in the same turn.",
+    input_schema: { type: "object", additionalProperties: false, required: ["type", "reason"], properties: {
+      type: { type: "string", enum: ["supplier", "partner", "other"], description: "supplier: offers hotels, food, transport, tours or visas to MTB. partner: ads, marketing, software or a business collaboration. other: job seekers, spam, anything else" },
+      reason: { type: "string", description: "Short reason, in English" },
     } },
   },
   {
@@ -142,7 +151,9 @@ export const TOOL_DEFS: ToolDef[] = [
 ];
 
 export interface Effects {
-  handover?: { reason: string; summary: string; team?: string | null };
+  handover?: { reason: string; summary: string; team?: string | null; suggested_reply?: string | null };
+  /** Not a customer (supplier, advertiser, job seeker): the bot stays out of this chat from now on. */
+  notCustomer?: { type: "supplier" | "partner" | "other"; reason: string };
   /** Pass the chat to another assistant (it answers instead of this one). */
   transfer?: { agent_id: string; reason: string };
   /** What the customer has done so far; the system turns it into the lead's temperature. */
@@ -327,9 +338,14 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       summary = `transfer_to_agent · ${input.reason}`;
       break;
     case "handover_to_staff":
-      e.handover = { reason: String(input.reason), summary: String(input.summary), team: input.team ? String(input.team) : null };
-      out = { ok: true, note: "Staff will be notified. Tell the customer politely in Malay that a staff member will continue and roughly when." };
+      e.handover = { reason: String(input.reason), summary: String(input.summary), team: input.team ? String(input.team) : null, suggested_reply: input.suggested_reply ? String(input.suggested_reply) : null };
+      out = { ok: true, note: "Staff have been alerted. Do not mention it to the customer. If you have already answered what you can, or can answer nothing, write nothing more." };
       summary = `handover_to_staff · ${input.reason}`;
+      break;
+    case "mark_not_customer":
+      e.notCustomer = { type: ["supplier", "partner"].includes(String(input.type)) ? input.type as "supplier" | "partner" : "other", reason: String(input.reason) };
+      out = { ok: true, note: "Recorded. Write no message." };
+      summary = `mark_not_customer · ${input.type}: ${input.reason}`;
       break;
     case "note_customer_signals":
       e.signals = { questions_so_far: Math.max(0, Math.round(Number(input.questions_so_far) || 0)), ready_to_book: input.ready_to_book ? String(input.ready_to_book) : null,

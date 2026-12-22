@@ -1,5 +1,6 @@
 // Test bot sandbox (7.7): chat as a customer against the draft or live version of an agent.
 // Nothing is sent to WhatsApp and nothing is written to TravelBoost (seat locks are faked).
+import { withoutHandoverTalk } from "../core/silent.ts";
 import { db } from "../db.ts";
 import type { TravelBoostProvider } from "../providers/travelboost.ts";
 import { MockTravelBoost, travelBoostFor } from "../providers/travelboost.ts";
@@ -32,7 +33,7 @@ export interface SandboxResult {
   replies: string[];
   handover: { reason: string; summary: string } | null;
   what_bot_saw: {
-    knowledge: "live" | "draft"; knowledge_versions: Record<string, number>; official_answers: string[]; stop_reason?: string | null;
+    knowledge: "live" | "draft"; knowledge_versions: Record<string, number>; official_answers: string[]; stop_reason?: string | null; hidden?: string[]; not_customer?: unknown;
     tools: { name: string; input: unknown; summary: string; ms: number }[]; rows_shown: number; reply_ms: number;
     labels: { group: string; name: string; reason: string }[]; model: string; cost_usd: number;
   };
@@ -103,10 +104,12 @@ export async function sandboxTurn(companyId: string, input: SandboxInput): Promi
     ...(input.lesson_override ? { lessons: [...await activeLessons(agent.id), normalizeLesson(input.lesson_override)] } : {}),
   });
   return {
-    replies: turn.replies,
+    // As the customer would get them: "staff will reply" lines are never sent.
+    replies: turn.replies.map(withoutHandoverTalk).filter(Boolean),
     handover: turn.effects.handover ?? null,
     what_bot_saw: {
       knowledge: kind, knowledge_versions: turn.knowledgeVersions, official_answers: turn.officialAnswersShown, tools: turn.effects.toolCalls, stop_reason: turn.stopReason,
+      hidden: turn.replies.filter((r) => withoutHandoverTalk(r) !== r.trim()), not_customer: turn.effects.notCustomer ?? null,
       rows_shown: (turn.effects.seatData?.rows as unknown[] | undefined)?.length ?? 0, reply_ms: Date.now() - started,
       labels: turn.effects.labels, model: turn.model, cost_usd: turn.costUsd,
     },

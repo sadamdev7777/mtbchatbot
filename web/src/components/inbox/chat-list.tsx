@@ -4,17 +4,17 @@ import { useMe } from "@/components/shell/me-context";
 import { Avatar } from "@/components/ui/misc";
 import type { Directory } from "@/lib/directory";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { STAGES, type Conversation } from "@/lib/types";
+import { NOT_CUSTOMER, STAGES, type Conversation } from "@/lib/types";
 import { MobileBell } from "@/components/shell/app-shell";
 import { PhoneSetup } from "@/components/shell/phone-setup";
 import { isUnread, loadReads, markRead, markUnread, noteAutoOpened, previewSender, useReads, wasAutoOpened } from "@/lib/reads";
 import { plainWa } from "@/lib/wa-format";
-import { labelStyle, cn, timeAgo, waitLabel, waitTone } from "@/lib/utils";
+import { labelStyle, cn, timeAgo, waitLabel } from "@/lib/utils";
 
-export type InboxTab = "mine" | "team" | "needs" | "bot" | "unassigned" | "all";
+export type InboxTab = "mine" | "team" | "needs" | "bot" | "unassigned" | "all" | "others";
 // Four tabs in one row; "My team" and "Unassigned" are narrower views under Filters.
 const TABS: { key: InboxTab; label: string }[] = [
-  { key: "mine", label: "Mine" }, { key: "needs", label: "Needs staff" }, { key: "bot", label: "Bot" }, { key: "all", label: "All" },
+  { key: "mine", label: "Mine" }, { key: "needs", label: "Needs staff" }, { key: "bot", label: "Bot" }, { key: "all", label: "All" }, { key: "others", label: "Not customers" },
 ];
 
 export interface ListFilters { channel: string; label: string; stage: string; agent: string; q: string; showClosed: boolean; scope: "" | "team" | "unassigned" }
@@ -23,6 +23,8 @@ type Row = Conversation & { contact: NonNullable<Conversation["contact"]>; conve
 
 /** The same rule as applyTab, applied to rows already on screen, so a tab switches before the server answers. */
 function inTab(r: Row, tab: InboxTab, me: { member_id: string; team_ids: string[] }): boolean {
+  if (tab === "others") return !!r.not_customer;
+  if (r.not_customer) return false;
   switch (tab) {
     case "mine": return r.holder_member_id === me.member_id;
     case "team": return !!r.team_id && me.team_ids.includes(r.team_id);
@@ -34,6 +36,8 @@ function inTab(r: Row, tab: InboxTab, me: { member_id: string; team_ids: string[
 }
 
 function applyTab(query: any, tab: InboxTab, me: { member_id: string; team_ids: string[] }) {
+  if (tab === "others") return query.not("not_customer", "is", null);
+  query = query.is("not_customer", null);
   switch (tab) {
     case "mine": return query.eq("holder_member_id", me.member_id);
     case "team": return me.team_ids.length ? query.in("team_id", me.team_ids) : query.eq("id", "00000000-0000-0000-0000-000000000000");
@@ -81,7 +85,7 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
     // A link to an old tab (?tab=team) still works: it is treated as that scope.
     const scope = f.scope || (tab === "team" || tab === "unassigned" ? tab : "");
     if (!searching) q = applyTab(q, TABS.some((t) => t.key === tab) ? tab : "all", me);
-    if (!searching && scope) q = applyTab(q, scope, me);
+    if (!searching && scope && tab !== "others") q = applyTab(q, scope, me);
     if (!f.showClosed && !searching) q = q.neq("status", "closed");
     if (f.channel) q = q.eq("channel_id", f.channel);
     if (f.stage) q = q.eq("stage", f.stage);
@@ -96,7 +100,8 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
     const { data } = await q;
     // A slower answer for a tab the person has already left must not overwrite the current one.
     if (mine !== seq.current) return;
-    let list = (data ?? []) as Row[];
+    // Needs staff on top, the longest wait first; everything else by latest message.
+    let list = ((data ?? []) as Row[]).sort((a, b) => a.needs_staff && b.needs_staff ? String(a.needs_staff_since).localeCompare(String(b.needs_staff_since)) : Number(b.needs_staff) - Number(a.needs_staff));
     if (f.label) list = list.filter((r) => r.conversation_labels.some((l) => l.label_id === f.label));
     cache.current.set(key, list);
     setRows(list);
@@ -164,13 +169,14 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
           className="h-10 rounded-lg border border-input px-3 text-sm" />
         {f.q.trim() ? <p className="text-xs text-muted">Searching all chats, closed ones too.</p> : null}
         <div role="tablist" aria-label="Filter chats" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:gap-1 md:px-0">
-          {TABS.map((t) => {
+          {TABS.filter((t) => t.key !== "others" || counts.others || tab === "others").map((t) => {
             const on = tab === t.key;
-            const warn = t.key === "needs";
+            const warn = t.key === "needs", late = warn && !!counts.needs;
             return (
               <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => setTab(t.key)}
                 className={cn("h-9 shrink-0 whitespace-nowrap rounded-full border px-3.5 text-[13px] md:h-8 md:px-2.5",
-                  on && warn ? "border-warn bg-warn-soft font-semibold text-warn-ink"
+                  late ? cn("border-danger font-semibold text-danger", on ? "bg-danger-soft" : "bg-white")
+                    : on && warn ? "border-warn bg-warn-soft font-semibold text-warn-ink"
                     : on ? "border-brand bg-brand-soft font-semibold text-brand-darker"
                     : "border-input bg-white font-medium text-body")}>
                 {t.label}{counts[t.key] !== undefined ? ` ${counts[t.key]}` : ""}
@@ -230,7 +236,7 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
                 <span aria-hidden className={cn("h-3 w-3 rounded-full", unread ? "border-2 border-white" : "bg-white")} />{unread ? "Read" : "Unread"}</button>}
               hoverAction={<button type="button" onClick={toggleRead} title={unread ? "Mark as read" : "Mark as unread"} className="rounded-full border border-input bg-white px-2 py-0.5 text-[11px] font-semibold text-body shadow-sm hover:bg-panel">{unread ? "Mark read" : "Mark unread"}</button>}>
               <button type="button" onClick={() => { if (selected === r.id) window.dispatchEvent(new CustomEvent("mtb:engage", { detail: r.id })); onSelect(r.id); }} aria-current={selected === r.id ? "true" : undefined}
-                className={cn("flex min-h-16 w-full gap-3 border-b border-line bg-white px-4 py-3 text-left hover:bg-panel", selected === r.id && "bg-brand-tint hover:bg-brand-tint")}>
+                className={cn("flex min-h-16 w-full gap-3 border-b border-line bg-white px-4 py-3 text-left hover:bg-panel", r.needs_staff && "border-l-4 border-l-danger pl-3", selected === r.id && "bg-brand-tint hover:bg-brand-tint")}>
                 <Avatar name={r.contact.name ?? r.contact.wa_id} light />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline justify-between gap-2">
@@ -242,8 +248,9 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
                   </span>
                   <span className={cn("mt-0.5 block truncate text-sm md:text-[13px]", unread ? "font-semibold text-ink" : waiting ? "font-medium text-ink" : "text-muted")}>{from ? <span className="font-normal text-muted">{from}</span> : null}{plainWa(r.last_message_preview?.replace(/^\*[^*\n]+\*\n/, "") ?? "")}</span>
                   <span className="mt-1.5 flex flex-wrap gap-1">
-                    {r.needs_staff ? <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-semibold", waitTone(r.needs_staff_since, now) === "lost" ? "bg-danger-soft text-danger" : "bg-warn-soft text-warn-ink")}>Needs staff · {waitLabel(r.needs_staff_since, now)}</span> : null}
-                    {waiting && !r.needs_staff ? <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[11px] font-semibold text-brand-darker">Waiting {waitedText}</span> : null}
+                    {r.needs_staff ? <span className="rounded bg-danger-soft px-1.5 py-0.5 text-[11px] font-semibold text-danger">Needs staff · {waitLabel(r.needs_staff_since, now)}</span> : null}
+                    {r.not_customer ? <span className="rounded bg-chip px-1.5 py-0.5 text-[11px] font-semibold text-body">{NOT_CUSTOMER.find((t) => t.key === r.not_customer)?.label}</span> : null}
+                    {waiting && !r.needs_staff && !r.not_customer ? <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[11px] font-semibold text-brand-darker">Waiting {waitedText}</span> : null}
                     {temp ? <span className="rounded px-1.5 py-0.5 text-[11px] font-bold" style={labelStyle(temp.colour)}>{temp.name}</span> : null}
                     {r.status === "closed" ? <span className="rounded bg-chip px-1.5 py-0.5 text-[11px] font-semibold text-muted">Closed</span> : null}
                     {owner ? <span className="rounded bg-chip px-1.5 py-0.5 text-[11px] font-medium text-body">{owner}</span> : null}

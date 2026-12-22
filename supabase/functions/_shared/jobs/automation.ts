@@ -2,6 +2,7 @@ import { decayTemperature, type Temperature } from "../core/rules.ts";
 import { isWithinOfficeHours, type OfficeHours } from "../core/time.ts";
 import { db } from "../db.ts";
 import { needsAnswer } from "../core/quiet.ts";
+import { officeMinutesWaited } from "../core/silent.ts";
 
 async function rules(companyId: string) {
   const { data } = await db().from("automation_rules").select("key, enabled, config").eq("company_id", companyId);
@@ -19,7 +20,7 @@ export async function runStaffReminders(now = new Date()) {
     const cutoff = new Date(now.getTime() - mins * 60000).toISOString();
     const { data: convs } = await db().from("conversations")
       .select("id, holder_member_id, team_id, last_inbound_at, last_staff_reply_at, contact:contacts(name, wa_id)")
-      .eq("company_id", co.id).eq("holder_type", "staff").neq("status", "closed").lt("last_inbound_at", cutoff);
+      .eq("company_id", co.id).eq("holder_type", "staff").neq("status", "closed").is("not_customer", null).lt("last_inbound_at", cutoff);
     for (const c of convs ?? []) {
       if (c.last_staff_reply_at && c.last_staff_reply_at >= c.last_inbound_at) continue;
       const contact = c.contact as unknown as { name: string | null; wa_id: string };
@@ -47,9 +48,9 @@ export async function runStaffReminders(now = new Date()) {
 }
 
 /**
- * A chat marked Needs staff that nobody has taken: tell its team again after 15 minutes, and the owners and
- * admins after an hour. Each step fires once per wait, in office hours only (a wait that built up overnight
- * is chased when the office opens).
+ * The customer is not told that staff will answer, so a chat marked Needs staff must not be missed: every active
+ * staff member is alerted after 15 minutes and the owner after an hour. Each step fires once per wait. Only
+ * office time counts: a wait that built up overnight starts when the office opens.
  */
 export async function runNeedsStaffChase(now = new Date()) {
   let chased = 0;
@@ -57,36 +58,29 @@ export async function runNeedsStaffChase(now = new Date()) {
   for (const co of companies ?? []) {
     if (!isWithinOfficeHours(now, co.office_hours as OfficeHours, co.timezone)) continue;
     const { data: convs } = await db().from("conversations")
-      .select("id, team_id, needs_staff_since, needs_staff_reason, holder_type, holder_member_id, contact:contacts(name, wa_id)")
+      .select("id, needs_staff_since, needs_staff_reason, contact:contacts(name, wa_id)")
       // Also chats already given to a person who has not answered yet (needs_staff clears when they reply).
-      .eq("company_id", co.id).eq("needs_staff", true).neq("status", "closed")
+      .eq("company_id", co.id).eq("needs_staff", true).neq("status", "closed").is("not_customer", null)
       .lt("needs_staff_since", new Date(now.getTime() - 15 * 60000).toISOString());
     if (!convs?.length) continue;
-    const { data: bosses } = await db().from("members").select("id").eq("company_id", co.id).eq("status", "active").in("role", ["owner", "admin"]);
-    const bossIds = (bosses ?? []).map((m) => m.id as string);
+    const { data: people } = await db().from("members").select("id, role").eq("company_id", co.id).eq("status", "active").neq("role", "accounts");
     for (const c of convs) {
       const contact = c.contact as unknown as { name: string | null; wa_id: string };
       const who = contact?.name ?? contact?.wa_id;
-      const waited = Math.floor((now.getTime() - Date.parse(c.needs_staff_since)) / 60000);
-      const once = async (step: string) => !(await db().from("followup_jobs").insert({
-        company_id: co.id, conversation_id: c.id, kind: "staff_reminder", step_key: `needs_chase:${c.needs_staff_since}:${step}`, due_at: now.toISOString(), status: "done", result: "notified_staff",
-      })).error;
-      const tell = async (ids: string[], title: string) => {
-        for (const id of [...new Set(ids)]) {
+      const waited = officeMinutesWaited(c.needs_staff_since, now, co.office_hours as OfficeHours, co.timezone);
+      const step = async (name: string, ids: string[], title: string) => {
+        const { error } = await db().from("followup_jobs").insert({
+          company_id: co.id, conversation_id: c.id, kind: "staff_reminder", step_key: `needs_chase:${c.needs_staff_since}:${name}`, due_at: now.toISOString(), status: "done", result: "notified_staff",
+        });
+        if (error) return; // already told
+        for (const id of ids) {
           await db().rpc("notify_member", { p_member: id, p_event: "needs_staff_assigned", p_title: title, p_body: c.needs_staff_reason ?? "A customer is waiting for staff.", p_link: `/inbox?c=${c.id}` });
           chased++;
         }
       };
-      if (waited >= 60) {
-        if (await once("60")) await tell(bossIds, `${who} has waited ${waited >= 120 ? `${Math.floor(waited / 60)} hours` : "an hour"} for staff`);
-        continue;
-      }
-      if (await once("15")) {
-        const { data: tm } = c.team_id ? await db().from("team_members").select("member:members!inner(id, status)").eq("team_id", c.team_id) : { data: [] as { member: { id: string; status: string } }[] };
-        const team = ((tm ?? []) as unknown as { member: { id: string; status: string } }[]).filter((x) => x.member.status === "active").map((x) => x.member.id);
-        const holder = c.holder_type === "staff" && c.holder_member_id ? [c.holder_member_id as string] : [];
-        await tell([...holder, ...(team.length ? team : bossIds)], `Still waiting: ${who} needs staff`);
-      }
+      const all = (people ?? []).map((m) => m.id as string), owners = (people ?? []).filter((m) => m.role === "owner").map((m) => m.id as string);
+      if (waited >= 15) await step("15", all, `Not answered yet: ${who}`);
+      if (waited >= 60) await step("60", owners, `${who} has waited over an hour`);
     }
   }
   return { chased };
@@ -124,7 +118,7 @@ export async function runLeave(now = new Date(), onLeaveFromHr: (companyId: stri
     }
     const { data: away } = await db().from("members").select("id").eq("company_id", co.id).gte("on_leave_until", today);
     for (const m of away ?? []) {
-      const { data: convs } = await db().from("conversations").select("id, team_id").eq("holder_member_id", m.id).eq("holder_type", "staff").neq("status", "closed");
+      const { data: convs } = await db().from("conversations").select("id, team_id").eq("holder_member_id", m.id).eq("holder_type", "staff").neq("status", "closed").is("not_customer", null);
       for (const c of convs ?? []) {
         if (!c.team_id) continue;
         await db().from("conversations").update({ holder_type: "none", holder_member_id: null }).eq("id", c.id);
@@ -173,7 +167,7 @@ export async function runBotTakeback(now = new Date()) {
     const cutoff = new Date(now.getTime() - mins * 60000).toISOString();
     const { data: convs } = await db().from("conversations")
       .select("id, last_inbound_at, last_staff_reply_at, staff_typing_until, needs_staff, holder_since")
-      .eq("company_id", co.id).eq("holder_type", "staff").neq("status", "closed").not("agent_id", "is", null)
+      .eq("company_id", co.id).eq("holder_type", "staff").neq("status", "closed").is("not_customer", null).not("agent_id", "is", null)
       .lt("last_inbound_at", cutoff);
     for (const c of convs ?? []) {
       // The person must have had the chat for the full wait: someone who took over a minute ago is about to answer.
