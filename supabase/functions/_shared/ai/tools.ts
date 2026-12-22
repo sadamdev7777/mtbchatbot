@@ -196,6 +196,18 @@ export function travellersLabel(t: Travellers): string {
     part(t.children_bed_unknown, "child (bed not decided)", "children (bed not decided)"), part(t.infants, "infant", "infants")].filter(Boolean).join(", ") || "nobody yet";
 }
 
+/** The total for these travellers on one date, from that date's own price table; null when a price or a bed choice is missing. */
+export function totalFor(t: Partial<Travellers> | null | undefined, p: { price_adult: number; price_child_with_bed: number | null; price_child_no_bed: number | null; price_infant: number | null }): number | null {
+  if (!t || !t.adults || t.children_bed_unknown) return null;
+  let sum = 0;
+  for (const [n, price] of [[t.adults, p.price_adult], [t.children_with_bed, p.price_child_with_bed], [t.children_no_bed, p.price_child_no_bed], [t.infants, p.price_infant]] as [number | undefined, number | null][]) {
+    if (!n) continue;
+    if (!price) return null;
+    sum += n * price;
+  }
+  return sum;
+}
+
 /** The name a customer should see: "33. CHINA - GUILIN & YANGSHUO 2027" → "Guilin & Yangshuo". */
 export function customerPackageName(name: string | null | undefined): string {
   let t = String(name ?? "").replace(/^\s*\d+(\.\d+)?\s*[.)-]?\s*/, "");
@@ -241,12 +253,13 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       const otherId = input.product_id && !ctx.agent.travelboost_product_ids.includes(String(input.product_id)) ? String(input.product_id) : null;
       const r = await ctx.tb.searchProducts({ destination: otherId ? "" : input.destination || ctx.agent.destination, product_ids: otherId ? [otherId] : ctx.agent.travelboost_product_ids, month: input.month, pax, airline: input.airline || undefined });
       const disc = await discountToday(ctx.companyId);
+      const party = (e.keyDetails.travellers ?? ctx.conversation.key_details?.travellers) as Travellers | undefined;
       const rows = capRows(r.rows, MAX_ROWS).map((x) => ({
         group_id: x.group_id, product_id: x.product_id, package: customerPackageName(x.product_name), start_date: x.start_date, end_date: x.end_date,
         ...adultPrice(x.price_adult, x.product_name, disc), price_child_with_bed: x.price_child, price_child_no_bed: x.price_child_no_bed ?? null, price_single_room: x.price_single ?? null,
         price_infant: x.price_infant, available: x.available, deposit: x.deposit, tour: tourName(x.destination), airline: x.airline ?? null,
-      }));
-      out = { month: input.month, pax, total_dates_in_month: r.total, exact_matches: r.exactMatches, ...discountNote(disc), rows };
+      })).map((x) => { const total = totalFor(party, x); return total === null ? x : { ...x, total_for_travellers: total }; });
+      out = { month: input.month, pax, total_dates_in_month: r.total, exact_matches: r.exactMatches, ...discountNote(disc), ...(party && rows.some((x) => "total_for_travellers" in x) ? { total_note: `total_for_travellers is for ${travellersLabel(party)}` } : {}), rows };
       summary = `search_products · ${input.destination || ctx.agent.destination} · ${input.month ? monthLabelMs(input.month) : "any"} · ${rows.length} results`;
       e.seatData = { checked_at: new Date().toISOString(), summary: rows.slice(0, 3).map((x) => `${dayMonthMs(x.start_date)}: ${x.available} seats`).join(", "), rows };
       e.keyDetails = { ...e.keyDetails, month: input.month, pax, ...(otherId ? {} : { destination: ctx.agent.destination }),
