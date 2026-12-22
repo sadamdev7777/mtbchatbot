@@ -1,4 +1,5 @@
 import { assertEquals } from "@std/assert";
+import { totalFor } from "../ai/tools.ts";
 import { activeDiscount, adultPrice } from "./discount.ts";
 
 const S = { discount: { adult: 200, sabah: 100, until: "2026-12-31" } };
@@ -10,4 +11,11 @@ Deno.test("RM200 off an adult, RM100 for Sabah, until the end of 31 December in 
   assertEquals(adultPrice(0, "X", d), { price_adult: 0 });
   assertEquals(activeDiscount(S, new Date("2027-01-01T00:10:00+08:00")), null);
   assertEquals(activeDiscount({}), null);
+});
+
+Deno.test("the total uses the prices of its own date", () => {
+  const p = { price_adult: 4490, price_child_with_bed: 4690, price_child_no_bed: 4290, price_infant: 800 };
+  assertEquals(totalFor({ adults: 2, children_with_bed: 1, children_no_bed: 0, children_bed_unknown: 0, infants: 1 }, p), 14470);
+  assertEquals(totalFor({ adults: 2, children_bed_unknown: 1 }, p), null);
+  assertEquals(totalFor({ adults: 2, children_no_bed: 1 }, { ...p, price_child_no_bed: null }), null);
 });
