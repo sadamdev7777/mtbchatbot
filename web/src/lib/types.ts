@@ -11,10 +11,18 @@ export interface Contact {
   passport_status: unknown; custom: Record<string, unknown>; created_at: string; opt_in_at: string | null; opt_in_source: string | null;
 }
 
+export const NOT_CUSTOMER = [
+  { key: "supplier", label: "Supplier", hint: "Hotel, food, transport, tours or visas offered to MTB" },
+  { key: "partner", label: "Partner or ads", hint: "Advertising, marketing, software, collaboration" },
+  { key: "other", label: "Other", hint: "Job seeker, spam, wrong number" },
+] as const;
+
 export interface Conversation {
   id: string; company_id: string; channel_id: string; contact_id: string; status: "open" | "waiting_customer" | "closed";
   team_id: string | null; agent_id: string | null; holder_type: "ai" | "staff" | "none"; holder_member_id: string | null;
   needs_staff: boolean; needs_staff_reason: string | null; needs_staff_since: string | null; stage: Stage;
+  /** Set when this person is not a customer: the bot stays out of the chat. */
+  not_customer: "supplier" | "partner" | "other" | null;
   last_inbound_at: string | null; last_message_at: string | null; last_message_preview: string | null;
   staff_typing_until: string | null; ai_summary: string | null; key_details: { destination?: string; pax?: number | string; adults?: number; children?: number };
   referral: { headline?: string; source_id?: string } | null; booking_ref: string | null; trip_date: string | null; created_at: string;

@@ -16,6 +16,7 @@ import { useNotifications } from "@/components/shell/notifications-provider";
 import { clearAutoOpened, markRead, wasAutoOpened } from "@/lib/reads";
 import { WaText } from "./wa-text";
 import { PhoneLink } from "@/components/ui/phone-link";
+import { NotCustomerDialog } from "./not-customer";
 import { TeachDialog } from "./teach-dialog";
 import { TemplatePicker } from "./template-picker";
 
@@ -66,6 +67,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   const [now, setNow] = useState(() => Date.now());
   const [tplOpen, setTplOpen] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
+  const [whoOpen, setWhoOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   // "Teach" on a reply: the lesson form opens with the customer's message and that reply filled in.
   const [teach, setTeach] = useState<Message | null>(null);
@@ -218,6 +220,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
                 {conv.holder_type !== "staff" || heldByOther ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_take_over", { p_conv: conv.id }))}>Take over</button> : null}
                 {conv.agent_id && (iHold || conv.holder_type === "none") ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_return_to_bot", { p_conv: conv.id }))}>Return to bot</button> : null}
                 <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => setAssignOpen(true))}>Assign</button>
+                {me.role !== "accounts" ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => setWhoOpen(true))}>{conv.not_customer ? "Change type" : "Not a customer"}</button> : null}
                 <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => setFind(""))}>Search in chat</button>
                 {me.role !== "accounts" ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => setShareOpen(true))}>Share this chat</button> : null}
                 {conv.status === "closed"
@@ -285,6 +288,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
             <strong>{holderName} owns this chat.</strong> You can add internal notes; take over to reply.
           </div>
         ) : null}
+        {conv.not_customer ? <p role="status" className="border-b border-line bg-panel px-4 py-2 text-[13px] text-body md:px-5 md:text-sm"><strong>Not a customer.</strong> The bot does not answer or follow up here.</p> : null}
         {error ? <p role="alert" className="bg-danger-soft px-5 py-2 text-sm text-danger">{error}</p> : null}
 
         {find !== null ? (
@@ -346,6 +350,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
 
       <TemplatePicker open={tplOpen} onClose={() => setTplOpen(false)} conversationId={conv.id} customerName={contact.name ?? "Cik"}
         destination={conv.key_details?.destination} staffName={me.display_name} onSent={loadConv} />
+      {whoOpen ? <NotCustomerDialog conv={conv} onClose={() => { setWhoOpen(false); loadConv(); }} /> : null}
       {assignOpen ? <AssignDialog open onClose={() => { setAssignOpen(false); loadConv(); }} conv={conv} dir={dir} /> : null}
     </div>
   );
