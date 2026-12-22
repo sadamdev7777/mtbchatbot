@@ -373,7 +373,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   }
   // Not a customer: mark the chat and say nothing. Never for a chat a person holds or one with a booking.
   const nc = turn.effects.notCustomer;
-  if (nc && mode === "auto" && conv.stage === "lead" && !conv.booking_ref) {
+  if (nc && mode === "auto" && conv.stage === "lead" && !conv.booking_ref && !early.ids.length && await notACustomer(conv, model, lately ?? [])) {
     await db().rpc("set_not_customer", { p_conv: conv.id, p_type: nc.type, p_reason: nc.reason });
     return finish("none", `not_customer:${nc.type}`);
   }
@@ -435,6 +435,29 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
     await refreshSummary(conv, model).catch((e) => console.error("summary refresh failed", conv.id, e));
   }
   return finish(turn.effects.handover ? "handover" : "sent");
+}
+
+/**
+ * Second opinion before a chat is marked as not a customer: a real customer left without an answer is the worst
+ * mistake here. Reads only what they wrote. Any doubt or error means they are a customer.
+ */
+async function notACustomer(conv: any, model: ChatModel, lately: { direction: string; body: string | null }[]): Promise<boolean> {
+  if ((conv.key_details as { enquiry?: unknown } | null)?.enquiry) return false;
+  const text = lately.filter((m) => m.direction === "in" && m.body).map((m) => m.body!.slice(0, 600)).reverse().join("\n");
+  if (!text) return false;
+  try {
+    const res = await model.call({
+      purpose: "router", model: modelName(conv.company.settings, "router"), maxTokens: 200, effort: "low",
+      system: [{ type: "text", text: "A Malaysian travel agency gets WhatsApp messages. Decide who wrote these. \"customer\": asks anything about a trip, package, price, date, hotel, food or booking, for themselves or a group, company or school, or it is unclear. \"not_customer\": plainly offers or sells services to the agency (hotel, transport, tour operator, ads, software, marketplace), looks for a job, or asks about something the agency does not do. When in doubt: customer. Answer with JSON only." }],
+      messages: [{ role: "user", content: `Messages:\n"""${text.slice(-3000)}"""` }],
+      jsonSchema: { type: "object", additionalProperties: false, required: ["who"], properties: { who: { type: "string", enum: ["customer", "not_customer"] } } },
+    });
+    await logRun(conv.company_id, conv.id, null, "router", { model: res.model, usage: res.usage, costUsd: res.costUsd }, { decision: "none" });
+    return jsonOf<{ who: string }>(res.content)?.who === "not_customer";
+  } catch (e) {
+    console.error("not-a-customer check", conv.id, e);
+    return false;
+  }
 }
 
 /** A suggested reply staff can check, edit and send. The newest one replaces any earlier one. */
