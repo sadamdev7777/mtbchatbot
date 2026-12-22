@@ -6,7 +6,8 @@ import { Avatar } from "@/components/ui/misc";
 import { PhoneLink } from "@/components/ui/phone-link";
 import type { Directory } from "@/lib/directory";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { STAGES, stageLabel, type Conversation, type ConversationLabel } from "@/lib/types";
+import { NotCustomerDialog } from "./not-customer";
+import { NOT_CUSTOMER, STAGES, stageLabel, type Conversation, type ConversationLabel } from "@/lib/types";
 import { labelStyle, cn } from "@/lib/utils";
 
 const GROUPS = [{ key: "temperature", label: "Temperature" }, { key: "source", label: "Source" }, { key: "attention", label: "Attention" }, { key: "custom", label: "Custom" }] as const;
@@ -14,6 +15,7 @@ const GROUPS = [{ key: "temperature", label: "Temperature" }, { key: "source", l
 export function CustomerPanel({ conv, dir, labels, stageEditable }: { conv: Conversation; dir: Directory; labels: ConversationLabel[]; stageEditable: boolean }) {
   const [now, setNow] = useState(() => Date.now());
   const [adding, setAdding] = useState(false);
+  const [who, setWho] = useState(false);
   const [err, setErr] = useState("");
   const sb = supabaseBrowser();
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
@@ -46,7 +48,14 @@ export function CustomerPanel({ conv, dir, labels, stageEditable }: { conv: Conv
         <PhoneLink waId={contact.wa_id} align="center" className="text-[13px]" />
         <Link href={`/contacts/${contact.id}`} className="text-[13px] font-semibold">Open full profile</Link>
       </div>
+      {who ? <NotCustomerDialog conv={conv} onClose={() => setWho(false)} /> : null}
       <div className="flex flex-col gap-2 text-[13px]">
+        <div className="flex items-center justify-between">
+          <span className="text-muted">Type</span>
+          <button type="button" onClick={() => setWho(true)} className={cn("rounded-full border px-2.5 py-0.5 font-bold", conv.not_customer ? "border-warn-line bg-warn-soft text-warn-ink" : "border-line bg-chip text-body")}>
+            {NOT_CUSTOMER.find((t) => t.key === conv.not_customer)?.label ?? "Customer"} ▾
+          </button>
+        </div>
         <div className="flex items-center justify-between">
           <span className="text-muted">Stage</span>
           {stageEditable ? (

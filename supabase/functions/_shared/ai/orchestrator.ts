@@ -12,6 +12,7 @@ import { scheduleCloseSaleFollowups } from "./lifecycle.ts";
 import { type ChatModel, jsonOf, modelFor, textOf } from "./model.ts";
 import type { TranscriptMessage } from "./prompt.ts";
 import { attachImages } from "./images.ts";
+import { closedLine, closedSince, hideHandover, withoutHandoverTalk } from "../core/silent.ts";
 import { needsAnswer, repeatsEarlier, withoutRepeats } from "../core/quiet.ts";
 
 export const DEFAULT_MODELS = { router: "claude-haiku-5-5", chat: "claude-sonnet-5-5", night: "claude-opus-5-5", judge: "claude-haiku-5-5" };
@@ -114,7 +115,7 @@ async function route(conv: any, company: any, model: ChatModel | null): Promise<
       teamId = fb?.target_team_id ?? null;
     }
     await db().from("conversations").update({ team_id: teamId, routing_state: "routed" }).eq("id", conv.id);
-    await sendViaGateway({ conversation_id: conv.id, kind: "text", sender_type: "system", purpose: "router", body: "Baik cik, saya sambungkan dengan staf kami. Mohon tunggu sebentar ya." });
+    await sendClosedLine(conv, company);
     await db().rpc("set_needs_staff", { p_conv: conv.id, p_reason: "Customer asked for a staff member" });
     if (teamId && conv.holder_type !== "staff") await db().rpc("assign_round_robin", { p_conv: conv.id, p_team: teamId });
     return "routed_human";
@@ -168,7 +169,7 @@ async function route(conv: any, company: any, model: ChatModel | null): Promise<
     // Automation: outside office hours for destinations without an agent.
     const { data: rule } = await db().from("automation_rules").select("enabled, config").eq("company_id", conv.company_id).eq("key", "out_of_hours").maybeSingle();
     if (rule?.enabled && !isWithinOfficeHours(new Date(), company.office_hours as OfficeHours, company.timezone)) {
-      await sendViaGateway({ conversation_id: conv.id, kind: "text", sender_type: "system", purpose: "system", body: rule.config.message });
+      await sendClosedLine(conv, company);
       await db().rpc("set_needs_staff", { p_conv: conv.id, p_reason: "Message outside office hours (no AI agent for this destination)" });
       await db().rpc("bump_automation", { p_company: conv.company_id, p_key: "out_of_hours" });
     }
@@ -257,6 +258,14 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   const load = async () => (await db().from("conversations").select("*, contact:contacts(*), company:companies(id, settings, office_hours, timezone)").eq("id", conversationId).single()).data;
   let conv = await load();
   if (!conv) return { decision: "none", reason: "not_found" };
+  // A supplier, advertiser or job seeker: the bot stays out. If they do send an enquiry form, they are a customer after all.
+  if (conv.not_customer && !opts.forceDraft) {
+    const { data: last } = await db().from("messages").select("body").eq("conversation_id", conversationId).eq("direction", "in").order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (!parseEnquiryForm(last?.body ?? null)) return { decision: "none", reason: "not_customer" };
+    await db().from("conversations").update({ not_customer: null, holder_type: "ai", holder_member_id: null }).eq("id", conversationId);
+    await db().rpc("add_system_event", { p_conv: conversationId, p_body: "Sent an enquiry form: marked as a customer again", p_meta: { kind: "not_customer", type: null } });
+    conv = await load();
+  }
   // A WhatsApp Business away/greeting message is not the customer talking: stay quiet.
   {
     const { data: last } = await db().from("messages").select("body, direction").eq("conversation_id", conversationId).eq("is_internal_note", false).in("direction", ["in"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
@@ -326,8 +335,10 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   const tb = await travelBoostFor(conv.company_id);
   // Auto mode: each finished message is sent while the model is still writing the next one.
   const early: { ids: string[]; stopped: string | null } = { ids: [], stopped: null };
-  const onPart = mode !== "auto" ? undefined : async (body: string) => {
+  const onPart = mode !== "auto" ? undefined : async (raw: string) => {
     if (early.stopped) return;
+    const body = withoutHandoverTalk(raw);
+    if (!body) return;
     if (repeatsEarlier(body, said)) return; // decided at the end: sent only if there is nothing else to say
     const check = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: runStartedAt, p_agent: agent.id })).data as string;
     if (check !== "ok") { early.stopped = check; return; }
@@ -360,15 +371,27 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
       return processConversation(conversationId, { depth: depth + 1, lease: opts.lease });
     }
   }
+  // Not a customer: mark the chat and say nothing. Never for a chat a person holds or one with a booking.
+  const nc = turn.effects.notCustomer;
+  if (nc && mode === "auto" && conv.stage === "lead" && !conv.booking_ref) {
+    await db().rpc("set_not_customer", { p_conv: conv.id, p_type: nc.type, p_reason: nc.reason });
+    return finish("none", `not_customer:${nc.type}`);
+  }
+  if (mode === "auto" && !turn.effects.handover) {
+    // It wrote "staff will reply" without telling staff, or wrote nothing at all: staff must still hear about it.
+    const talked = turn.replies.some((p) => hideHandover(p).promised);
+    const nothing = !turn.replies.some((p) => withoutHandoverTalk(p));
+    if (talked || (nothing && !opts.cutOff)) {
+      const asked = (lately ?? []).find((m) => m.direction === "in" && m.body)?.body ?? "";
+      turn.effects.handover = { reason: asked ? `${asked.replace(/\s+/g, " ").slice(0, 110)} - bot had no answer` : "The bot had no answer", summary: `Customer's last message: ${asked.slice(0, 300) || "(no text)"}. The bot did not have the answer.` };
+    }
+  }
   if (!turn.replies.length && !turn.effects.handover) return finish("none", "empty_reply");
 
   // --- assist: draft only -----------------------------------------------------
   if (mode === "assist") {
-    await db().from("ai_drafts").update({ status: "superseded" }).eq("conversation_id", conv.id).eq("status", "pending");
-    await db().from("ai_drafts").insert({
-      company_id: conv.company_id, conversation_id: conv.id, ai_run_id: runId, agent_id: agent.id,
-      body: turn.replies.join("\n\n"), seat_data: turn.effects.seatData ?? null,
-    });
+    const draft = [...turn.replies.map(withoutHandoverTalk), turn.effects.handover?.suggested_reply ?? ""].filter(Boolean).join("\n\n");
+    if (draft) await saveDraft(conv, agent, runId, draft, turn.effects.seatData ?? null);
     await applyEffects(conv, agent, turn, { sent: false });
     return finish("draft");
   }
@@ -383,7 +406,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
     return finish("discarded", early.ids.length ? `stopped_after_${early.ids.length}_messages:${early.stopped}` : early.stopped);
   }
   // Messages already sent while the model was writing are not sent again.
-  const left = turn.replies.slice(early.ids.length ? turn.streamed : 0);
+  const left = turn.replies.slice(early.ids.length ? turn.streamed : 0).map(withoutHandoverTalk).filter(Boolean);
   const rest = early.ids.length ? left.filter((p) => !repeatsEarlier(p, said)) : withoutRepeats(left, said);
   let sentCount = early.ids.length;
   for (const body of rest) {
@@ -402,12 +425,35 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   for (const a of turn.effects.attachments) {
     await sendViaGateway({ conversation_id: conv.id, kind: "media", sender_type: "ai", agent_id: agent.id, ai_run_id: runId, media: { path: a.path, mime: a.mime, filename: a.filename } });
   }
-  if (turn.effects.handover) await applyHandover(conv, agent, turn.effects.handover);
+  if (turn.effects.handover) {
+    await sendClosedLine(conv, company);
+    await applyHandover(conv, agent, turn.effects.handover);
+    if (turn.effects.handover.suggested_reply) await saveDraft(conv, agent, runId, turn.effects.handover.suggested_reply, null);
+  }
   else {
     await scheduleCloseSaleFollowups(conv.id, agent.id, turn.effects);
     await refreshSummary(conv, model).catch((e) => console.error("summary refresh failed", conv.id, e));
   }
   return finish(turn.effects.handover ? "handover" : "sent");
+}
+
+/** A suggested reply staff can check, edit and send. The newest one replaces any earlier one. */
+async function saveDraft(conv: any, agent: AgentRow, runId: string, body: string, seatData: unknown) {
+  await db().from("ai_drafts").update({ status: "superseded" }).eq("conversation_id", conv.id).eq("status", "pending");
+  await db().from("ai_drafts").insert({ company_id: conv.company_id, conversation_id: conv.id, ai_run_id: runId, agent_id: agent.id, body, seat_data: seatData });
+}
+
+/**
+ * The office is closed and nobody will answer until morning: one line says when, once per closed period.
+ * During office hours nothing is sent; staff are alerted and answer themselves.
+ */
+async function sendClosedLine(conv: any, company: any) {
+  const now = new Date();
+  const line = closedLine(now, company.office_hours as OfficeHours, company.timezone);
+  if (!line) return;
+  const { count } = await db().from("messages").select("id", { count: "exact", head: true }).eq("conversation_id", conv.id).eq("direction", "out")
+    .like("body", "%kami balas%pagi%").gte("created_at", closedSince(now, company.office_hours as OfficeHours, company.timezone).toISOString());
+  if (!count) await sendReply({ conversation_id: conv.id, kind: "text", sender_type: "system", purpose: "system", body: line });
 }
 
 /** The bot's own replies skip the extra hop to the wa-send function (about a second each) and go through the same gateway code directly. */

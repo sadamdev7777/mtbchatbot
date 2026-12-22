@@ -141,7 +141,7 @@ export function paceText(flow: CloseFlow): string {
   } else {
     lines.push("- After you answer a question, stop at the answer. Do not add an invitation or an offer unless the customer asks what to do next or shows they want to book.");
   }
-  lines.push(`- Offer to start the booking at most ${TIMES[flow.max_offers]} in one chat; count your earlier offers in this chat. When that limit is used up, ${flow.handover.offers_ignored ? "call handover_to_staff so a staff member can follow up personally, and tell the customer a staff member will be in touch" : "stop offering and wait for the customer to bring up booking"}.`);
+  lines.push(`- Offer to start the booking at most ${TIMES[flow.max_offers]} in one chat; count your earlier offers in this chat. When that limit is used up, ${flow.handover.offers_ignored ? "call handover_to_staff so a staff member can follow up personally" : "stop offering and wait for the customer to bring up booking"}.`);
   lines.push("- Never close two turns in a row with the same line, and do not offer again something you offered in your previous turn that the customer did not take up.");
   if (flow.phrases.length) lines.push(`- When you close with a next step, prefer one of the owner's lines, adapted to the date and the customer (cik/puan/tuan): ${flow.phrases.map((p) => `"${p}"`).join("; ")}.`);
   lines.push(flow.ask_details === "after_date"
@@ -150,7 +150,7 @@ export function paceText(flow: CloseFlow): string {
   lines.push("- If the customer wants to think first or discuss with family, do not push and do not offer the booking in that turn. You MUST still send one self-contained summary message that is easy to forward, even if you gave these details earlier: package name, the date they liked (or the dates of the month they asked about), price per person, deposit, hotel and main inclusions. "
     + (flow.think_first === "summary_call" ? "Then ask once whether they would like a staff member to call them, and say you are here when they are ready." : "Then say you are here when they are ready."));
   if (flow.handover.large_group) lines.push(`- For a group of ${flow.handover.large_group} travellers or more, give the dates and prices, then call handover_to_staff so a staff member handles the booking personally.`);
-  if (flow.handover.discount) lines.push("- If the customer asks for a discount or a better price, do not answer it yourself: call handover_to_staff and say a staff member will reply.");
+  if (flow.handover.discount) lines.push("- If the customer asks for a discount or a better price, do not answer it yourself: call handover_to_staff.");
   lines.push('- One question per turn. Give seats left as a plain fact in the date list; never use urgency ("cepat", "sebelum habis", "seat terhad") to push a decision.');
   return lines.join("\n");
 }
