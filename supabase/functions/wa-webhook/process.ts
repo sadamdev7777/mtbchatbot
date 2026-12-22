@@ -61,8 +61,28 @@ function mapInbound(m: any): { type: string; body: string | null; mediaId: strin
     case "location":
       meta.location = m.location;
       return { type: "location", body: m.location?.name ?? `📍 ${m.location?.latitude},${m.location?.longitude}`, mediaId: null, mime: null, filename: null, meta };
-    default:
-      return { type: "unsupported", body: `[${m.type}]`, mediaId: null, mime: null, filename: null, meta };
+    default: {
+      // WhatsApp does not pass the content on. Keep what Meta does tell us (kind and error) so it can be looked up later.
+      const kind = String(m.unsupported?.type ?? (m.type === "unsupported" ? "" : m.type ?? ""));
+      if (kind) meta.unsupported_type = kind;
+      if (m.errors?.length) meta.errors = m.errors.map((e: any) => ({ code: e.code, title: e.title, details: e.error_data?.details }));
+      return { type: "unsupported", body: unsupportedText(kind), mediaId: null, mime: null, filename: null, meta };
+    }
+  }
+}
+
+/** What staff read in the chat instead of "[unsupported]". */
+export function unsupportedText(kind: string): string {
+  switch (kind) {
+    case "edit": return "[Customer edited an earlier message. WhatsApp does not send us the new text.]";
+    case "album": return "[Customer sent several photos together. Each photo shows separately.]";
+    case "poll_creation": case "poll_update": return "[Poll. WhatsApp does not send polls to us.]";
+    case "gif": case "image": case "media_placeholder": return "[Picture or GIF that WhatsApp could not pass on. Ask the customer to send it again.]";
+    case "contacts": return "[Contact card]";
+    case "order": case "product": return "[Product or order message that WhatsApp could not pass on]";
+    case "pin": case "keep_in_chat": return "[Customer pinned or kept a message]";
+    case "group_invite": return "[Group invitation]";
+    default: return "[A message WhatsApp could not pass on. It may be an edited or deleted message.]";
   }
 }
 
@@ -71,6 +91,14 @@ async function handleInbound(channel: any, m: any, profileName: string | null): 
   // fast idempotency check (the unique index is the real guarantee)
   const { data: existing } = await db().from("messages").select("id").eq("wa_message_id", m.id).maybeSingle();
   if (existing) return false;
+
+  // "system" is WhatsApp talking, not the customer (for example: the customer changed their number). It starts no chat and gets no reply.
+  if (m.type === "system") {
+    const { data: who } = await db().from("contacts").select("id").eq("company_id", companyId).eq("wa_id", m.from).maybeSingle();
+    const { data: chat } = who ? await db().from("conversations").select("id").eq("channel_id", channel.id).eq("contact_id", who.id).maybeSingle() : { data: null };
+    if (chat) await db().rpc("add_system_event", { p_conv: chat.id, p_body: `WhatsApp: ${String(m.system?.body ?? "account change").slice(0, 200)}`, p_meta: { kind: "wa_system" } });
+    return true;
+  }
 
   // contact
   let { data: contact } = await db().from("contacts").select("*").eq("company_id", companyId).eq("wa_id", m.from).maybeSingle();
@@ -181,7 +209,7 @@ async function handleInbound(channel: any, m: any, profileName: string | null): 
   }
 
   // Notify the staff member who holds the chat
-  if (conv.holder_type === "staff" && conv.holder_member_id) {
+  if (conv.holder_type === "staff" && conv.holder_member_id && mapped.type !== "reaction") {
     // By default one alert per chat: while an earlier alert for this chat is still unread (the chat has not been
     // opened since), further messages do not alert again. Staff who want every message turn that on in their settings.
     const link = `/inbox?c=${conv.id}`;
@@ -202,7 +230,7 @@ async function handleInbound(channel: any, m: any, profileName: string | null): 
 
   // The AI will answer this one itself: show blue ticks and "typing…" right away so the customer
   // knows we're on it during the debounce and the model call.
-  if (conv.agent_id && conv.holder_type !== "staff" && !conv.needs_staff) {
+  if (conv.agent_id && conv.holder_type !== "staff" && !conv.needs_staff && !["reaction", "sticker", "unsupported"].includes(mapped.type)) {
     const { data: agent } = await db().from("agents").select("mode").eq("id", conv.agent_id).maybeSingle();
     if (agent?.mode === "auto") background(metaFor(companyId, channel).then((meta) => meta.markReadTyping?.(m.id)).catch(() => {}));
   }

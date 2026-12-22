@@ -3,6 +3,7 @@ import { followupVerdict } from "../core/rules.ts";
 import { isQuietHours, isWindowOpen, nextAllowedSendTime, type QuietHours } from "../core/time.ts";
 import { monthLabelMs } from "../core/nlp.ts";
 import { db } from "../db.ts";
+import { repeatsEarlier } from "../core/quiet.ts";
 import { sendViaGateway } from "../functions.ts";
 import { travelBoostFor } from "../providers/travelboost.ts";
 import { type AgentRow, runAgentTurn } from "../ai/agent.ts";
@@ -82,6 +83,8 @@ async function runJob(job: any, now: Date): Promise<string> {
   const isAfter = job.kind === "aftersales";
   // Sales follow-ups and seat/date alerts are for leads only. A customer who has paid is never chased.
   if (!isAfter && ["deposit", "full_payment", "trip_done"].includes(conv.stage)) { await finish(job.id, "cancelled", "customer_paid"); return "cancelled"; }
+  // Staff closed the chat: it is finished, so nobody is chased.
+  if (!isAfter && conv.status === "closed") { await finish(job.id, "cancelled", "chat_closed"); return "cancelled"; }
   const step = job.step ?? {};
   const templateName: string | null = isAfter ? job.payload?.template_name ?? null : step.message_kind === "template" ? step.template_name : null;
   const isTemplate = !!templateName && (!isWindowOpen(conv.last_inbound_at, now) || !isAfter);
@@ -139,6 +142,10 @@ async function runJob(job: any, now: Date): Promise<string> {
     const hint = isAfter ? aftersalesHint(job.payload?.action, extra) : step.prompt_hint ?? (job.kind === "event" ? eventHint(job.payload) : "Ask if they still want to book.");
     const body = await aiFollowup(conv, agent, hint);
     if (!body) { await finish(job.id, "skipped", "ai_unavailable"); return "skipped"; }
+    // The same follow-up is never sent twice to one customer.
+    const { data: sent } = await db().from("messages").select("body").eq("conversation_id", conv.id).eq("direction", "out").eq("sender_type", "ai").eq("type", "text")
+      .order("created_at", { ascending: false }).limit(40);
+    if (!isAfter && repeatsEarlier(body, (sent ?? []).map((m) => m.body ?? ""))) { await finish(job.id, "skipped", "same_as_before"); return "skipped"; }
     const r = await sendViaGateway({ conversation_id: conv.id, kind: "text", sender_type: "ai", agent_id: agent.id, purpose: isAfter ? "aftersales" : "followup", body });
     ok = !!r.data.ok;
     if (ok && isAfter && ["thank_receipt_itinerary", "final_itinerary"].includes(job.payload?.action)) await sendItinerary(conv, agent.id);
