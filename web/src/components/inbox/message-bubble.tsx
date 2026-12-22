@@ -199,6 +199,7 @@ export function MessageBubble({ m, dir, onTeach, quoted, onReply, contactName }:
         ) : m.reply_to_wa_id ? <p className="mb-1.5 rounded-md border-l-[3px] border-line bg-black/5 px-2 py-1 text-[12px] italic text-muted">Reply to an earlier message</p> : null}
         {m.type === "template" ? <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Template · {m.template_name}</p> : null}
         {isMedia ? <Media m={m} /> : null}
+        {m.type === "audio" && m.meta?.transcribed ? <p className="mt-1 text-[11px] font-semibold text-muted">Voice note as text</p> : null}
         {m.body ? <WaText text={inbound ? m.body : stripPrefix(m.body)} /> : null}
         {m.type === "interactive" && m.meta?.button_id ? <p className="mt-1 text-[11px] text-muted">Button reply</p> : null}
         {m.direction === "out" && m.type === "interactive" && m.interactive?.buttons ? (

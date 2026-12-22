@@ -1,4 +1,4 @@
-export type IntegrationKey = "meta_whatsapp" | "smtp" | "web_push" | "claude" | "travelboost" | "bank_email" | "hrboost" | "meta_ads" | "sleekflow";
+export type IntegrationKey = "meta_whatsapp" | "smtp" | "web_push" | "claude" | "openai" | "travelboost" | "bank_email" | "hrboost" | "meta_ads" | "sleekflow";
 
 export interface FieldDef { name: string; label: string; secret?: boolean; type?: "text" | "number" | "email" | "url"; placeholder?: string; hint?: string; options?: { value: string; label: string }[] }
 export interface IntegrationDef {
@@ -54,6 +54,13 @@ export const INTEGRATIONS: IntegrationDef[] = [
       { name: "monthly_cap_rm", label: "Monthly spend cap (RM)", type: "number", hint: "When reached, agents switch to Assist mode (drafts off too) and the owner is notified." },
     ],
     howTo: ["Create an API key at console.anthropic.com › API keys.", "Set a monthly cap you are comfortable with; usage is tracked per run."],
+  },
+  {
+    key: "openai", name: "Voice notes (OpenAI)", group: "optional", testable: true,
+    without: "The bot cannot hear voice notes; staff listen to them.",
+    with: "Each voice note is turned into text: the bot answers it and staff can read it in the chat.",
+    fields: [{ name: "api_key", label: "API key", secret: true }],
+    howTo: ["Create an API key at platform.openai.com › API keys, and add credit under Billing.", "Paste the key here, Save, then press Test connection. It costs about half a US cent per minute of voice."],
   },
   {
     key: "travelboost", name: "Tour dates (TravelBoost / TravelCRM)", group: "phase2", testable: true,

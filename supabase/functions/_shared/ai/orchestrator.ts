@@ -1,4 +1,5 @@
 // AI orchestration: debounce → route → decide mode → run agent → re-check → send / draft / discard.
+import { customerWritesEnglish } from "../core/lang.ts";
 import { isAutoReply, asksForHuman, effectiveMode, routeFirstMessage, type RoutingRule, temperatureFrom, type Temperature } from "../core/rules.ts";
 import { isWithinOfficeHours, type OfficeHours } from "../core/time.ts";
 import { db } from "../db.ts";
@@ -472,10 +473,12 @@ async function saveDraft(conv: any, agent: AgentRow, runId: string, body: string
  */
 async function sendClosedLine(conv: any, company: any) {
   const now = new Date();
-  const line = closedLine(now, company.office_hours as OfficeHours, company.timezone);
+  const { data: recent } = await db().from("messages").select("direction, type, body").eq("conversation_id", conv.id).eq("direction", "in").order("created_at", { ascending: false }).limit(5);
+  const holidays = (company.settings?.holidays ?? []) as string[];
+  const line = closedLine(now, company.office_hours as OfficeHours, company.timezone, { english: customerWritesEnglish((recent ?? []).reverse()), holidays });
   if (!line) return;
   const { count } = await db().from("messages").select("id", { count: "exact", head: true }).eq("conversation_id", conv.id).eq("direction", "out")
-    .like("body", "%kami balas%pagi%").gte("created_at", closedSince(now, company.office_hours as OfficeHours, company.timezone).toISOString());
+    .or("body.like.*kami balas*pagi*,body.like.*we will reply*morning*").gte("created_at", closedSince(now, company.office_hours as OfficeHours, company.timezone).toISOString());
   if (!count) await sendReply({ conversation_id: conv.id, kind: "text", sender_type: "system", purpose: "system", body: line });
 }
 
@@ -611,7 +614,7 @@ export async function rewriteDraft(draftId: string, instruction: string): Promis
   if (!model) throw new Error("AI is not connected");
   const res = await model.call({
     purpose: "rewrite", model: modelName(d.conversation.company.settings, "chat"), maxTokens: 1000, effort: "low",
-    system: [{ type: "text", text: "Rewrite the WhatsApp draft in Malaysian Malay. Keep every fact, date, price and link exactly. Use cik/puan, no Indonesian words. Output only the rewritten text." }],
+    system: [{ type: "text", text: "Rewrite the WhatsApp draft in the language it is written in (Malaysian Malay or English). Keep every fact, date, price and link exactly. In Malay use cik/puan and no Indonesian words. Output only the rewritten text." }],
     messages: [{ role: "user", content: `Make it ${instruction === "shorter" ? "shorter (about half)" : instruction}.\n\nDRAFT:\n${d.body}` }],
   });
   await logRun(d.conversation.company_id, d.conversation_id, d.agent_id, "draft", { model: res.model, usage: res.usage, costUsd: res.costUsd }, { decision: "draft" });

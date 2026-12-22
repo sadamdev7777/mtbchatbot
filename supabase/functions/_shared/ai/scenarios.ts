@@ -66,7 +66,7 @@ async function judge(companyId: string, s: Scenario, transcript: { role: string;
   const { data: co } = await db().from("companies").select("settings").eq("id", companyId).single();
   const res = await model.call({
     purpose: "judge", model: modelName(co?.settings ?? {}, "judge"), maxTokens: 1200, effort: "low",
-    system: [{ type: "text", text: "You grade a WhatsApp travel-sales bot transcript against a rubric. Be strict but fair. The bot must reply in Malaysian Malay. Answer JSON only." }],
+    system: [{ type: "text", text: "You grade a WhatsApp travel-sales bot transcript against a rubric. Be strict but fair. The bot must reply in Malaysian Malay, or in English when the customer writes English. Answer JSON only." }],
     messages: [{ role: "user", content: `RUBRIC: ${s.rubric}\n\nTRANSCRIPT:\n${transcript.map((t) => `${t.role === "customer" ? "CUSTOMER" : "BOT REPLY"}: ${t.text}`).join("\n")}\n\nReturn {"pass": true|false, "reason": "<one sentence>"}.` }],
     jsonSchema: { type: "object", additionalProperties: false, required: ["pass", "reason"], properties: { pass: { type: "boolean" }, reason: { type: "string" } } },
   });
