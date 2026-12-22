@@ -79,7 +79,7 @@ export const TOOL_DEFS: ToolDef[] = [
       reason: { type: "string", description: "What staff see in the alert, under 120 characters: the customer's open question in their own words first, then why you cannot answer. Example: \"Ada promo untuk 10 orang? - group price not in knowledge\"" },
       summary: { type: "string", description: "2–3 sentence summary of the chat for staff, in English" },
       team: nullable("string", "Staff team that should take it, by name from STAFF TEAMS in the context; null for your own team"),
-      suggested_reply: nullable("string", "A reply in Malay for staff to complete and send themselves, with ___ where a fact is missing. The customer does not see it. null when you have nothing useful"),
+      suggested_reply: nullable("string", "A reply in the customer's language for staff to complete and send themselves, with ___ where a fact is missing. The customer does not see it. null when you have nothing useful"),
     } },
   },
   {

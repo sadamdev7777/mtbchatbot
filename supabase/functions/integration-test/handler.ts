@@ -5,6 +5,7 @@ import { META_GRAPH_VERSION, MOCK_PROVIDERS, REAL_PROVIDERS } from "../_shared/e
 import { getCaller, handle, HttpError, json, requireRole } from "../_shared/http.ts";
 import { getIntegration, getSecret, type IntegrationKey, realAllowed } from "../_shared/integrations.ts";
 import { testClaude } from "../_shared/providers/claude.ts";
+import { testOpenAi } from "../_shared/transcribe.ts";
 import { RealMeta } from "../_shared/providers/meta.ts";
 import { completeEmbeddedSignup, discoverWhatsApp, newPin } from "../_shared/providers/meta-signup.ts";
 import { listAds, realBankFor, testHrBoost, testMetaAds, testSmtp } from "../_shared/providers/others.ts";
@@ -94,6 +95,11 @@ async function runTest(companyId: string, key: IntegrationKey): Promise<string> 
       const k = await secret("api_key");
       if (!k) throw new Error("API key is required");
       return await testClaude(k);
+    }
+    case "openai": {
+      const k = await secret("api_key");
+      if (!k) throw new Error("API key is required");
+      return await testOpenAi(k);
     }
     case "travelboost": {
       if (c.source === "travelcrm") {

@@ -1,7 +1,7 @@
 import { db } from "./db.ts";
 import { MOCK_PROVIDERS, REAL_PROVIDERS } from "./env.ts";
 
-export type IntegrationKey = "meta_whatsapp" | "smtp" | "web_push" | "claude" | "travelboost" | "bank_email" | "hrboost" | "meta_ads" | "sleekflow";
+export type IntegrationKey = "meta_whatsapp" | "smtp" | "web_push" | "claude" | "openai" | "travelboost" | "bank_email" | "hrboost" | "meta_ads" | "sleekflow";
 
 export interface IntegrationState {
   key: IntegrationKey;

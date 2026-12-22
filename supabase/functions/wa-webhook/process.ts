@@ -1,3 +1,4 @@
+import { transcribeVoice } from "../_shared/transcribe.ts";
 import { asksDataDeletion, isOptOut } from "../_shared/core/rules.ts";
 import { db } from "../_shared/db.ts";
 import { sendViaGateway } from "../_shared/functions.ts";
@@ -154,6 +155,14 @@ async function handleInbound(channel: any, m: any, profileName: string | null): 
         const path = `${companyId}/inbound/${msg.id}.${ext}`;
         await db().storage.from("media").upload(path, file.bytes, { contentType: file.mime, upsert: true });
         await db().from("messages").update({ media_path: path, media_mime: file.mime }).eq("id", msg.id);
+        if (mapped.type === "audio") {
+          const said = await transcribeVoice(companyId, new Uint8Array(await new Blob([file.bytes as BlobPart]).arrayBuffer()), file.mime);
+          if (said) {
+            mapped.body = said;
+            await db().from("messages").update({ body: said, meta: { ...mapped.meta, transcribed: true } }).eq("id", msg.id);
+            await db().from("conversations").update({ last_message_preview: `🎤 ${said}`.slice(0, 140) }).eq("id", conv.id);
+          }
+        }
       }
     } catch (e) {
       console.error("media download failed", e);
