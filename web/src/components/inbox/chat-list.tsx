@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMe } from "@/components/shell/me-context";
 import { Avatar } from "@/components/ui/misc";
 import type { Directory } from "@/lib/directory";
@@ -7,6 +7,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { NOT_CUSTOMER, STAGES, type Conversation } from "@/lib/types";
 import { MobileBell } from "@/components/shell/app-shell";
 import { PhoneSetup } from "@/components/shell/phone-setup";
+import { ChatRowV2 } from "./chat-row-v2";
 import { isUnread, loadReads, markRead, markUnread, noteAutoOpened, previewSender, useReads, wasAutoOpened } from "@/lib/reads";
 import { plainWa } from "@/lib/wa-format";
 import { labelStyle, cn, timeAgo, waitLabel } from "@/lib/utils";
@@ -16,6 +17,8 @@ export type InboxTab = "mine" | "team" | "needs" | "bot" | "unassigned" | "all" 
 const TABS: { key: InboxTab; label: string }[] = [
   { key: "mine", label: "Mine" }, { key: "needs", label: "Needs staff" }, { key: "bot", label: "Bot" }, { key: "all", label: "All" }, { key: "others", label: "Not customers" },
 ];
+
+const V2_TABS = (["all", "needs", "mine", "bot", "others"] as const).map((k) => TABS.find((t) => t.key === k)!);
 
 export interface ListFilters { channel: string; label: string; stage: string; agent: string; q: string; showClosed: boolean; scope: "" | "team" | "unassigned" }
 
@@ -62,6 +65,8 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
   // "Unread" narrows whatever tab is open to chats with a customer message this person has not opened yet.
   const [unreadOnly, setUnreadOnly] = useState(false);
   // The one row slid open on a phone to show its Read / Unread button.
+  const v2 = !!me.new_design;
+  const [showFilters, setShowFilters] = useState(false);
   const [swiped, setSwiped] = useState<string | null>(null);
   useEffect(() => { loadReads(me.member_id); }, [me.member_id]);
   const cache = useRef(new Map<string, Row[]>());
@@ -146,10 +151,15 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
   const unreadOf = (r: Row) => r.status !== "closed" && isUnread(reads.get(r.id), r.last_inbound_at) && (selected !== r.id || wasAutoOpened(r.id));
   const unreadCount = rows.filter(unreadOf).length;
   const shownRows = unreadOnly ? rows.filter((r) => unreadOf(r) || r.id === selected) : rows;
+  const filtersOn = [f.label, f.stage, f.agent, f.scope, f.showClosed ? "1" : "", v2 && unreadOnly ? "1" : ""].filter(Boolean).length;
+  // New design: chats that need staff sit in their own group on top; a search is one plain list.
+  const groups = v2 && !f.q.trim() && tab !== "needs"
+    ? [{ title: "Needs staff", late: true, rows: shownRows.filter((r) => r.needs_staff) }, { title: tab === "others" ? "Not customers" : "Other chats", late: false, rows: shownRows.filter((r) => !r.needs_staff) }].filter((g) => g.rows.length)
+    : [{ title: "", late: false, rows: shownRows }];
   return (
     <section aria-label="Chat list" className="flex h-full min-h-0 flex-col border-r border-line bg-white">
-      <div className="flex flex-col gap-3 border-b border-line p-4">
-        <div className="flex items-center justify-between gap-2">
+      <div className={cn("flex flex-col gap-3 border-b border-line", v2 ? "px-4 pt-4" : "p-4")}>
+        <div className={cn("flex items-center justify-between gap-2", v2 && dir.channels.length <= 1 && "md:hidden")}>
           <h1 className="text-xl font-bold"><span className="md:hidden">Chats</span><span className="hidden md:inline">Inbox</span></h1>
           <span className="ml-auto md:hidden"><MobileBell /></span>
           {/* Only worth showing when there is more than one WhatsApp number to choose from. */}
@@ -165,13 +175,28 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
           ) : null}
         </div>
         <label htmlFor="q" className="sr-only">Search chats</label>
-        <input id="q" type="search" placeholder="Search name or number" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })}
-          className="h-10 rounded-lg border border-input px-3 text-sm" />
+        <div className="flex gap-2">
+          <input id="q" type="search" placeholder="Search name or number" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })}
+            className={cn("h-10 min-w-0 flex-1 text-sm", v2 ? "rounded-[10px] bg-chip px-3.5 outline-none focus:ring-2 focus:ring-brand" : "rounded-lg border border-input px-3")} />
+          {v2 ? (
+            <button type="button" onClick={() => setShowFilters((o) => !o)} aria-expanded={showFilters} aria-label={filtersOn ? `Filters, ${filtersOn} on` : "Filters"} title="Filters"
+              className={cn("relative flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px]", showFilters || filtersOn ? "bg-brand-soft text-brand-darker" : "bg-chip text-body")}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M4 7h16M7 12h10M10 17h4" /></svg>
+              {filtersOn ? <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1 text-[11px] font-bold text-white">{filtersOn}</span> : null}
+            </button>
+          ) : null}
+        </div>
         {f.q.trim() ? <p className="text-xs text-muted">Searching all chats, closed ones too.</p> : null}
-        <div role="tablist" aria-label="Filter chats" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:gap-1 md:px-0">
-          {TABS.filter((t) => t.key !== "others" || counts.others || tab === "others").map((t) => {
+        <div role="tablist" aria-label="Filter chats" className={cn("-mx-4 flex overflow-x-auto px-4 [scrollbar-width:none]", v2 ? "gap-5" : "gap-1.5 md:mx-0 md:gap-1 md:px-0")}>
+          {(v2 ? V2_TABS : TABS).filter((t) => t.key !== "others" || (v2 ? tab === "others" : counts.others || tab === "others")).map((t) => {
             const on = tab === t.key;
             const warn = t.key === "needs", late = warn && !!counts.needs;
+            if (v2) return (
+              <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => setTab(t.key)}
+                className={cn("h-11 shrink-0 whitespace-nowrap border-b-[3px] text-sm font-semibold md:h-10", on ? "border-brand text-brand-darker" : "border-transparent text-muted hover:text-ink", late && "text-danger", late && on && "border-danger")}>
+                {t.label}{late ? ` ${counts.needs}` : ""}
+              </button>
+            );
             return (
               <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => setTab(t.key)}
                 className={cn("h-9 shrink-0 whitespace-nowrap rounded-full border px-3.5 text-[13px] md:h-8 md:px-2.5",
@@ -184,8 +209,8 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
             );
           })}
         </div>
-        <div className="flex items-start justify-between gap-3">
-        <details className="min-w-0 flex-1 text-[13px]">
+        {v2 && !showFilters ? null : <div className={cn("flex items-start justify-between gap-3", v2 && "flex-col pb-3")}>
+        <details open={v2 || undefined} className={cn("min-w-0 flex-1 text-[13px]", v2 && "w-full [&>summary]:hidden")}>
           <summary className="cursor-pointer font-semibold text-muted">Filters{[f.label, f.stage, f.agent, f.scope, f.showClosed ? "1" : ""].filter(Boolean).length ? ` (${[f.label, f.stage, f.agent, f.scope, f.showClosed ? "1" : ""].filter(Boolean).length} on)` : ""}</summary>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <select aria-label="Label" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} className="h-9 rounded-lg border border-input px-2">
@@ -204,20 +229,24 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
               <option value="">Any team</option><option value="team">My team only</option><option value="unassigned">Unassigned only</option>
             </select>
             <label className="flex items-center gap-2"><input type="checkbox" checked={f.showClosed} onChange={(e) => setF({ ...f, showClosed: e.target.checked })} /> Show closed</label>
+            {v2 ? <label className="flex items-center gap-2"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} /> Unread only</label> : null}
+            {v2 && counts.others ? <button type="button" onClick={() => { setTab(tab === "others" ? "all" : "others"); setShowFilters(false); }} className="col-span-2 h-9 rounded-lg bg-chip text-[13px] font-semibold text-body">{tab === "others" ? "Back to customers" : `Not customers (${counts.others})`}</button> : null}
           </div>
         </details>
-          {unreadCount || unreadOnly ? (
+          {!v2 && (unreadCount || unreadOnly) ? (
             <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(!unreadOnly)}
               className={cn("inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold", unreadOnly ? "border-brand bg-brand-soft text-brand-darker" : "border-input bg-white text-body")}>
               <span aria-hidden className="h-2 w-2 rounded-full bg-whatsapp" />Unread{unreadCount ? ` ${unreadCount}` : ""}
             </button>
           ) : null}
-        </div>
+        </div>}
       </div>
       <PhoneSetup />
       <ul className="min-h-0 flex-1 overflow-y-auto" aria-label="Chats">
         {shownRows.length === 0 ? <li className="p-6 text-center text-sm text-muted">{unreadOnly ? "Nothing unread here. You have opened every chat in this tab." : "No chats here."}</li> : null}
-        {shownRows.map((r) => {
+        {groups.map((g) => <Fragment key={g.title}>
+        {g.title ? <li className={cn("flex justify-between px-4 pb-1 pt-3.5 text-xs font-bold", g.late ? "text-danger" : "text-muted")}><span>{g.title}</span><span>{g.rows.length}</span></li> : null}
+        {g.rows.map((r) => {
           const owner = r.holder_type === "staff" ? dir.member(r.holder_member_id)?.display_name : r.holder_type === "ai" ? `${dir.agent(r.agent_id)?.name ?? "AI"} (AI)` : null;
           const temp = r.conversation_labels.map((l) => labelsById.get(l.label_id)).find((l) => l?.group === "temperature");
           const waitMin = r.needs_staff_since ? Math.floor((now - Date.parse(r.needs_staff_since)) / 60000) : 0;
@@ -235,7 +264,10 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
               action={<button type="button" onClick={toggleRead} className="flex h-full w-24 flex-col items-center justify-center gap-1 bg-brand text-xs font-semibold text-white">
                 <span aria-hidden className={cn("h-3 w-3 rounded-full", unread ? "border-2 border-white" : "bg-white")} />{unread ? "Read" : "Unread"}</button>}
               hoverAction={<button type="button" onClick={toggleRead} title={unread ? "Mark as read" : "Mark as unread"} className="rounded-full border border-input bg-white px-2 py-0.5 text-[11px] font-semibold text-body shadow-sm hover:bg-panel">{unread ? "Mark read" : "Mark unread"}</button>}>
-              <button type="button" onClick={() => { if (selected === r.id) window.dispatchEvent(new CustomEvent("mtb:engage", { detail: r.id })); onSelect(r.id); }} aria-current={selected === r.id ? "true" : undefined}
+              {v2 ? <ChatRowV2 r={r} dir={dir} temp={temp} now={now} unread={unread} waitedMin={waitedMin} active={selected === r.id} from={from}
+                preview={plainWa(r.last_message_preview?.replace(/^\*[^*\n]+\*\n/, "") ?? "")}
+                onClick={() => { if (selected === r.id) window.dispatchEvent(new CustomEvent("mtb:engage", { detail: r.id })); onSelect(r.id); }} />
+              : <button type="button" onClick={() => { if (selected === r.id) window.dispatchEvent(new CustomEvent("mtb:engage", { detail: r.id })); onSelect(r.id); }} aria-current={selected === r.id ? "true" : undefined}
                 className={cn("flex min-h-16 w-full gap-3 border-b border-line bg-white px-4 py-3 text-left hover:bg-panel", r.needs_staff && "border-l-4 border-l-danger pl-3", selected === r.id && "bg-brand-tint hover:bg-brand-tint")}>
                 <Avatar name={r.contact.name ?? r.contact.wa_id} light />
                 <span className="min-w-0 flex-1">
@@ -257,10 +289,10 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
                     {r.team_id ? <span className="rounded bg-chip px-1.5 py-0.5 text-[11px] font-medium text-body">{dir.team(r.team_id)?.name}</span> : null}
                   </span>
                 </span>
-              </button>
+              </button>}
             </SwipeRow>
           );
-        })}
+        })}</Fragment>)}
       </ul>
     </section>
   );

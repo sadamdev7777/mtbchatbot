@@ -149,6 +149,13 @@ export const TOOL_DEFS: ToolDef[] = [
       note: { type: "string", description: "Ages or anything else the customer said, e.g. 'anak 5 tahun berkatil, bayi 1 tahun 5 bulan'" },
     } },
   },
+  {
+    name: "set_trip_date", strict: true,
+    description: "Record the ONE departure date the customer has chosen or is clearly deciding on, so staff see the trip, the date and the total beside the chat. Call it when they pick a date and again when they change it. Not for a list of dates you only showed. Never mention it to the customer.",
+    input_schema: { type: "object", additionalProperties: false, required: ["group_id"], properties: {
+      group_id: nullable("string", "group_id of that date from search_products; null when the customer drops the date they had chosen"),
+    } },
+  },
 ];
 
 export interface Effects {
@@ -208,6 +215,19 @@ export function totalFor(t: Partial<Travellers> | null | undefined, p: { price_a
   return sum;
 }
 
+export interface TripRow { group_id: string; package: string | null; start_date: string; end_date: string; airline: string | null; available: number;
+  price_adult: number; price_adult_normal?: number; price_child_with_bed: number | null; price_child_no_bed: number | null; price_infant: number | null }
+
+/** The chosen date as staff see it beside the chat: its prices, the total for the travellers, and when that was read. */
+export function tripRecord(row: TripRow, party: Partial<Travellers> | null | undefined, checkedAt = new Date().toISOString()) {
+  return {
+    group_id: row.group_id, package: row.package, start_date: row.start_date, end_date: row.end_date, airline: row.airline, available: row.available,
+    price_adult: row.price_adult, ...(row.price_adult_normal ? { price_adult_normal: row.price_adult_normal } : {}),
+    price_child_with_bed: row.price_child_with_bed, price_child_no_bed: row.price_child_no_bed, price_infant: row.price_infant,
+    total: totalFor(party, row), checked_at: checkedAt,
+  };
+}
+
 /** The name a customer should see: "33. CHINA - GUILIN & YANGSHUO 2027" → "Guilin & Yangshuo". */
 export function customerPackageName(name: string | null | undefined): string {
   let t = String(name ?? "").replace(/^\s*\d+(\.\d+)?\s*[.)-]?\s*/, "");
@@ -241,6 +261,24 @@ async function discountToday(companyId: string): Promise<Discount | null> {
 }
 const discountNote = (d: Discount | null) => d ? { discount_note: `price_adult is what an adult pays, discount already taken off; price_adult_normal is the normal price. Until ${d.until}, adults only: child, infant and single-room prices have no discount. Never subtract again.` } : {};
 
+/** Keeps the chosen date (from this turn's search, else looked up) with the chat. */
+async function rememberTrip(ctx: ToolContext, groupId: string) {
+  const e = ctx.effects;
+  const party = (e.keyDetails.travellers ?? ctx.conversation.key_details?.travellers) as Travellers | undefined;
+  let row = (e.seatData as { rows?: TripRow[] } | undefined)?.rows?.find((x) => x.group_id === groupId);
+  if (!row) {
+    const ids = [...new Set([...((e.keyDetails.product_ids ?? []) as string[]), ...((ctx.conversation.key_details?.product_ids ?? []) as string[]), ...ctx.agent.travelboost_product_ids])];
+    if (!ids.length) return null;
+    const x = (await ctx.tb.searchProducts({ destination: "", product_ids: ids, pax: 1, limit: 400 }).catch(() => null))?.rows.find((r) => r.group_id === groupId);
+    if (!x) return null;
+    row = { group_id: x.group_id, package: customerPackageName(x.product_name), start_date: x.start_date, end_date: x.end_date, airline: x.airline ?? null, available: x.available,
+      ...adultPrice(x.price_adult, x.product_name, await discountToday(ctx.companyId)), price_child_with_bed: x.price_child, price_child_no_bed: x.price_child_no_bed ?? null, price_infant: x.price_infant };
+  }
+  const trip = tripRecord(row, party);
+  e.keyDetails.trip = trip;
+  return trip;
+}
+
 export async function executeTool(name: string, input: any, ctx: ToolContext): Promise<unknown> {
   const started = Date.now();
   const e = ctx.effects;
@@ -265,6 +303,12 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       e.keyDetails = { ...e.keyDetails, month: input.month, pax, ...(otherId ? {} : { destination: ctx.agent.destination }),
         asked_group_ids: [...new Set([...((e.keyDetails.asked_group_ids as string[] | undefined) ?? []), ...rows.map((x) => x.group_id)])],
         product_ids: [...new Set([...((e.keyDetails.product_ids as string[] | undefined) ?? []), ...rows.map((x) => x.product_id)])] };
+      // The package this chat is about, by name (the general assistant has no package of its own).
+      if (rows.length && rows.every((x) => x.product_id === rows[0].product_id) && (!otherId || !ctx.agent.travelboost_product_ids.length)) e.keyDetails.package = rows[0].package;
+      // The date they had already chosen came up again: its price and seats are fresh now.
+      const chosen = (e.keyDetails.trip ?? ctx.conversation.key_details?.trip) as { group_id?: string } | null | undefined;
+      const again = chosen && rows.find((x) => x.group_id === chosen.group_id);
+      if (again) e.keyDetails.trip = tripRecord(again, party);
       break;
     }
     case "package_prices": {
@@ -321,6 +365,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
           lead_phone: normalizePhone(input.lead_phone || ctx.contact.wa_id), lead_email: input.lead_email ?? null,
         });
         e.lockLink = { url: link.url, expires_at: link.expires_at, group_id: input.group_id };
+        await rememberTrip(ctx, String(input.group_id));
         e.labels.push({ group: "temperature", name: "HOT", reason: "Asked to lock seats" });
         out = link.kind === "booking_page"
           ? { url: link.url, kind: "booking_page", note: "This is the booking form for this date. Seats are NOT held yet. Ask the customer to fill in the form at this link to book the seats; staff will then confirm and send the deposit details. Do not say the seats are locked." }
@@ -393,8 +438,17 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       const t = { adults: n(input.adults), children_with_bed: n(input.children_with_bed), children_no_bed: n(input.children_no_bed), children_bed_unknown: n(input.children_bed_unknown), infants: n(input.infants), note: String(input.note ?? "").slice(0, 200) };
       const seats = t.adults + t.children_with_bed + t.children_no_bed + t.children_bed_unknown + t.infants;
       e.keyDetails = { ...e.keyDetails, travellers: t, pax: seats };
+      const trip = (e.keyDetails.trip ?? ctx.conversation.key_details?.trip) as (TripRow & { checked_at?: string }) | null | undefined;
+      if (trip?.group_id) e.keyDetails.trip = tripRecord(trip, t, trip.checked_at);
       out = { ok: true, travellers: t, total_people: seats };
       summary = `set_travellers · ${travellersLabel(t)}`;
+      break;
+    }
+    case "set_trip_date": {
+      if (!input.group_id) { e.keyDetails.trip = null; out = { ok: true }; summary = "set_trip_date · none"; break; }
+      const r = await rememberTrip(ctx, String(input.group_id));
+      out = r ? { ok: true } : { ok: false, note: "This date was not found. Use a group_id from search_products." };
+      summary = `set_trip_date · ${r ? `${r.package ?? ""} ${r.start_date}` : "not found"}`;
       break;
     }
     case "send_itinerary_pdf": {
