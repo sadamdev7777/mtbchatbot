@@ -1,6 +1,7 @@
 import { decayTemperature, type Temperature } from "../core/rules.ts";
 import { isWithinOfficeHours, type OfficeHours } from "../core/time.ts";
 import { db } from "../db.ts";
+import { needsAnswer } from "../core/quiet.ts";
 
 async function rules(companyId: string) {
   const { data } = await db().from("automation_rules").select("key, enabled, config").eq("company_id", companyId);
@@ -184,6 +185,10 @@ export async function runBotTakeback(now = new Date()) {
       if (c.staff_typing_until && c.staff_typing_until > now.toISOString()) continue;
       const { data: waiting } = await db().rpc("customer_waiting", { p_conv: c.id });
       if (!waiting) continue;
+      // The customer only said "ok" or 👍 to the staff member: there is nothing for the bot to add.
+      const { data: lately } = await db().from("messages").select("direction, type, body, meta").eq("conversation_id", c.id).eq("is_internal_note", false)
+        .not("type", "in", "(event,tool,note)").order("created_at", { ascending: false }).limit(25);
+      if (!needsAnswer((lately ?? []).reverse())) continue;
       const { data: done } = await db().from("conversations")
         .update({ holder_type: "ai", holder_member_id: null, holder_since: now.toISOString(), ai_pending_since: new Date(now.getTime() - 60000).toISOString() })
         .eq("id", c.id).eq("holder_type", "staff").select("id");

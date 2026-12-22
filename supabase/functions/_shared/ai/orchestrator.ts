@@ -12,6 +12,7 @@ import { scheduleCloseSaleFollowups } from "./lifecycle.ts";
 import { type ChatModel, jsonOf, modelFor, textOf } from "./model.ts";
 import type { TranscriptMessage } from "./prompt.ts";
 import { attachImages } from "./images.ts";
+import { needsAnswer, repeatsEarlier, withoutRepeats } from "../core/quiet.ts";
 
 export const DEFAULT_MODELS = { router: "claude-haiku-5-5", chat: "claude-sonnet-5-5", night: "claude-opus-5-5", judge: "claude-haiku-5-5" };
 
@@ -212,7 +213,7 @@ async function agentForForm(companyId: string, form: EnquiryForm, tester: boolea
 }
 
 type RunResult = { decision: string; reason?: string; run_id?: string };
-type RunOpts = { claim?: boolean; depth?: number; lease?: { token: string; started: string }; /** Staff asked for a draft: write one, send nothing. */ forceDraft?: boolean };
+type RunOpts = { claim?: boolean; depth?: number; lease?: { token: string; started: string }; /** Staff asked for a draft: write one, send nothing. */ forceDraft?: boolean; /** The previous run was cut off halfway: finish the answer even if the customer only said "ok". */ cutOff?: boolean };
 const LEASE_MS = 150_000;
 
 /**
@@ -238,7 +239,7 @@ export async function processConversation(conversationId: string, opts: RunOpts 
   try {
     let res: RunResult = { decision: "none" };
     for (let round = 0; round < 3; round++) {
-      res = await runConversation(conversationId, { depth: opts.depth, lease });
+      res = await runConversation(conversationId, { depth: opts.depth, lease, cutOff: res.decision === "discarded" });
       const { count } = await db().from("messages").select("id", { count: "exact", head: true }).eq("conversation_id", conversationId).eq("direction", "in").gt("created_at", lease.started);
       if (!count || !(await hold())) break;
       await sleep(1500); // the customer may still be typing a second line
@@ -264,6 +265,15 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
       return { decision: "none", reason: "customer_auto_reply" };
     }
   }
+  // Nothing to answer: a 👍, a sticker or "ok" after we already said goodbye. Answering those is how the bot repeated itself.
+  const { data: lately } = await db().from("messages").select("direction, type, body, meta, sender_type, created_at").eq("conversation_id", conversationId).eq("is_internal_note", false)
+    .not("type", "in", "(event,tool,note)").order("created_at", { ascending: false }).limit(25);
+  if (!opts.forceDraft && !opts.cutOff && !needsAnswer([...(lately ?? [])].reverse())) {
+    await db().from("conversations").update({ status: "waiting_customer" }).eq("id", conversationId).eq("status", "open").eq("needs_staff", false);
+    return { decision: "none", reason: "no_answer_needed" };
+  }
+  // What the bot said in the last hours, so a reply never repeats it word for word.
+  const said = (lately ?? []).filter((m) => m.direction === "out" && m.sender_type === "ai" && m.body && Date.parse(m.created_at) > Date.now() - 6 * 3600_000).slice(0, 8).map((m) => m.body as string);
   const company = conv.company;
   const tester = isTester(company.settings, conv.contact?.wa_id);
   // A new enquiry form starts a new enquiry: it goes to the agent of that package, and what the chat
@@ -318,6 +328,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   const early: { ids: string[]; stopped: string | null } = { ids: [], stopped: null };
   const onPart = mode !== "auto" ? undefined : async (body: string) => {
     if (early.stopped) return;
+    if (repeatsEarlier(body, said)) return; // decided at the end: sent only if there is nothing else to say
     const check = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: runStartedAt, p_agent: agent.id })).data as string;
     if (check !== "ok") { early.stopped = check; return; }
     const r = await sendReply({ conversation_id: conv.id, kind: "text", body, sender_type: "ai", agent_id: agent.id, purpose: "reply" });
@@ -372,7 +383,8 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
     return finish("discarded", early.ids.length ? `stopped_after_${early.ids.length}_messages:${early.stopped}` : early.stopped);
   }
   // Messages already sent while the model was writing are not sent again.
-  const rest = turn.replies.slice(early.ids.length ? turn.streamed : 0);
+  const left = turn.replies.slice(early.ids.length ? turn.streamed : 0);
+  const rest = early.ids.length ? left.filter((p) => !repeatsEarlier(p, said)) : withoutRepeats(left, said);
   let sentCount = early.ids.length;
   for (const body of rest) {
     const check = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: runStartedAt, p_agent: agent.id })).data as string;
