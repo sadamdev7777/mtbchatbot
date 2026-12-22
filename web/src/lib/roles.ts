@@ -8,6 +8,8 @@ export interface Me {
   email: string;
   company_name: string;
   team_ids: string[];
+  /** This person sees the new inbox design. */
+  new_design?: boolean;
 }
 
 export const ROLE_LABEL: Record<Role, string> = {
