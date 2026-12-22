@@ -159,14 +159,14 @@ export async function runTemperatureDecay(now = new Date()) {
  *  give it back to the chat's AI agent, which answers the waiting message. */
 export async function runBotTakeback(now = new Date()) {
   let returned = 0;
-  const { data: companies } = await db().from("companies").select("id");
+  const { data: companies } = await db().from("companies").select("id, office_hours, timezone");
   for (const co of companies ?? []) {
     const r = (await rules(co.id)).get("bot_takeback");
     if (!r?.enabled) continue;
-    const mins = Math.max(1, Number(r.config?.minutes ?? 15));
+    const mins = Math.max(1, Number(r.config?.minutes ?? 60));
     const cutoff = new Date(now.getTime() - mins * 60000).toISOString();
     const { data: convs } = await db().from("conversations")
-      .select("id, last_inbound_at, last_staff_reply_at, staff_typing_until, needs_staff, holder_since")
+      .select("id, last_inbound_at, last_staff_reply_at, staff_typing_until, needs_staff, holder_since, holder_member_id")
       .eq("company_id", co.id).eq("holder_type", "staff").neq("status", "closed").is("not_customer", null).not("agent_id", "is", null)
       .lt("last_inbound_at", cutoff);
     for (const c of convs ?? []) {
@@ -183,6 +183,14 @@ export async function runBotTakeback(now = new Date()) {
       const { data: lately } = await db().from("messages").select("direction, type, body, meta").eq("conversation_id", c.id).eq("is_internal_note", false)
         .not("type", "in", "(event,tool,note)").order("created_at", { ascending: false }).limit(25);
       if (!needsAnswer((lately ?? []).reverse())) continue;
+      // A person is in the middle of this conversation (they replied in the last 12 hours) and the office is open: the
+      // bot does not step in. The chat goes to the top of Needs staff instead, and everybody is alerted if it stays there.
+      const talking = !!c.last_staff_reply_at && Date.parse(c.last_staff_reply_at) > now.getTime() - 12 * 3600_000;
+      if (talking && isWithinOfficeHours(now, co.office_hours as OfficeHours, co.timezone)) {
+        const { data: who } = await db().from("members").select("display_name").eq("id", c.holder_member_id).maybeSingle();
+        await db().rpc("set_needs_staff", { p_conv: c.id, p_reason: `Customer has waited ${mins} minutes for ${who?.display_name ?? "the staff member"} to reply` });
+        continue;
+      }
       const { data: done } = await db().from("conversations")
         .update({ holder_type: "ai", holder_member_id: null, holder_since: now.toISOString(), ai_pending_since: new Date(now.getTime() - 60000).toISOString() })
         .eq("id", c.id).eq("holder_type", "staff").select("id");
