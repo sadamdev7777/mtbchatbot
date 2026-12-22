@@ -11,12 +11,17 @@ const FINE = /\b(borang|bayar\w*|deposit|invo\w*|resit|selepas|setelah|tour lead
 // The rest of such a promise, without the word "staf": "Mereka akan hubungi cik", "Farah akan balas", "Kalau tiada yang respon, maklumkan semula".
 const SOMEONE = /\bakan (segera |terus )?(balas|membalas|reply|hubungi|menghubungi)\b|\b(mereka|rakan saya) akan\b|\b(dah|sudah|telah) (saya |kami )?(serahkan|sampaikan|maklumkan|minta)\b.*\b(staf|staff|pasukan|team)\b|\b(staf|staff|pasukan)\b.*\bsedang (semak|menyemak)\b/i;
 const CHASE = /\b(kalau|jika|jikalau)\b.*\b(tiada|tak ada|belum|lama|l+ambat)\b.*\b(respons?|balas\w*|dibalas|membalas|menghubungi|hubungi|menyambut)\b/i;
+// The model reporting on its own work instead of talking to the customer.
+const NOTE = /\b(i'?ve|i have|i'?ll|i will|i am|i'm) (left|leaving|marked|handed|handing|alerted|passed|passing|flagged|notified|not )|\bthe (sender|customer)\b|\bhanded (over|to)\b|\bno (reply|message|response) (is |was )?(needed|sent|written|to send)|\btiada (mesej|balasan) (dihantar|untuk dihantar|kepada)/i;
 const CONDITION = /^\s*(kalau|jika|bila|apabila|lepas tu|nanti)\b/i;
 
 const isHandoverTalk = (s: string) => SOMEONE.test(s) || CHASE.test(s) || (WHO.test(s) && WILL.test(s) && DO.test(s) && !FINE.test(s));
 
 /** The message without its "staff will answer you" sentences ("" when nothing else was in it), and whether it promised that somebody will. */
 export function hideHandover(text: string): { text: string; promised: boolean } {
+  // Asked "are you a bot?", it says so and may offer a person: that answer goes out whole.
+  if (/\bAI\b/.test(text)) return { text: text.trim(), promised: false };
+  if (NOTE.test(text.replace(/’/g, "'"))) return { text: "", promised: false };
   let promised = false;
   const out = text.split("\n").map((line) => {
     const kept = line.split(/(?<=[.!?])\s+/).filter((s) => {

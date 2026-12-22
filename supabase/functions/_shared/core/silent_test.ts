@@ -20,10 +20,17 @@ Deno.test("the answer itself stays", () => {
   assertEquals(withoutHandoverTalk("Harga dewasa RM1,649 seorang untuk 12 Mac. Staf kami akan semak promosi tu ya."), "Harga dewasa RM1,649 seorang untuk 12 Mac.");
   for (const s of [
     "Lepas cik isi borang, staf akan sahkan seat dan hantar maklumat deposit.",
-    "Saya pembantu AI Muslimtravelbug. Kalau cik nak bercakap dengan staf, boleh juga ya, saya AI boleh minta staf bantu.",
+    "Saya pembantu AI Muslimtravelbug. Kalau cik mahu bercakap dengan staf, saya boleh sambungkan.",
     "Semua pakej ada tour leader dari MTB.\n\nBerapa orang yang akan pergi ya cik?",
     "Boleh datang terus ke pejabat, sentiasa ada staf dalam waktu pejabat.",
   ]) assertEquals(withoutHandoverTalk(s), s);
+});
+
+Deno.test("the bot's notes to itself are not sent", () => {
+  for (const s of [
+    "I've left this chat without a reply. The sender is a Vietnam DMC offering hotel and transport rates to MTB.",
+    "I’ve handed this to the China team.", "No message sent.", "(Tiada mesej dihantar kepada pelanggan.)",
+  ]) assertEquals(hideHandover(s).text, "");
 });
 
 Deno.test("a promise means staff must be told; a condition does not", () => {
