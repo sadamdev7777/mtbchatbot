@@ -10,6 +10,7 @@ import { cn, fmtDate, waitLabel, waitTone } from "@/lib/utils";
 import { AssignDialog } from "./assign-dialog";
 import { Composer } from "./composer";
 import { CustomerPanel } from "./customer-panel";
+import { CustomerPanelV2 } from "./customer-panel-v2";
 import { ShareChatDialog } from "./share-chat";
 import { belongsToHandover, HandoverCard, isHandover, MessageBubble } from "./message-bubble";
 import { useNotifications } from "@/components/shell/notifications-provider";
@@ -69,6 +70,9 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   const [assignOpen, setAssignOpen] = useState(false);
   const [whoOpen, setWhoOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
+  const v2 = !!me.new_design;
+  const deskMenu = useRef<HTMLDetailsElement>(null);
+  const deskDo = (fn: () => void) => { if (deskMenu.current) deskMenu.current.open = false; fn(); };
   // "Teach" on a reply: the lesson form opens with the customer's message and that reply filled in.
   const [teach, setTeach] = useState<Message | null>(null);
   const canTeach = ["owner", "admin", "team_lead"].includes(me.role) && dir.agents.length > 0;
@@ -237,9 +241,38 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
                 : `${holderName} owns this chat`}</p>
               <Button variant={conv.needs_staff ? "warn" : "secondary"} size="sm" className="h-9 shrink-0 px-3 text-sm" onClick={() => act("rpc_take_over", { p_conv: conv.id })}>Take over</Button>
             </div>
-          ) : conv.holder_type === "staff" && agent ? <p className="border-t border-[#A6D8CB] bg-brand-soft px-3 py-2 text-[13px] text-brand-darker">You own this chat. {agent.name} prepares drafts.</p> : null}
+          ) : conv.holder_type === "staff" && agent ? <div className="flex items-center gap-2 border-t border-[#A6D8CB] bg-brand-soft px-3 py-1.5 text-[13px] text-brand-darker"><p className="min-w-0 flex-1">You own this chat. {agent.name} prepares drafts.</p>{v2 ? <button type="button" onClick={() => act("rpc_return_to_bot", { p_conv: conv.id })} className="h-9 shrink-0 rounded-lg bg-white px-3 text-sm font-semibold">Return to bot</button> : null}</div> : null}
         </header>
-        <header className="hidden flex-wrap items-center justify-between gap-3 border-b border-line bg-white px-4 py-3 md:flex md:px-5">
+        {v2 ? (
+          <header className="hidden items-center gap-2 border-b border-line bg-white px-5 py-3 md:flex">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-base font-bold">{contact.name ?? `+${contact.wa_id}`}</p>
+              {conv.needs_staff
+                ? <p className="truncate text-[13px] text-danger"><strong>Waiting for staff {waitLabel(conv.needs_staff_since, now)}</strong>{conv.needs_staff_reason ? ` · ${conv.needs_staff_reason}` : ""}</p>
+                : <p className="truncate text-[13px] text-muted">{iHold ? "You are answering. The bot only prepares drafts." : heldByOther ? `${holderName} is answering` : conv.holder_type === "ai" ? `${agent?.name ?? "The bot"} is answering` : "Nobody is answering"}{viewers.length ? ` · ${viewers.map((v) => v.name).join(", ")} viewing` : ""}</p>}
+            </div>
+            {conv.holder_type !== "staff" || heldByOther ? <Button className="shrink-0" onClick={() => act("rpc_take_over", { p_conv: conv.id })}>Take over</Button> : null}
+            {conv.agent_id && (iHold || conv.holder_type === "none") ? <Button variant="secondary" className="shrink-0" onClick={() => act("rpc_return_to_bot", { p_conv: conv.id })}>Return to bot</Button> : null}
+            <button type="button" aria-label="Search in this chat" title="Search in this chat" onClick={() => setFind(find === null ? "" : null)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-chip text-body hover:bg-line">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.500-3.500" /></svg>
+            </button>
+            <button type="button" aria-label="Customer profile" title="Customer profile" onClick={() => setPanelOpen((o) => !o)} aria-expanded={panelOpen} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-chip text-body hover:bg-line xl:hidden">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
+            </button>
+            <details ref={deskMenu} className="relative shrink-0" onKeyDown={(e) => { if (e.key === "Escape" && deskMenu.current) deskMenu.current.open = false; }}
+              onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false; }}>
+              <summary aria-label="More actions" title="More actions" className="flex h-10 w-10 cursor-pointer list-none items-center justify-center rounded-lg bg-chip text-lg font-bold text-body hover:bg-line [&::-webkit-details-marker]:hidden">⋯</summary>
+              <div className="absolute right-0 top-11 z-30 flex w-52 flex-col rounded-xl border border-line bg-white py-1 text-sm shadow-xl">
+                {[
+                  { t: "Assign to someone", fn: () => setAssignOpen(true) },
+                  ...(me.role !== "accounts" ? [{ t: "Share this chat", fn: () => setShareOpen(true) }, { t: conv.not_customer ? "Change type" : "Not a customer", fn: () => setWhoOpen(true) }] : []),
+                  conv.status === "closed" ? { t: "Reopen chat", fn: () => { act("rpc_reopen", { p_conv: conv.id }); } } : { t: "Close chat", fn: () => { act("rpc_close", { p_conv: conv.id }); } },
+                ].map((x) => <button key={x.t} type="button" onClick={() => deskDo(x.fn)} className="min-h-10 px-4 text-left hover:bg-panel">{x.t}</button>)}
+              </div>
+            </details>
+          </header>
+        ) : null}
+        <header className={cn("hidden flex-wrap items-center justify-between gap-3 border-b border-line bg-white px-4 py-3 md:px-5", !v2 && "md:flex")}>
           <div className="flex min-w-0 items-center gap-2">
             <div className="min-w-0">
               <p className="truncate text-base font-bold">{contact.name ?? `+${contact.wa_id}`}</p>
@@ -269,7 +302,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
           </div>
         </header>
 
-        {conv.needs_staff && !iHold ? (
+        {v2 ? null : conv.needs_staff && !iHold ? (
           <div role="status" className={cn("hidden items-center gap-3 border-b px-5 py-2.5 text-sm md:flex", waitTone(conv.needs_staff_since, now) === "ok" ? "border-warn-line bg-warn-soft text-warn-ink" : "border-danger/30 bg-danger-soft text-danger")}>
             <span className="min-w-0 flex-1">
               <strong>Waiting for staff {waitLabel(conv.needs_staff_since, now)}</strong>
@@ -345,7 +378,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
       {teach ? <TeachDialog m={teach} messages={messages} dir={dir} agentId={conv?.agent_id ?? null} onClose={() => setTeach(null)} /> : null}
       <div className={cn("w-80 shrink-0", panelOpen ? "fixed inset-0 z-40 w-full bg-white xl:static xl:w-80" : "hidden xl:block")}>
         {panelOpen ? <div className="flex justify-end border-b border-line p-2 xl:hidden"><Button variant="ghost" onClick={() => setPanelOpen(false)}>Close</Button></div> : null}
-        <CustomerPanel conv={conv} dir={dir} labels={labels} stageEditable />
+        {v2 ? <CustomerPanelV2 key={conv.id} conv={conv} dir={dir} labels={labels} /> : <CustomerPanel conv={conv} dir={dir} labels={labels} stageEditable />}
       </div>
 
       <TemplatePicker open={tplOpen} onClose={() => setTplOpen(false)} conversationId={conv.id} customerName={contact.name ?? "Cik"}

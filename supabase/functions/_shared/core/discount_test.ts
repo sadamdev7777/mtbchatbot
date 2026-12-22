@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { totalFor } from "../ai/tools.ts";
+import { totalFor, tripRecord } from "../ai/tools.ts";
 import { activeDiscount, adultPrice } from "./discount.ts";
 
 const S = { discount: { adult: 200, sabah: 100, until: "2026-12-31" } };
@@ -18,4 +18,10 @@ Deno.test("the total uses the prices of its own date", () => {
   assertEquals(totalFor({ adults: 2, children_with_bed: 1, children_no_bed: 0, children_bed_unknown: 0, infants: 1 }, p), 14470);
   assertEquals(totalFor({ adults: 2, children_bed_unknown: 1 }, p), null);
   assertEquals(totalFor({ adults: 2, children_no_bed: 1 }, { ...p, price_child_no_bed: null }), null);
+});
+
+Deno.test("the chosen date carries its own total", () => {
+  const row = { group_id: "1", package: "Yunnan", start_date: "2027-04-08", end_date: "2027-04-16", airline: "AirAsia", available: 20, price_adult: 4190, price_adult_normal: 4390, price_child_with_bed: 4390, price_child_no_bed: 3990, price_infant: 800 };
+  assertEquals(tripRecord(row, { adults: 2, children_with_bed: 1 }, "t").total, 12770);
+  assertEquals(tripRecord(row, null, "t").total, null);
 });

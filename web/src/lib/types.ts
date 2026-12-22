@@ -24,7 +24,11 @@ export interface Conversation {
   /** Set when this person is not a customer: the bot stays out of the chat. */
   not_customer: "supplier" | "partner" | "other" | null;
   last_inbound_at: string | null; last_message_at: string | null; last_message_preview: string | null;
-  staff_typing_until: string | null; ai_summary: string | null; key_details: { destination?: string; pax?: number | string; adults?: number; children?: number };
+  staff_typing_until: string | null; ai_summary: string | null; key_details: { destination?: string; pax?: number | string; adults?: number; children?: number; month?: string; package?: string | null;
+    travellers?: { adults: number; children_with_bed: number; children_no_bed: number; children_bed_unknown: number; infants: number; note?: string };
+    /** The date the customer chose, with the prices read at checked_at. */
+    trip?: { group_id: string; package: string | null; start_date: string; end_date: string; airline: string | null; available: number; price_adult: number; price_adult_normal?: number; total: number | null; checked_at: string } | null;
+    enquiry?: { package?: string | null; destination?: string | null; date?: string | null; date_text?: string | null; pax?: { adults?: number } | null; total?: number | null } | null; enquiry_at?: string };
   referral: { headline?: string; source_id?: string } | null; booking_ref: string | null; trip_date: string | null; created_at: string;
   contact?: Contact;
 }

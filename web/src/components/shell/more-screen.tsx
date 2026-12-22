@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AppSetupCard } from "@/components/shell/app-setup";
+import { switchDesign } from "@/components/shell/nav-rail";
 import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
 import { Avatar, Card, Stat } from "@/components/ui/misc";
@@ -57,6 +58,7 @@ export function MoreScreen() {
         {canOpen(me.role, "payments") ? <Link href="/payments" className="flex min-h-12 items-center justify-between px-4 font-semibold no-underline">Payment verification<span aria-hidden>›</span></Link> : null}
       </Card>
 
+      {me.role === "owner" ? <Button variant="secondary" className="h-12 text-[15px]" onClick={() => switchDesign(!me.new_design)}>{me.new_design ? "Back to the old design" : "Try the new design"}</Button> : null}
       <Card className="p-4 text-sm text-muted">
         <p className="font-semibold text-ink">On a computer</p>
         <p className="mt-1">The phone is for replying to customers. Open MTB Inbox on a computer for the dashboard, contacts, broadcasts, AI Team, the morning report and settings.</p>
