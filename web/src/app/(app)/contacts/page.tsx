@@ -4,7 +4,7 @@ import { PhoneContacts } from "@/components/contacts/phone-contacts";
 export const metadata = { title: "Contacts" };
 
 export default function Page() {
-  // A phone gets a short list to find someone and reach them; filters, import and bulk actions are for a computer.
+  // A phone gets a short list to find someone and reach them; import, export and bulk actions are for a computer.
   return (
     <>
       <div className="md:hidden"><PhoneContacts /></div>

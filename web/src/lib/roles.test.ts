@@ -20,9 +20,9 @@ describe("role routing", () => {
     expect(canOpen("admin", "payments")).toBe(true);
   });
 
-  it("shows 7 sidebar items plus payment verification for owner", () => {
+  it("shows 7 sidebar items plus payments for owner", () => {
     expect(navFor("owner").map((i) => i.label)).toEqual([
-      "Dashboard", "Inbox", "Contacts", "Broadcast", "AI Team", "Morning report", "Payment verification", "Settings",
+      "Dashboard", "Inbox", "Contacts", "Broadcast", "AI Team", "Morning report", "Payments", "Settings",
     ]);
     expect(navFor("admin")).toHaveLength(7);
     expect(navFor("accounts").map((i) => i.key)).toEqual(["payments", "settings"]);

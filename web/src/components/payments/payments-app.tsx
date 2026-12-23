@@ -1,12 +1,13 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { ConfirmedPayments } from "./confirmed";
 import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge, Card, CardHeader, Empty, Stat } from "@/components/ui/misc";
+import { Badge, Card, CardHeader } from "@/components/ui/misc";
 import { callFunction } from "@/lib/functions";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { cn, fmtDate, fmtTime, rm, timeAgo, ago } from "@/lib/utils";
+import { cn, fmtDate, fmtTime, rm } from "@/lib/utils";
 
 interface PV {
   id: string; booking_ref: string | null; invoice_amount: number | null; lead_guest_name: string | null; receipt_media_path: string | null;
@@ -56,36 +57,24 @@ export function PaymentsApp() {
     setMsg("");
     try {
       await callFunction("bank-email-poller", { action: "decide", verification_id: p.id, decision, note: notes[p.id] ?? "" });
-      setMsg(decision === "verify" ? `Verified ${p.booking_ref}. TravelBoost updated and the customer got an official receipt.` : decision === "ask" ? "Asked the customer for a clearer receipt." : "Rejected; the chat is flagged for staff.");
+      setMsg(decision === "verify" ? `Verified ${p.booking_ref}. The customer got an official receipt.` : decision === "ask" ? "Asked the customer for a clearer receipt." : "Rejected; the chat is flagged for staff.");
     } catch (e) { setMsg((e as Error).message); }
     setBusy("");
     load();
   }
 
-  const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
-  const autoToday = done.filter((d) => d.status === "auto_verified" && d.verified_at && Date.parse(d.verified_at) >= startOfToday.getTime()).length;
-  const waiting = rows.filter((r) => !r.bank_email && r.status === "pending").length;
-
   const cell = (ok: boolean | undefined, v: React.ReactNode) => <td className={cn("px-3 py-2", ok === false && "bg-danger-soft font-semibold text-danger")}>{v ?? "–"}</td>;
   return (
     <div className="mx-auto flex max-w-[1280px] flex-col gap-5 p-4 md:p-8">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Payment verification</h1>
-          <p className="mt-1 text-sm text-muted">{inbox?.status === "connected" ? "AI checks bank notification emails every 5 minutes and matches them with receipts in chat. Anything that doesn't fully match comes here." : "Bank email is not connected: accounts verifies every receipt here."}</p>
-        </div>
-        <p className="text-sm text-muted">{inbox?.last_synced_at ? `Bank email: last checked ${ago(inbox.last_synced_at)}` : "Bank email: not checked yet"}</p>
+      <header>
+        <h1 className="text-xl font-bold md:text-2xl">Payments</h1>
+        <p className="mt-0.5 text-[13px] text-muted md:mt-1 md:text-sm">Deposits and full payments TravelCRM has confirmed.</p>
       </header>
       {msg ? <p role="status" className="rounded-lg bg-panel px-3 py-2 text-sm">{msg}</p> : null}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Stat label="Auto-verified today" value={autoToday} />
-        <Stat label="Needs accounts review" value={rows.length} tone={rows.length ? "warn" : undefined} />
-        <Stat label="Receipt received, bank email not in yet" value={waiting} sub="normal for other banks, 1–2 working days" />
-      </div>
-      <div className="grid gap-5 lg:grid-cols-[1fr_300px]">
-        <div className="flex flex-col gap-4">
-          <h2 className="font-semibold">Needs accounts review</h2>
-          {rows.length === 0 ? <Card><Empty title="Nothing to review" /></Card> : null}
+      {/* Receipts sent in a chat only show while there are some to check. */}
+      {rows.length ? (
+        <section className="flex flex-col gap-4">
+          <div><h2 className="text-[17px] font-bold">Receipts to check ({rows.length})</h2><p className="text-[13px] text-muted">{inbox?.status === "connected" ? "These did not fully match a bank email." : "Compare the receipt with your bank before you press Verify."}</p></div>
           {rows.map((p) => {
             const c = p.match?.checks ?? {};
             const amountOk = p.receipt_amount === null || p.invoice_amount === null ? undefined : Math.abs(Number(p.receipt_amount) - Number(p.invoice_amount)) < 0.005 && (p.bank_email ? c.amount !== false : true);
@@ -123,8 +112,12 @@ export function PaymentsApp() {
               </Card>
             );
           })}
+        </section>
+      ) : null}
+      <ConfirmedPayments />
+      {done.length ? (
           <Card>
-            <CardHeader title="Last 7 days" />
+            <CardHeader title="Receipts checked in the last 7 days" />
             <ul className="divide-y divide-line">
               {done.map((d) => (
                 <li key={d.id} className="flex flex-wrap justify-between gap-2 px-5 py-2.5 text-sm">
@@ -134,14 +127,7 @@ export function PaymentsApp() {
               ))}
             </ul>
           </Card>
-        </div>
-        <aside className="flex flex-col gap-4 text-sm">
-          <Card className="p-5"><h2 className="font-semibold">When the AI verifies on its own</h2><p className="mt-1 text-muted">Everything must match. One mismatch = goes to accounts.</p>
-            <ol className="mt-2 list-decimal pl-5"><li>Amount in the bank email exactly matches the invoice</li><li>Date within 3 days of the receipt</li><li>Reference contains the booking number, or sender name matches the lead guest</li><li>Email comes from a trusted bank address</li><li>The receipt doesn&apos;t look edited</li></ol></Card>
-          <Card className="p-5"><h2 className="font-semibold">After verification</h2><p className="mt-1">TravelBoost invoice updated<br />Customer stage becomes Deposit (or Full payment)<br />Agent switches to after-sales mode<br />Customer gets an official receipt in chat</p></Card>
-          <Card className="p-5"><h2 className="font-semibold">Email source</h2><p className="mt-1">{inbox?.email ?? "Not connected"}</p><p className="text-xs text-muted">Read-only. The AI can&apos;t send or delete emails.</p></Card>
-        </aside>
-      </div>
+      ) : null}
     </div>
   );
 }
