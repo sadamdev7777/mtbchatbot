@@ -14,7 +14,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn, fmtDate } from "@/lib/utils";
 import { AgentAvatar } from "./common";
 
-const STEPS = ["Package", "Name & avatar", "Knowledge", "Test", "Approve"];
+const STEPS = ["Package", "Name & avatar", "Knowledge"];
 const COLOURS = ["#0E7C66", "#5B4BC4", "#B54708", "#175CD3", "#B42318", "#067647"];
 
 export function NewAgentWizard() {
@@ -24,7 +24,7 @@ export function NewAgentWizard() {
   const router = useRouter();
   const sb = supabaseBrowser();
   const [agentId, setAgentId] = useState<string | null>(params.get("agent"));
-  const [step, setStep] = useState(Number(params.get("step") ?? (params.get("agent") ? 2 : 0)));
+  const [step, setStep] = useState(Math.min(2, Number(params.get("step") ?? (params.get("agent") ? 2 : 0))));
   const [pkg, setPkg] = useState({ products: "", destination: "", team: "", keywords: "" });
   const [check, setCheck] = useState<{ ok: boolean; text: string } | null>(null);
   // Packages from the connected booking system (TravelCRM today), to pick from instead of typing an ID.
@@ -62,8 +62,6 @@ export function NewAgentWizard() {
   const [pastChats, setPastChats] = useState("");
   const [drafts, setDrafts] = useState<{ id: string; question: string; answer: string }[]>([]);
   const [itins, setItins] = useState<{ id: string; file_name: string | null; status: string }[]>([]);
-  const [tests, setTests] = useState<{ passed: number; total: number; results: { name: string; passed: boolean; failures: string[] }[] } | null>(null);
-  const [mode, setMode] = useState("assist");
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
 
@@ -80,12 +78,6 @@ export function NewAgentWizard() {
     setDrafts(d ?? []);
     const { data: it } = await sb.from("itineraries").select("id, file_name, status").eq("agent_id", agentId);
     setItins(it ?? []);
-    const { data: last } = await sb.from("test_runs").select("batch_id").eq("agent_id", agentId).eq("context", "go_live").order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (last) {
-      const { data: runs } = await sb.from("test_runs").select("passed, details, scenario:test_scenarios(name)").eq("batch_id", last.batch_id);
-      setTests({ passed: (runs ?? []).filter((r) => r.passed).length, total: runs?.length ?? 0,
-        results: (runs ?? []).map((r: any) => ({ name: r.scenario?.name ?? "", passed: r.passed, failures: r.details?.failures ?? [] })) });
-    }
   }, [sb, agentId]);
   useEffect(() => { loadAgent(); }, [loadAgent]);
   useEffect(() => { router.replace(`/ai/new?${agentId ? `agent=${agentId}&` : ""}step=${step}`, { scroll: false }); }, [step, agentId, router]);
@@ -105,12 +97,15 @@ export function NewAgentWizard() {
     const row = {
       company_id: me.company_id, name: look.name.trim(), avatar_color: look.colour, default_staff_member_id: look.staff || null, team_id: pkg.team || null,
       destination: pkg.destination, description: pkg.destination, travelboost_product_ids: pkg.products.split(",").map((s) => s.trim()).filter(Boolean),
-      destination_keywords: pkg.keywords.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean), mode: "assist", status: "training",
+      destination_keywords: pkg.keywords.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean), };
+    // A new agent starts in training with a plain persona; editing the setup of an agent keeps the one it has.
+    const fresh = {
+      ...row, mode: "assist", status: "training",
       persona: `${look.name.trim()} dari customer service Muslimtravelbug, menjaga pakej ${pkg.destination}. Mesra, ringkas dan jelas.`,
     };
     if (agentId) await sb.from("agents").update(row).eq("id", agentId);
     else {
-      const { data, error } = await sb.from("agents").insert(row).select("id").single();
+      const { data, error } = await sb.from("agents").insert(fresh).select("id").single();
       if (error) return setMsg(error.code === "23505" ? "An agent with this name exists." : error.message);
       setAgentId(data.id);
       if (copyFrom) {
@@ -135,26 +130,7 @@ export function NewAgentWizard() {
     loadAgent();
   }
 
-  async function runTests() {
-    if (!agentId) return;
-    setBusy("Generating 25 scenarios…");
-    try {
-      await callFunction("itinerary-extract", { action: "generate_scenarios", agent_id: agentId });
-      setBusy("Running 25 scenarios…");
-      const r = await callFunction<{ passed: number; total: number; results: { name: string; passed: boolean; failures: string[] }[] }>("ai-orchestrator", { action: "run_scenarios", agent_id: agentId, context: "go_live" });
-      setTests(r);
-    } catch (e) { setMsg((e as Error).message); }
-    setBusy("");
-  }
-
-  async function approve() {
-    const { error } = await sb.rpc("rpc_approve_agent", { p_agent: agentId, p_mode: mode });
-    if (error) return setMsg(error.message.startsWith("needs_25") ? `Tests must pass 25/25 first (${error.message.replace("needs_25_of_25 ", "")}).` : error.message === "only_owner_approves_go_live" ? "Only the owner can approve going live." : error.message);
-    router.push(`/ai/agents/${agentId}`);
-  }
-
   if (!dir) return null;
-  const allPass = !!tests && tests.total >= 25 && tests.passed === tests.total;
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-5 p-4 md:p-8">
       <header>
@@ -259,43 +235,12 @@ export function NewAgentWizard() {
             ) : null}
           </>
         ) : null}
-        {step === 3 ? (
-          <>
-            <h2 className="font-semibold">Test before going live</h2>
-            <p className="text-sm text-muted">Claude generates 15 scenarios from the knowledge, plus the 10 company scenarios: 25 in total. All must pass.</p>
-            <div><Button onClick={runTests} disabled={!!busy}>{busy || (tests ? "Run the 25 tests again" : "Generate and run 25 tests")}</Button></div>
-            {tests ? (
-              <>
-                <p className={allPass ? "font-semibold text-success" : "font-semibold text-danger"}>{tests.passed}/{tests.total} passed</p>
-                <ul className="max-h-80 divide-y divide-line overflow-y-auto rounded-lg border border-line text-sm">
-                  {tests.results.map((r, i) => <li key={i} className="flex justify-between gap-3 px-3 py-2"><span>{r.name}{!r.passed ? <span className="block text-xs text-danger">{r.failures.join("; ")}</span> : null}</span>
-                    <span className={r.passed ? "text-success" : "text-danger"}>{r.passed ? "Pass" : "Fail"}</span></li>)}
-                </ul>
-                <Link href={`/ai/test?agent=${agentId}`} className="text-sm font-semibold">Open the test bot</Link>
-              </>
-            ) : null}
-          </>
-        ) : null}
-        {step === 4 ? (
-          <>
-            <h2 className="font-semibold">Approve to go live</h2>
-            <ul className="text-sm">
-              <li>{pkg.products ? "✓" : "✗"} Package linked</li>
-              <li>{itins.some((i) => i.status === "active") ? "✓ Itinerary active, all questions answered" : "○ No active itinerary yet (optional but recommended)"}</li>
-              <li className={allPass ? "text-success" : "text-danger"}>{allPass ? "✓" : "✗"} Tests {tests ? `${tests.passed}/${tests.total}` : "not run"}: need 25/25 before going live</li>
-            </ul>
-            <Field label="Starting mode" htmlFor="w-mode"><Select id="w-mode" value={mode} onChange={(e) => setMode(e.target.value)}>
-              <option value="assist">Assist (drafts only)</option><option value="follow_schedule">Follow schedule</option><option value="auto">Auto</option></Select></Field>
-            <p className="text-sm text-muted">Only the owner can approve. Once live, the Router sends {pkg.destination || "this package's"} chats to this agent.</p>
-            <div><Button onClick={approve} disabled={me.role !== "owner" || !allPass}>Approve and go live</Button></div>
-          </>
-        ) : null}
       </Card>
       <div className="flex justify-between">
         <Button variant="secondary" onClick={() => setStep(Math.max(0, step - 1))} disabled={step === 0}>Back</Button>
         {step === 0 ? <Button onClick={() => setStep(1)} disabled={!pkg.products.trim() || !pkg.destination.trim()}>Next</Button> : null}
         {step === 1 ? <Button onClick={saveLook} disabled={!look.name.trim()}>Save and next</Button> : null}
-        {step === 2 || step === 3 ? <Button onClick={() => setStep(step + 1)} disabled={!agentId}>Next</Button> : null}
+        {step >= 2 ? <Button onClick={() => router.push(`/ai/agents/${agentId}`)} disabled={!agentId}>Next: test and go live</Button> : null}
       </div>
     </div>
   );

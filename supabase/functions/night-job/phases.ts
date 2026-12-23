@@ -351,7 +351,14 @@ async function testChanges(ctx: Ctx) {
     let failed = 0;
     for (const a of agents ?? []) {
       const run = await runAllScenarios(ctx.companyId, a.id, { knowledge: "live", knowledge_override: [{ scope: doc.scope, section: doc.section, content: doc.content }], context: "night_job" });
-      failed += run.total - run.passed;
+      let bad = run.results.filter((r) => !r.passed).map((r) => r.scenario_id);
+      if (!bad.length) continue;
+      // Drop the change only for what it breaks: a scenario that fails twice with it but passes without it.
+      const again = await runAllScenarios(ctx.companyId, a.id, { knowledge: "live", knowledge_override: [{ scope: doc.scope, section: doc.section, content: doc.content }], context: "night_job", scenarioIds: bad });
+      bad = again.results.filter((r) => !r.passed).map((r) => r.scenario_id);
+      if (!bad.length) continue;
+      const without = await runAllScenarios(ctx.companyId, a.id, { knowledge: "live", context: "night_job_baseline", scenarioIds: bad });
+      failed += without.passed;
     }
     if (failed) {
       dropped++;

@@ -3,7 +3,7 @@ import { db, userDb } from "../_shared/db.ts";
 import { background, getCaller, handle, HttpError, json } from "../_shared/http.ts";
 import { handleInbound, processConversation, rewriteDraft, sweep } from "../_shared/ai/orchestrator.ts";
 import { sandboxTurn } from "../_shared/ai/sandbox.ts";
-import { runAllScenarios } from "../_shared/ai/scenarios.ts";
+import { preparedScenarios, runAllScenarios } from "../_shared/ai/scenarios.ts";
 import { applyFeedback, learnFromFeedback } from "../_shared/ai/feedback.ts";
 import { saveLesson } from "../_shared/ai/lessons.ts";
 import { applyCloseFlow, revertCloseFlow, startCloseFlow } from "../_shared/ai/close-flow-apply.ts";
@@ -49,6 +49,16 @@ export const handler = handle(async (req) => {
     case "run_scenarios": {
       if (caller.kind === "user" && !["owner", "admin", "team_lead"].includes(caller.me.role)) throw new HttpError(403, "forbidden");
       const companyId = caller.kind === "user" ? caller.me.company_id : body.company_id;
+      const { data: ag } = await db().from("agents").select("id").eq("id", body.agent_id).eq("company_id", companyId).maybeSingle();
+      if (!ag) throw new HttpError(404, "not_found");
+      if (body.background) {
+        // About 30 scenarios take longer than a request may last: answer now, and the page follows test_runs by batch.
+        const batchId = crypto.randomUUID();
+        const { scenarios } = await preparedScenarios(companyId, body.agent_id, { scenarioIds: body.scenario_ids })
+          .catch((e) => { throw new HttpError(400, "bad_request", e.message === "no_dates_on_sale" ? "This package has no dates on sale, so there is nothing to test with." : e.message); });
+        background(runAllScenarios(companyId, body.agent_id, { knowledge: "live", context: body.context ?? "manual", scenarioIds: body.scenario_ids, batchId, retry: true }));
+        return json({ ok: true, batch_id: batchId, total: scenarios.length });
+      }
       return json({ ok: true, ...(await runAllScenarios(companyId, body.agent_id, { knowledge: body.knowledge ?? "live", context: body.context ?? "manual", scenarioIds: body.scenario_ids })) });
     }
     case "test_feedback": {
