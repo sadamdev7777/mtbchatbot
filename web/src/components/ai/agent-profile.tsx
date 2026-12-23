@@ -10,6 +10,7 @@ import { isAdmin } from "@/lib/roles";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn, fmtDate, rm } from "@/lib/utils";
 import { AgentAvatar, StatusPill } from "./common";
+import { GoLive } from "./go-live";
 import { CloseFlowEditor } from "./close-flow";
 import { KnowledgeEditor } from "./knowledge-editor";
 import { OfficialAnswers } from "./official-answers";
@@ -68,7 +69,7 @@ export function AgentProfile({ id }: { id: string }) {
           </div>
           <div className="flex flex-wrap gap-2">
             {admin && a.status !== "training" ? <Button variant="secondary" onClick={() => patch({ status: a.status === "live" ? "resting" : "live" })}>{a.status === "live" ? "Rest agent" : "Back on duty"}</Button> : null}
-            {a.status === "training" && admin ? <Link href={`/ai/new?agent=${a.id}`} className="inline-flex h-10 items-center rounded-lg bg-brand px-4 text-sm font-semibold text-white no-underline hover:text-white">Continue setup</Link> : null}
+            {a.status === "training" && admin ? <Link href={`/ai/new?agent=${a.id}`} className="inline-flex h-10 items-center rounded-lg border border-input bg-white px-4 text-sm font-semibold text-body no-underline">Edit setup</Link> : null}
             <Link href={`/ai/test?agent=${a.id}`} className="inline-flex h-10 items-center rounded-lg border border-input bg-white px-4 text-sm font-semibold text-body no-underline">Test chat</Link>
             {admin && !(a as { is_general?: boolean }).is_general ? <Link href={`/ai/new?from=${a.id}`} title={`Create an agent for another destination that works like ${a.name}`} className="inline-flex h-10 items-center rounded-lg border border-input bg-white px-4 text-sm font-semibold text-body no-underline">Duplicate</Link> : null}
             <Link href={`/inbox?tab=all`} className="inline-flex h-10 items-center rounded-lg border border-input bg-white px-4 text-sm font-semibold text-body no-underline">View chats</Link>
@@ -83,6 +84,7 @@ export function AgentProfile({ id }: { id: string }) {
         {msg ? <p role="status" className="text-sm text-success">{msg}</p> : null}
       </header>
 
+      {tab === "profile" && a.status === "training" && admin ? <GoLive agent={a} onLive={() => { setMsg(`${a.name} is on duty.`); load(); }} /> : null}
       {tab === "profile" ? (
         <div className="grid gap-5 lg:grid-cols-2">
           <Card className="flex flex-col gap-3 p-5">
