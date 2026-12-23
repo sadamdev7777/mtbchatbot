@@ -10,6 +10,7 @@ import { isAdmin } from "@/lib/roles";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn, timeAgo } from "@/lib/utils";
 import { AgentStatusCard } from "./agent-status";
+import { DashboardHome } from "./home";
 import { SetupCard } from "./setup-card";
 
 export const RANGES = { today: "Today", "7d": "Last 7 days", "30d": "Last 30 days" } as const;
@@ -22,9 +23,12 @@ export function rangeDates(r: keyof typeof RANGES): { from: string; to: string }
 }
 export const dur = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`);
 
-interface Destination { agent_id: string; agent: string; destination: string; general: boolean; enquiries: number; deposits: number }
+export interface Destination { agent_id: string; agent: string; destination: string; general: boolean; enquiries: number; deposits: number }
 interface Extra { claude: { spent_rm: number; cap_rm: number | null } | null; destinations: Destination[] }
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
+
+/** The dashboard this person uses: the new one once their design is switched on. */
+export function Dashboard() { return useMe().new_design ? <DashboardHome /> : <DashboardOverview />; }
 
 export function DashboardOverview() {
   const me = useMe();
@@ -146,7 +150,7 @@ function SpendTile({ spent, cap }: { spent: number; cap: number | null }) {
 }
 
 /** Enquiries and deposits per destination: which ads are turning into money. */
-function DestinationsCard({ rows, period }: { rows: Destination[]; period: string }) {
+export function DestinationsCard({ rows, period }: { rows: Destination[]; period: string }) {
   const top = rows.slice(0, 8);
   const most = Math.max(1, ...top.map((r) => r.enquiries));
   return (

@@ -1,4 +1,4 @@
-export type IntegrationKey = "meta_whatsapp" | "smtp" | "web_push" | "claude" | "openai" | "travelboost" | "bank_email" | "hrboost" | "meta_ads" | "sleekflow";
+export type IntegrationKey = "meta_whatsapp" | "smtp" | "web_push" | "claude" | "openai" | "travelboost" | "travelcrm_bookings" | "bank_email" | "hrboost" | "meta_ads" | "sleekflow";
 
 export interface FieldDef { name: string; label: string; secret?: boolean; type?: "text" | "number" | "email" | "url"; placeholder?: string; hint?: string; options?: { value: string; label: string }[] }
 export interface IntegrationDef {
@@ -76,6 +76,13 @@ export const INTEGRATIONS: IntegrationDef[] = [
       "TravelCRM: choose TravelCRM, Save, then Test connection. No key needed: it reads the same date list as the TravelCRM website. Bookings and payments stay in TravelCRM.",
       "TravelBoost: implements docs/travelboost-api.openapi.yaml. Create an API key and a webhook secret in TravelBoost, then register the webhook URL below for all events.",
     ],
+  },
+  {
+    key: "travelcrm_bookings", name: "TravelCRM bookings and payments", group: "phase2", testable: true,
+    without: "The dashboard cannot confirm deposits; it only shows what staff marked by hand.",
+    with: "Deposits on the dashboard are confirmed by TravelCRM, and a chat's stage follows its booking. Read only.",
+    fields: [{ name: "connector_link", label: "Connector link", secret: true, hint: "The whole link TravelCRM gives you. It is shown only once there." }],
+    howTo: ["In TravelCRM, open User management > Claude Connector (Super Admin only) and create a new link. Use one only for MTB Inbox.", "Press Copy, paste the link here, press Save, then Test connection.", "Bookings are checked six times a day between 9am and 8pm, and when you press Check now on the dashboard."],
   },
   {
     key: "bank_email", name: "Bank notification email", group: "optional", testable: true,
