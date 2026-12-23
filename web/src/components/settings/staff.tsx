@@ -152,7 +152,7 @@ export function StaffSettings() {
             <span><span className="block text-[15px] font-semibold text-ink md:text-base">Roles: who sees what</span><span className="block text-[13px] text-muted">What each role can open and change.</span></span>
             <span aria-hidden className="text-sm font-semibold text-brand group-open:hidden">Show</span><span aria-hidden className="hidden text-sm font-semibold text-brand group-open:inline">Hide</span>
           </summary>
-          <div className="overflow-x-auto border-t border-line">
+          <div className="relative overflow-x-auto border-t border-line">
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead className="border-b border-line bg-panel text-xs font-semibold text-muted"><tr><th className="px-4 py-3">Menu</th>{(["owner", "admin", "team_lead", "staff", "accounts"] as Role[]).map((r) => <th key={r} className="px-3 py-3">{ROLE_LABEL[r]}</th>)}</tr></thead>
               <tbody>{MATRIX.map((row) => <tr key={row[0]} className="border-b border-line last:border-0">{row.map((c, i) => <td key={i} className={i ? "px-3 py-2.5" : "px-4 py-2.5 font-semibold"}>{c}</td>)}</tr>)}</tbody>

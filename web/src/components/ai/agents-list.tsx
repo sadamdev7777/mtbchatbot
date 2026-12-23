@@ -151,7 +151,7 @@ export function AgentsList() {
             {c.live ? <span className="shrink-0 rounded-full bg-success-soft px-2.5 py-1 text-xs font-semibold text-success">{c.live} live</span> : null}
             {review ? <Reviewed done={c.list.filter((a) => !notReviewed(a)).length} all={c.list.length} /> : null}
           </summary>
-          <div className="grid gap-3 border-t border-line p-3 sm:grid-cols-2 md:p-5 xl:grid-cols-3">
+          <div className="grid gap-3 border-t border-line p-3 sm:grid-cols-2 md:p-5 xl:grid-cols-3 2xl:grid-cols-4">
             {c.list.map((a) => {
               const n = counts[a.id];
               const r = review?.[a.id];

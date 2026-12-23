@@ -245,8 +245,9 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
           ) : conv.holder_type === "staff" && agent ? <div className="flex items-center gap-2 border-t border-[#A6D8CB] bg-brand-soft px-3 py-1.5 text-[13px] text-brand-darker"><p className="min-w-0 flex-1">You own this chat. {agent.name} prepares drafts.</p>{v2 ? <button type="button" onClick={() => act("rpc_return_to_bot", { p_conv: conv.id })} className="h-9 shrink-0 rounded-lg bg-white px-3 text-sm font-semibold">Return to bot</button> : null}</div> : null}
         </header>
         {v2 ? (
-          <header className="hidden items-center gap-2 border-b border-line bg-white px-5 py-3 md:flex">
-            <div className="min-w-0 flex-1">
+          <header className="hidden flex-wrap items-center gap-2 border-b border-line bg-white px-5 py-3 md:flex lg:flex-nowrap">
+            {/* A tablet has no room for the name beside the buttons, so it gets its own line. */}
+            <div className="min-w-0 shrink-0 grow basis-full lg:shrink lg:basis-0">
               <p className="truncate text-base font-bold">{contact.name ?? `+${contact.wa_id}`}</p>
               {conv.needs_staff
                 ? <p className="truncate text-[13px] text-danger"><strong>Waiting for staff {waitLabel(conv.needs_staff_since, now)}</strong>{conv.needs_staff_reason ? ` · ${conv.needs_staff_reason}` : ""}</p>

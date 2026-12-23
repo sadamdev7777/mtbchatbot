@@ -196,7 +196,7 @@ export function ItineraryReview({ id }: { id: string }) {
   const steps = ["Upload", "Claude reads", `Answer questions (${answered}/${qs.length})`, "Review & activate"];
   const stepIdx = it.status === "active" ? 4 : it.status === "extracting" ? 1 : answered < qs.length ? 2 : 3;
   return (
-    <div className="mx-auto flex max-w-[1280px] flex-col gap-5 p-4 md:p-8">
+    <div className="mx-auto flex max-w-[1760px] flex-col gap-5 p-4 md:p-8">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-sm text-muted"><Link href="/ai">AI Team</Link> / <Link href={`/ai/agents/${it.agent.id}`}>{it.agent.name}</Link> / Itinerary</p>

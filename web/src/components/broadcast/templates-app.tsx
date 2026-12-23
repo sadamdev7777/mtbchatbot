@@ -86,7 +86,7 @@ export function TemplatesApp() {
         <li><strong className="text-ink">3. Use</strong><span className="block text-muted">When the status is APPROVED it appears under Template in every chat.</span></li>
       </ol>
       {msg ? <p role="status" className="rounded-lg bg-panel px-3 py-2 text-sm">{msg}</p> : null}
-      <Card className="overflow-x-auto">
+      <Card className="relative overflow-x-auto">
         <table className="stack-sm w-full text-left text-sm md:min-w-[800px]">
           <thead className="border-b border-line bg-panel text-xs font-semibold text-muted">
             <tr><th className="px-4 py-3">Name</th><th className="px-3 py-3">Category</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Used by</th><th className="px-3 py-3">Text</th><th className="px-3 py-3"><span className="sr-only">Actions</span></th></tr>

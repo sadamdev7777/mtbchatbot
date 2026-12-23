@@ -49,7 +49,7 @@ export function InboxApp() {
   if (!dir) return <div className="p-8 text-sm text-muted">Loading inbox…</div>;
   return (
     <div className="flex h-[calc(100dvh-3.5rem-env(safe-area-inset-bottom)-env(safe-area-inset-top))] min-h-0 md:h-dvh">
-      <div className={cn("w-full min-w-0 md:w-[340px] md:shrink-0", selected ? "hidden md:block" : "block")}>
+      <div className={cn("w-full min-w-0 md:w-[270px] md:shrink-0 lg:w-[340px]", selected ? "hidden md:block" : "block")}>
         <ChatList dir={dir} selected={selected} onSelect={select} tab={tab} setTab={setTab} />
       </div>
       {/* Phone: an open chat covers the whole screen (menu included), like a messaging app. */}

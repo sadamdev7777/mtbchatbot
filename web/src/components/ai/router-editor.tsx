@@ -60,7 +60,7 @@ export function RouterEditor() {
   const ask = rules.find((r) => r.type === "ask");
   const fallback = rules.find((r) => r.type === "fallback");
   return (
-    <div className="mx-auto flex max-w-[1280px] flex-col gap-5 p-4 md:p-8">
+    <div className="mx-auto flex max-w-[1760px] flex-col gap-5 p-4 md:p-8">
       <header><p className="text-sm text-muted"><Link href="/ai">AI Team</Link> / Router</p><h1 className="text-2xl font-bold">Router</h1>
         <p className="text-sm text-muted">Decide which agent handles each new chat. Rules are read top to bottom; the first match wins. Haiku classifies free text only when the keywords are inconclusive.</p></header>
       {msg ? <p role="status" className="text-sm text-success">{msg}</p> : null}
