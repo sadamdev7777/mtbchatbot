@@ -35,3 +35,8 @@ Deno.test("markdown bold and headings become WhatsApp bold", () => {
   assertEquals(whatsappFormat("**Domestik**\n- KK & Kundasang: RM1,499\n\n## Vietnam\n*sudah betul*"), "*Domestik*\n- KK & Kundasang: RM1,499\n\n*Vietnam*\n*sudah betul*");
   assertEquals(splitReplies("**Jepun**\n- Tokyo"), ["*Jepun*\n- Tokyo"]);
 });
+
+Deno.test("a note about official answers or knowledge never reaches the customer", () => {
+  assertEquals(splitReplies("Official answer tak berkaitan. Knowledge: insurans tak termasuk; tawaran insurans basic free.\n\nInsuran tak termasuk ya cik.\n---\nBulan apa cik nak pergi?"), ["Insuran tak termasuk ya cik.", "Bulan apa cik nak pergi?"]);
+  assertEquals(splitReplies("Official answer is irrelevant; hand over silently."), []);
+});
