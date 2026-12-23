@@ -12,8 +12,8 @@ import { ago, cn } from "@/lib/utils";
 interface Run { id: string; passed: boolean; created_at: string; batch_id: string; transcript: { role: string; text: string }[]; details: { failures?: string[]; first_try?: string[] } | null; scenario: { name: string } | null }
 const NEED = 25;
 const MODES = [
-  ["assist", "Writes drafts, staff press Send", "Safest start. Customers only get what staff approve."],
   ["auto", "Answers customers by itself", "Hands the chat to staff when it is not sure."],
+  ["assist", "Writes drafts, staff press Send", "Customers only get what staff approve, so they wait for staff."],
 ] as const;
 
 /** The last step for an agent in training: what is ready, the test, and the owner's approval. */
@@ -24,7 +24,7 @@ export function GoLive({ agent, onLive }: { agent: { id: string; name: string; t
   const [runs, setRuns] = useState<Run[]>([]);
   const [total, setTotal] = useState(0);
   const [busy, setBusy] = useState<"" | "writing" | "testing" | "approving">("");
-  const [mode, setMode] = useState<"assist" | "auto">("assist");
+  const [mode, setMode] = useState<"assist" | "auto">("auto");
   const [msg, setMsg] = useState("");
   const [now, setNow] = useState(0);
   const alive = useRef(true);
