@@ -24,7 +24,7 @@ const NOW: Record<AgentStatus["now_mode"], { label: string; dot: string; text: s
  * doing and how busy they are. Agents still in training are counted, not listed, so a long team
  * does not push the day's numbers off the screen.
  */
-export function AgentStatusCard({ results, period }: { results?: Record<string, { enquiries: number; deposits: number }>; period?: string } = {}) {
+export function AgentStatusCard({ results, period, onTeamPage }: { onTeamPage?: boolean; results?: Record<string, { enquiries: number; deposits: number }>; period?: string } = {}) {
   const [d, setD] = useState<Data | null>(null);
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -42,8 +42,8 @@ export function AgentStatusCard({ results, period }: { results?: Record<string, 
   const replying = onDuty.filter((a) => a.now_mode === "auto").length;
   return (
     <Card>
-      <CardHeader title="AI team on duty" description={onDuty.length ? `${replying} of ${onDuty.length} replying to customers right now` : "No agent is on duty"}
-        action={<Link href="/ai" className="text-sm font-semibold">AI Team</Link>} />
+      <CardHeader title={onTeamPage ? "On duty now" : "AI team on duty"} description={onDuty.length ? `${replying} of ${onDuty.length} replying to customers right now` : "No agent is on duty"}
+        action={onTeamPage ? null : <Link href="/ai" className="text-sm font-semibold">AI Team</Link>} />
       {d.claude !== "connected" ? <p role="status" className="mx-5 mt-4 rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn-ink">Claude is not connected or its last test failed. Agents cannot write real replies until it works (Settings › Integrations).</p> : null}
       {d.cap_reached ? <p role="status" className="mx-5 mt-4 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">This month&apos;s Claude budget is used up. All agents are paused until next month or until the cap is raised.</p> : null}
       {onDuty.length ? (
@@ -81,7 +81,7 @@ export function AgentStatusCard({ results, period }: { results?: Record<string, 
           })}
         </ul>
       ) : <p className="px-5 py-6 text-center text-sm text-muted">Approve an agent in AI Team to put it on duty.</p>}
-      {training + resting > 0 ? (
+      {!onTeamPage && training + resting > 0 ? (
         <p className="border-t border-line px-5 py-3 text-sm text-muted">
           {[training ? `${training} in training (not answering customers yet)` : "", resting ? `${resting} resting` : ""].filter(Boolean).join(" · ")}. <Link href="/ai" className="font-semibold">See the whole team</Link>
         </p>

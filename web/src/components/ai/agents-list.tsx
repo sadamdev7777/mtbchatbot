@@ -8,6 +8,7 @@ import { reviewLabel, reviewState, reviewTotals, type ReviewRow } from "@/lib/it
 import { isAdmin } from "@/lib/roles";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
+import { AgentStatusCard } from "@/components/dashboard/agent-status";
 import { AgentAvatar, AiFrame, MODE_LABEL, StatusPill } from "./common";
 
 interface AgentRow {
@@ -21,6 +22,16 @@ const OTHER = "Other countries";
 function countryOf(a: AgentRow): string {
   if (!a.team || a.team.is_general) return OTHER;
   return a.team.name === "Overseas" ? OTHER : a.team.name;
+}
+
+/** How many of a country's agents have had their itinerary checked. */
+function Reviewed({ done, all }: { done: number; all: number }) {
+  return (
+    <span className="flex shrink-0 items-center gap-2 text-[13px] text-muted">
+      <span aria-hidden className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-chip sm:block"><span className={cn("block h-full rounded-full", done === all ? "bg-success" : "bg-brand")} style={{ width: `${(done / all) * 100}%` }} /></span>
+      <span className="tabular-nums">{done === all ? "Itinerary checked" : `${done} of ${all} checked`}</span>
+    </span>
+  );
 }
 
 export function AgentsList() {
@@ -76,40 +87,26 @@ export function AgentsList() {
   }, [shown]);
   const progress = reviewTotals(packageAgents.map((a) => a.id), review ?? {});
   const total = { all: packageAgents.length, live: packageAgents.filter((a) => a.status === "live").length, training: packageAgents.filter((a) => a.status === "training").length, review: review ? progress.todo : 0 };
-  const slug = (name: string) => `country-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  // Countries stay folded until someone searches or filters, so 46 agents fit on one screen.
+  const open = !!q || filter !== "all";
 
   return (
-    <AiFrame title="AI Team" description="One agent looks after one destination, from close sale to after-sales. Agents are grouped by country."
+    <AiFrame title="AI Team" description="One agent looks after one destination."
       actions={isAdmin(me.role) ? <Link href="/ai/new" className="inline-flex h-10 items-center rounded-lg bg-brand px-4 text-sm font-semibold text-white no-underline hover:text-white">Hire new agent</Link> : null}>
 
-      {/* What answers a chat before any package agent: the router, then the general assistant. */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="flex items-center justify-between gap-3 p-4 md:p-5">
-          <div className="min-w-0">
-            <h2 className="font-semibold">Router</h2>
-            <p className="text-sm text-muted">Sends each new chat to the right agent. An enquiry form goes to its package&apos;s agent automatically{routes.length ? `; plus ${routes.map((r) => `${r.n} ${r.type}`).join(", ")} rule(s)` : ""}.</p>
-          </div>
-          <Link href="/ai/router" className="shrink-0 text-sm font-semibold">Edit rules</Link>
-        </Card>
-        {general.map((a) => (
-          <Link key={a.id} href={`/ai/agents/${a.id}`} aria-label={`Open ${a.name}'s profile`} className="no-underline">
-            <Card className="flex h-full items-center gap-3 p-4 text-ink transition-shadow hover:shadow-md md:p-5">
-              <AgentAvatar name={a.name} colour={a.avatar_color} size={44} />
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold">{a.name} <span className="font-normal text-muted">· general assistant</span></p>
-                <p className="text-sm text-muted">Answers any enquiry that has no live agent yet, with dates and prices from the CRM.</p>
-              </div>
-              <StatusPill status={a.status} />
-            </Card>
-          </Link>
-        ))}
-      </div>
+      {/* Who is answering customers today, with the general assistant and every live agent. */}
+      <AgentStatusCard onTeamPage />
+
+      <Link href="/ai/router" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white px-5 py-4 text-sm text-ink no-underline hover:bg-panel hover:text-ink">
+        <span><strong>How a new chat finds its agent</strong><span className="block text-muted">An enquiry form goes to its package&apos;s agent{routes.length ? `, then ${routes.reduce((n, r) => n + r.n, 0)} more rules apply` : ""}. Everything else goes to {general[0]?.name ?? "the general assistant"}.</span></span>
+        <span className="font-semibold text-brand-darker">Edit rules</span>
+      </Link>
 
       {/* How far the itinerary review has got across the whole team. */}
       {review && packageAgents.length ? (
         <Card className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:gap-5 md:p-5">
           <div className="min-w-0 flex-1">
-            <h2 className="font-semibold">Itinerary review</h2>
+            <h2 className="text-[17px] font-bold">Get the rest ready</h2>
             <p className="text-sm text-muted">
               {progress.todo === 0 ? "Every agent's itinerary has been checked by staff." : <><strong className="text-ink">{progress.done} of {progress.agents}</strong> agents reviewed · {progress.todo} to go{progress.questionsLeft ? `, ${progress.questionsLeft} questions left to answer` : ""}.</>}
             </p>
@@ -139,30 +136,22 @@ export function AgentsList() {
         <div className="md:w-72"><Input type="search" aria-label="Search agents" placeholder="Search agent, destination or country" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
       </div>
 
-      {/* Jump to a country */}
-      {countries.length > 3 ? (
-        <nav aria-label="Countries" className="-mx-3 flex gap-2 overflow-x-auto px-3 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
-          {countries.map((c) => (
-            <a key={c.name} href={`#${slug(c.name)}`} className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-chip px-3 py-1.5 text-[13px] font-semibold text-body no-underline hover:bg-brand-soft md:text-sm">
-              {c.live ? <span aria-hidden className="h-2 w-2 rounded-full bg-success" /> : null}{c.name}<span className="tabular-nums font-normal text-muted">{c.list.length}</span>
-            </a>
-          ))}
-        </nav>
-      ) : null}
-
       {agents === null ? <p className="text-sm text-muted">Loading the team…</p> : null}
       {agents !== null && shown.length === 0 ? (
         <Card className="p-8 text-center"><p className="font-semibold">No agent matches</p><p className="text-sm text-muted">Try another name or clear the filter.</p></Card>
       ) : null}
 
       {filter === "review" && shown.length ? <p className="text-sm text-muted">Open an agent below to go straight to its itinerary questions. Answer them, then press <strong className="text-ink">Update the bot with these answers</strong>.</p> : null}
+      <div className="flex flex-col gap-2.5">
       {countries.map((c) => (
-        <section key={c.name} id={slug(c.name)} aria-labelledby={`${slug(c.name)}-h`} className="scroll-mt-24">
-          <div className="mb-3 flex items-baseline justify-between gap-3 border-b border-line pb-2">
-            <h2 id={`${slug(c.name)}-h`} className="text-lg font-bold text-ink">{c.name}</h2>
-            <p className="text-sm text-muted">{c.list.length} {c.list.length === 1 ? "agent" : "agents"}{c.live ? <> · <span className="font-semibold text-success">{c.live} live</span></> : " · none live yet"}</p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <details key={c.name} open={open} className="group ui-card overflow-hidden rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 hover:bg-panel md:px-5 [&::-webkit-details-marker]:hidden">
+            <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0 text-muted transition-transform group-open:rotate-90"><path d="M1.500 1l5 5-5 5" /></svg>
+            <h2 className="min-w-0 flex-1 truncate text-[15px] font-bold text-ink">{c.name} <span className="font-medium text-muted">{c.list.length}</span></h2>
+            {c.live ? <span className="shrink-0 rounded-full bg-success-soft px-2.5 py-1 text-xs font-semibold text-success">{c.live} live</span> : null}
+            {review ? <Reviewed done={c.list.filter((a) => !notReviewed(a)).length} all={c.list.length} /> : null}
+          </summary>
+          <div className="grid gap-3 border-t border-line p-3 sm:grid-cols-2 md:p-5 xl:grid-cols-3">
             {c.list.map((a) => {
               const n = counts[a.id];
               const r = review?.[a.id];
@@ -188,12 +177,13 @@ export function AgentsList() {
               );
             })}
           </div>
-        </section>
+        </details>
       ))}
+      </div>
 
       {trainer ? (
         <section aria-label="Back office" className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Back office</h2>
+          <h2 className="text-[15px] font-bold">Behind the scenes</h2>
           <Link href="/morning-report" className="no-underline">
             <Card className="flex items-center gap-3 p-4 text-ink hover:bg-panel">
               <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#F5F3FF] text-xl">🎓</span>

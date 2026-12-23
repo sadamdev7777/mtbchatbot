@@ -9,7 +9,7 @@ import { Badge, Card } from "@/components/ui/misc";
 import { MetaConnect } from "@/components/settings/meta-connect";
 import { FUNCTIONS_URL } from "@/lib/env";
 import { callFunction } from "@/lib/functions";
-import { GROUP_LABEL, INTEGRATIONS, type IntegrationDef } from "@/lib/integrations-catalog";
+import { INTEGRATIONS, type IntegrationDef } from "@/lib/integrations-catalog";
 import { checkMetaFields, isDemoId } from "@/lib/integration-checks";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { fmtDate, fmtTime } from "@/lib/utils";
@@ -30,22 +30,30 @@ export function IntegrationSettings() {
 
   const required = INTEGRATIONS.filter((i) => i.group !== "optional");
   const connected = required.filter((i) => rows[i.key]?.status === "connected").length;
+  const is = (k: string, s: string) => (rows[k]?.status ?? "not_connected") === s;
+  // What needs a hand first, then what works, then the extras nobody has to connect.
+  const groups = [
+    { name: "Not working", list: INTEGRATIONS.filter((i) => is(i.key, "error")) },
+    { name: "Still to connect", list: required.filter((i) => is(i.key, "not_connected")) },
+    { name: "Connected", list: INTEGRATIONS.filter((i) => is(i.key, "connected")) },
+    { name: "Optional", list: INTEGRATIONS.filter((i) => i.group === "optional" && is(i.key, "not_connected")) },
+  ];
 
   return (
     <div className="flex flex-col gap-6">
       <Card className="p-5">
-        <p className="text-sm font-semibold">Setup progress: {connected} of {required.length} required integrations connected</p>
+        <p className="text-sm font-semibold">{connected} of {required.length} main connections are working</p>
         <div className="mt-2 h-2 rounded-full bg-chip"><div className="h-2 rounded-full bg-brand" style={{ width: `${(connected / required.length) * 100}%` }} /></div>
-        <p className="mt-2 text-xs text-muted">Each feature works in manual mode until its integration passes &ldquo;Test connection&rdquo;. Secrets are stored in the vault and never shown again (last 4 characters only). Only the owner can change them.</p>
+        <p className="mt-2 text-xs text-muted">A feature turns on once its connection passes &ldquo;Test connection&rdquo;. Keys are stored safely and only their last 4 characters are shown again. Only the owner can change them.</p>
       </Card>
-      {(["phase1", "phase2", "optional"] as const).map((g) => (
-        <section key={g} className="flex flex-col gap-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">{GROUP_LABEL[g]}</h2>
-          {INTEGRATIONS.filter((i) => i.group === g).map((def) => (
+      {groups.map(({ name, list }) => list.length ? (
+        <section key={name} className="flex flex-col gap-3">
+          <h3 className="text-[15px] font-bold">{name} <span className="font-medium text-muted">{list.length}</span></h3>
+          {list.map((def) => (
             <IntegrationCard key={def.key} def={def} row={rows[def.key]} verifyToken={verifyToken} onChange={load} />
           ))}
         </section>
-      ))}
+      ) : null)}
     </div>
   );
 }

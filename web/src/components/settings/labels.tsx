@@ -57,10 +57,6 @@ export function LabelSettings() {
   const stale = labels.filter((l) => now > 0 && l.group === "custom" && now - Date.parse(l.last_used_at ?? l.created_at) > 60 * 86400000);
   return (
     <div className="flex flex-col gap-5">
-      <Card className="p-5">
-        <h2 className="text-base font-semibold">Not labels (system fields)</h2>
-        <p className="mt-1 text-sm text-muted">Stage, Chat status, Owner, Team and the Needs staff flag are managed by the system. They can&apos;t be added as labels, so no stale labels are left behind.</p>
-      </Card>
       {stale.map((l) => (
         <div key={l.id} role="note" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn-line bg-warn-soft px-4 py-3 text-sm text-warn-ink">
           <span>Label &ldquo;{l.name}&rdquo; unused for 60 days. The night job suggests removing it.</span>
@@ -85,6 +81,7 @@ export function LabelSettings() {
           </table>
         </Card>
       ))}
+      <p className="text-[13px] text-muted">Stage, chat status, owner, team and &ldquo;Needs staff&rdquo; are set by the system, so they are not labels.</p>
       {del ? (
         <ConfirmDelete title={`Delete the label "${del.name}"?`} action="Delete label" onCancel={() => setDel(null)} onConfirm={() => remove(del.id)}>
           <p>It is removed from {counts[del.id] ? `the ${counts[del.id]} ${counts[del.id] === 1 ? "chat" : "chats"} that carry it` : "every chat that carries it"}. This cannot be undone.</p>
