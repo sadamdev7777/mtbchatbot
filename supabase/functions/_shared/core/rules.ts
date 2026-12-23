@@ -27,6 +27,8 @@ export const WEATHER_WORDS = ["musim hujan", "hujan", "monsun", "musim tengkujuh
 /** Normal Malaysian Malay that contains a banned word ("tak dapat" = cannot). */
 const MALAY_OK = [
   /(^|[^\p{L}])(tak|tidak|x|belum)\s+dapat(?=$|[^\p{L}])/gu,
+  // "dapat" meaning to get something, as in MTB's own insurance answer ("kalau dapat booking minggu ni").
+  /(^|[^\p{L}])(kalau\s+dapat|dapat\s+(booking|pasangan|seat|diskaun|bagasi|makanan|bilik))(?=$|[^\p{L}])/gu,
   // "ibu" and "bapa" as a parent, not as a way to address the customer.
   /(^|[^\p{L}])(ibu\s+bapa|ibu\s+(mengandung|hamil)|(riba|pangkuan|seorang|bersama|dengan)\s+ibu)(?=$|[^\p{L}])/gu,
 ];
