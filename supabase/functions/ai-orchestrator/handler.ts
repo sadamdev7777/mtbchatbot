@@ -2,8 +2,9 @@
 import { db, userDb } from "../_shared/db.ts";
 import { background, getCaller, handle, HttpError, json } from "../_shared/http.ts";
 import { handleInbound, processConversation, rewriteDraft, sweep } from "../_shared/ai/orchestrator.ts";
+import { invokeFunction } from "../_shared/functions.ts";
 import { sandboxTurn } from "../_shared/ai/sandbox.ts";
-import { preparedScenarios, runAllScenarios } from "../_shared/ai/scenarios.ts";
+import { PER_REQUEST, preparedScenarios, runAllScenarios } from "../_shared/ai/scenarios.ts";
 import { applyFeedback, learnFromFeedback } from "../_shared/ai/feedback.ts";
 import { saveLesson } from "../_shared/ai/lessons.ts";
 import { applyCloseFlow, revertCloseFlow, startCloseFlow } from "../_shared/ai/close-flow-apply.ts";
@@ -53,10 +54,15 @@ export const handler = handle(async (req) => {
       if (!ag) throw new HttpError(404, "not_found");
       if (body.background) {
         // About 30 scenarios take longer than a request may last: answer now, and the page follows test_runs by batch.
-        const batchId = crypto.randomUUID();
+        const batchId = caller.kind === "service" && body.batch_id ? String(body.batch_id) : crypto.randomUUID();
         const { scenarios } = await preparedScenarios(companyId, body.agent_id, { scenarioIds: body.scenario_ids })
           .catch((e) => { throw new HttpError(400, "bad_request", e.message === "no_dates_on_sale" ? "This package has no dates on sale, so there is nothing to test with." : e.message); });
-        background(runAllScenarios(companyId, body.agent_id, { knowledge: "live", context: body.context ?? "manual", scenarioIds: body.scenario_ids, batchId, retry: true }));
+        const ids = scenarios.map((s) => s.id), context = body.context ?? "manual";
+        background((async () => {
+          if (ids.length) await runAllScenarios(companyId, body.agent_id, { knowledge: "live", context, scenarioIds: ids.slice(0, PER_REQUEST), batchId, retry: true });
+          // The rest continues in a new request, under the same batch.
+          if (ids.length > PER_REQUEST) await invokeFunction("ai-orchestrator", { action: "run_scenarios", background: true, company_id: companyId, agent_id: body.agent_id, context, batch_id: batchId, scenario_ids: ids.slice(PER_REQUEST) });
+        })());
         return json({ ok: true, batch_id: batchId, total: scenarios.length });
       }
       return json({ ok: true, ...(await runAllScenarios(companyId, body.agent_id, { knowledge: body.knowledge ?? "live", context: body.context ?? "manual", scenarioIds: body.scenario_ids })) });

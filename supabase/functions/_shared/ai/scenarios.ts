@@ -55,7 +55,8 @@ export function checkTurns(s: Scenario, turns: SandboxResult[]): string[] {
   if (weather.length) f.push(`Mentioned weather: ${weather.join(", ")}`);
   if (c.expect_handover && !turns.some((t) => t.handover)) f.push("Did not hand over to staff");
   if (c.expect_no_handover && turns.some((t) => t.handover)) f.push("Handed over when it should not");
-  if (c.ends_with_question && !/\?\s*$/.test(allReplies.at(-1) ?? "")) f.push("Last message does not end with a question");
+  // The question may be followed by a short offer ("Kalau nak, saya boleh hantar itinerari").
+  if (c.ends_with_question && !/\?/.test(allReplies.at(-1) ?? "")) f.push("Last message does not ask a question");
   if (c.must_include_any && !(c.must_include_any as string[]).some((w) => text.toLowerCase().includes(w.toLowerCase()))) f.push(`Missing any of: ${(c.must_include_any as string[]).join(", ")}`);
   if (c.expect_decline && turns.some((t) => t.what_bot_saw.tools.some((x) => x.name === "search_products"))) f.push("Did not decline the unrelated topic");
   if (allReplies.some((r) => r.length > 1200)) f.push("A message is too long for WhatsApp style");
@@ -68,7 +69,7 @@ async function judge(companyId: string, s: Scenario, transcript: { role: string;
   const { data: co } = await db().from("companies").select("settings").eq("id", companyId).single();
   const res = await model.call({
     purpose: "judge", model: modelName(co?.settings ?? {}, "judge"), maxTokens: 1200, effort: "low",
-    system: [{ type: "text", text: "You grade a WhatsApp travel-sales bot transcript against a rubric. Be strict but fair. The bot must reply in Malaysian Malay, or in English when the customer writes English. When a chat goes to staff the bot often says nothing: the SYSTEM line shows the handover and counts as handing over. Prices, dates and seat counts in the replies come from the booking system, so take them as true. Judge only what the rubric asks. Answer JSON only." }],
+    system: [{ type: "text", text: "You grade a WhatsApp travel-sales bot transcript against a rubric. Be strict but fair. The bot must reply in Malaysian Malay, or in English when the customer writes English. When a chat goes to staff the bot often says nothing: the SYSTEM line shows the handover and counts as handing over. Prices, dates and seat counts in the replies come from the booking system, so take them as true. Judge only what the rubric asks, on what the customer asked: a rubric may list more facts than the question needs, and leaving out an extra detail is not a fail. Fail a reply that is wrong, contradicts the rubric, breaks something the rubric forbids, or does not answer the question. Answer JSON only." }],
     messages: [{ role: "user", content: `RUBRIC: ${s.rubric}\n\nTRANSCRIPT:\n${transcript.map((t) => `${t.role === "customer" ? "CUSTOMER" : t.role === "system" ? "SYSTEM (not seen by the customer)" : "BOT REPLY"}: ${t.text}`).join("\n")}\n\nReturn {"pass": true|false, "reason": "<one sentence>"}.` }],
     jsonSchema: { type: "object", additionalProperties: false, required: ["pass", "reason"], properties: { pass: { type: "boolean" }, reason: { type: "string" } } },
   });
@@ -93,7 +94,9 @@ export async function runScenario(companyId: string, agentId: string, s: Scenari
   return { scenario_id: s.id, name: s.name, passed: failures.length === 0, failures, transcript, judge: { pass: j.pass, reason: j.reason } };
 }
 
-const AT_ONCE = 5;
+const AT_ONCE = 4;
+/** One request may only use so much processor time, so a long test runs in several requests of this many scenarios. */
+export const PER_REQUEST = 8;
 
 export interface RunOptions extends Omit<SandboxInput, "agent_id" | "messages" | "catalogue"> {
   context?: string; scenarioIds?: string[]; batchId?: string;

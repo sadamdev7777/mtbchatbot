@@ -25,7 +25,11 @@ export const INDONESIAN_WORDS = ["silakan", "bisa", "dapat", "sangat", "bapak", 
 export const WEATHER_WORDS = ["musim hujan", "hujan", "monsun", "musim tengkujuh", "cuaca buruk", "rainy season"];
 
 /** Normal Malaysian Malay that contains a banned word ("tak dapat" = cannot). */
-const MALAY_OK = [/(^|[^\p{L}])(tak|tidak|x)\s+dapat(?=$|[^\p{L}])/gu];
+const MALAY_OK = [
+  /(^|[^\p{L}])(tak|tidak|x|belum)\s+dapat(?=$|[^\p{L}])/gu,
+  // "ibu" and "bapa" as a parent, not as a way to address the customer.
+  /(^|[^\p{L}])(ibu\s+bapa|ibu\s+(mengandung|hamil)|(riba|pangkuan|seorang|bersama|dengan)\s+ibu)(?=$|[^\p{L}])/gu,
+];
 
 export function findBannedWords(text: string, words: string[]): string[] {
   let lower = text.toLowerCase();
