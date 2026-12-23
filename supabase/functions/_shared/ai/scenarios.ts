@@ -116,7 +116,7 @@ export async function runScenario(companyId: string, agentId: string, s: Scenari
 
 const AT_ONCE = 4;
 /** One request may only use so much processor time, so a long test runs in several requests of this many scenarios. */
-export const PER_REQUEST = 8;
+export const PER_REQUEST = 4;
 
 export interface RunOptions extends Omit<SandboxInput, "agent_id" | "messages" | "catalogue"> {
   context?: string; scenarioIds?: string[]; batchId?: string;
