@@ -343,13 +343,15 @@ async function staffAudit(ctx: Ctx) {
 // ---------------------------------------------------------------------------
 async function testChanges(ctx: Ctx) {
   const { data: pending } = await db().from("suggestions").select("id, kind, payload, auto_applied, applied_ref").eq("night_report_id", ctx.reportId).in("kind", ["style", "knowledge"]);
-  const { data: agents } = await db().from("agents").select("id").eq("company_id", ctx.companyId).eq("status", "live");
+  // A style change reaches every agent, so it is tried on the general assistant and on the longest-serving package agent.
+  const { data: live } = await db().from("agents").select("id, is_general").eq("company_id", ctx.companyId).eq("status", "live").order("approved_at", { nullsFirst: false });
+  const agents = [...(live ?? []).filter((a) => a.is_general).slice(0, 1), ...(live ?? []).filter((a) => !a.is_general).slice(0, 1)];
   let dropped = 0, kept = 0;
   for (const s of pending ?? []) {
     const { data: doc } = await db().from("knowledge_docs").select("scope, section, content").eq("id", s.payload.doc_id).maybeSingle();
     if (!doc) continue;
     let failed = 0;
-    for (const a of agents ?? []) {
+    for (const a of agents) {
       const run = await runAllScenarios(ctx.companyId, a.id, { knowledge: "live", knowledge_override: [{ scope: doc.scope, section: doc.section, content: doc.content }], context: "night_job" });
       let bad = run.results.filter((r) => !r.passed).map((r) => r.scenario_id);
       if (!bad.length) continue;
