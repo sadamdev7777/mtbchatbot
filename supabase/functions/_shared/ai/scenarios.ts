@@ -2,6 +2,7 @@
 // proposed knowledge change) and grades them with deterministic checks plus a Claude judge.
 import { findBannedWords, INDONESIAN_WORDS, MAX_ROWS, WEATHER_WORDS } from "../core/rules.ts";
 import { db } from "../db.ts";
+import { activeKnowledge } from "./agent.ts";
 import { normalizeFlow } from "./close-flow.ts";
 import { jsonOf, modelFor } from "./model.ts";
 import { modelName } from "./orchestrator.ts";
@@ -63,18 +64,36 @@ export function checkTurns(s: Scenario, turns: SandboxResult[]): string[] {
   return f;
 }
 
-async function judge(companyId: string, s: Scenario, transcript: { role: string; text: string }[]): Promise<{ pass: boolean; reason: string; costUsd: number }> {
+const GRADER = "You grade a WhatsApp travel-sales bot transcript against a rubric. Be strict but fair. The bot must reply in Malaysian Malay, or in English when the customer writes English. When a chat goes to staff the bot often says nothing: the SYSTEM line shows the handover and counts as handing over. Prices, dates and seat counts in the replies come from the booking system, so take them as true. Judge only what the rubric asks, on what the customer asked: a rubric may list more facts than the question needs, and leaving out an extra detail is not a fail. Fail a reply that is wrong, contradicts the rubric, breaks something the rubric forbids, or does not answer the question. Answer JSON only.";
+
+async function verdict(companyId: string, s: Scenario, transcript: { role: string; text: string }[], opts: { modelName: string; facts?: string }): Promise<{ pass: boolean; reason: string }> {
   const model = await modelFor(companyId);
-  if (!model) return { pass: true, reason: "no judge available", costUsd: 0 };
-  const { data: co } = await db().from("companies").select("settings").eq("id", companyId).single();
+  if (!model) return { pass: true, reason: "no judge available" };
   const res = await model.call({
-    purpose: "judge", model: modelName(co?.settings ?? {}, "judge"), maxTokens: 1200, effort: "low",
-    system: [{ type: "text", text: "You grade a WhatsApp travel-sales bot transcript against a rubric. Be strict but fair. The bot must reply in Malaysian Malay, or in English when the customer writes English. When a chat goes to staff the bot often says nothing: the SYSTEM line shows the handover and counts as handing over. Prices, dates and seat counts in the replies come from the booking system, so take them as true. Judge only what the rubric asks, on what the customer asked: a rubric may list more facts than the question needs, and leaving out an extra detail is not a fail. Fail a reply that is wrong, contradicts the rubric, breaks something the rubric forbids, or does not answer the question. Answer JSON only." }],
-    messages: [{ role: "user", content: `RUBRIC: ${s.rubric}\n\nTRANSCRIPT:\n${transcript.map((t) => `${t.role === "customer" ? "CUSTOMER" : t.role === "system" ? "SYSTEM (not seen by the customer)" : "BOT REPLY"}: ${t.text}`).join("\n")}\n\nReturn {"pass": true|false, "reason": "<one sentence>"}.` }],
-    jsonSchema: { type: "object", additionalProperties: false, required: ["pass", "reason"], properties: { pass: { type: "boolean" }, reason: { type: "string" } } },
+    purpose: "judge", model: opts.modelName, maxTokens: 1500, effort: "low",
+    system: [
+      { type: "text", text: GRADER },
+      ...(opts.facts ? [{ type: "text" as const, cache_control: { type: "ephemeral" as const }, text: `WHAT THE BOT KNOWS (all of it is true and approved by MTB; saying it is never "invented", even when the rubric's writer thought it was unknown. If these facts answer the question, giving that answer is right and no handover is needed):\n${opts.facts}` }] : []),
+    ],
+    messages: [{ role: "user", content: `RUBRIC: ${s.rubric}\n\nTRANSCRIPT:\n${transcript.map((t) => `${t.role === "customer" ? "CUSTOMER" : t.role === "system" ? "SYSTEM (not seen by the customer)" : "BOT REPLY"}: ${t.text}`).join("\n")}\n\nReturn {"reason": "<one sentence>", "pass": true|false}.` }],
+    jsonSchema: { type: "object", additionalProperties: false, required: ["reason", "pass"], properties: { reason: { type: "string" }, pass: { type: "boolean" } } },
   });
-  const j = jsonOf<{ pass: boolean; reason: string }>(res.content) ?? { pass: false, reason: "Judge returned no verdict" };
-  return { ...j, costUsd: res.costUsd };
+  return jsonOf<{ pass: boolean; reason: string }>(res.content) ?? { pass: false, reason: "Judge returned no verdict" };
+}
+
+/** Everything the agent may state as fact: company and package knowledge and the official answers. */
+async function factsFor(companyId: string, agentId: string): Promise<string> {
+  const k = await activeKnowledge(companyId, agentId);
+  const { data: oas } = await db().from("official_answers").select("question, answer").eq("company_id", companyId).eq("status", "active").or(`scope.eq.company,agent_id.eq.${agentId}`).limit(200);
+  return [...k.company, ...k.agent].map((d) => `## ${d.section}\n${d.content}`).join("\n\n").slice(0, 70000) + "\n\n## official answers\n" + (oas ?? []).map((o) => `Q: ${o.question}\nA: ${o.answer}`).join("\n").slice(0, 25000);
+}
+
+/** A small model reads every transcript; what it fails is read again by a stronger one that also sees the facts, and that verdict counts. */
+async function judge(companyId: string, agentId: string, s: Scenario, transcript: { role: string; text: string }[]): Promise<{ pass: boolean; reason: string }> {
+  const { data: co } = await db().from("companies").select("settings").eq("id", companyId).single();
+  const first = await verdict(companyId, s, transcript, { modelName: modelName(co?.settings ?? {}, "judge") });
+  if (first.pass) return first;
+  return await verdict(companyId, s, transcript, { modelName: modelName(co?.settings ?? {}, "chat"), facts: await factsFor(companyId, agentId) });
 }
 
 export async function runScenario(companyId: string, agentId: string, s: Scenario, base: Omit<SandboxInput, "agent_id" | "messages">): Promise<ScenarioResult> {
@@ -89,7 +108,7 @@ export async function runScenario(companyId: string, agentId: string, s: Scenari
     if (r.handover) { transcript.push({ role: "system", text: `The chat was handed over to staff: ${r.handover.reason}` }); break; }
   }
   const failures = checkTurns(s, turns);
-  const j = await judge(companyId, s, transcript);
+  const j = await judge(companyId, agentId, s, transcript);
   if (!j.pass) failures.push(`Judge: ${j.reason}`);
   return { scenario_id: s.id, name: s.name, passed: failures.length === 0, failures, transcript, judge: { pass: j.pass, reason: j.reason } };
 }

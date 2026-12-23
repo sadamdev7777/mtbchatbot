@@ -174,7 +174,14 @@ export function bookingOffer(text: string): string | null {
 export function offersSoFar(botTurns: string[], flow: CloseFlow): string {
   const offers = botTurns.map(bookingOffer);
   const n = offers.filter(Boolean).length;
+  // The question the previous turn closed with, so the next one closes differently.
+  const last = (botTurns.at(-1) ?? "").trim().split(/(?<=[?!.])\s+|\n+/).at(-1)?.trim() ?? "";
+  const closing = last.endsWith("?") && last.length < 200 ? `YOUR LAST CLOSING QUESTION: "${last}" Do not close with it again, nor with the same question in other words. If nothing else useful is left to ask, end with the answer.` : "";
+  return [closing, offersLine(n, !!offers.at(-1), flow)].filter(Boolean).join("\n");
+}
+
+function offersLine(n: number, justOffered: boolean, flow: CloseFlow): string {
   if (!n) return "";
   if (n >= flow.max_offers) return `BOOKING OFFERS: already made ${n} in this chat, which is the limit. Do NOT offer to book in this reply, in any wording. ${flow.handover.offers_ignored ? "Follow the rule for ignored offers." : "End with the answer itself, or with one useful question about the trip."}`;
-  return `BOOKING OFFERS: made ${n} of ${flow.max_offers} in this chat.${offers.at(-1) ? " The last one was in your previous reply and the customer did not take it up, so do not offer to book in this reply." : ""}`;
+  return `BOOKING OFFERS: made ${n} of ${flow.max_offers} in this chat.${justOffered ? " The last one was in your previous reply and the customer did not take it up, so do not offer to book in this reply." : ""}`;
 }
