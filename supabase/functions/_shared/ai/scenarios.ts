@@ -5,13 +5,13 @@ import { db } from "../db.ts";
 import { activeKnowledge } from "./agent.ts";
 import { normalizeFlow } from "./close-flow.ts";
 import { jsonOf, modelFor } from "./model.ts";
-import { modelName } from "./orchestrator.ts";
+import { addClaudeSpend, capReached, modelName } from "./orchestrator.ts";
 import { travelBoostFor, type TravelBoostProvider } from "../providers/travelboost.ts";
 import { fillScenario, testCatalogue } from "./test-catalogue.ts";
 import { sandboxTurn, type SandboxInput, type SandboxResult } from "./sandbox.ts";
 
 export interface Scenario { id: string; key: string | null; name: string; customer_messages: string[]; rubric: string; checks: Record<string, any> }
-export interface ScenarioResult { scenario_id: string; name: string; passed: boolean; failures: string[]; transcript: { role: string; text: string }[]; judge?: { pass: boolean; reason: string } }
+export interface ScenarioResult { scenario_id: string; name: string; passed: boolean; failures: string[]; transcript: { role: string; text: string }[]; judge?: { pass: boolean; reason: string }; cost_usd?: number }
 
 /** Scenarios for an agent. Those written for one close-sale style (checks.style) only run when the agent uses that style. */
 export async function scenariosFor(companyId: string, agentId: string, flowOverride?: unknown): Promise<Scenario[]> {
@@ -66,9 +66,9 @@ export function checkTurns(s: Scenario, turns: SandboxResult[]): string[] {
 
 const GRADER = "You grade a WhatsApp travel-sales bot transcript against a rubric. Be strict but fair. The bot must reply in Malaysian Malay, or in English when the customer writes English. When a chat goes to staff the bot often says nothing: the SYSTEM line shows the handover and counts as handing over. Prices, dates and seat counts in the replies come from the booking system, so take them as true. Judge only what the rubric asks, on what the customer asked: a rubric may list more facts than the question needs, and leaving out an extra detail is not a fail. Fail a reply that is wrong, contradicts the rubric, breaks something the rubric forbids, or does not answer the question. Answer JSON only.";
 
-async function verdict(companyId: string, s: Scenario, transcript: { role: string; text: string }[], opts: { modelName: string; facts?: string }): Promise<{ pass: boolean; reason: string }> {
+async function verdict(companyId: string, s: Scenario, transcript: { role: string; text: string }[], opts: { modelName: string; facts?: string }): Promise<{ pass: boolean; reason: string; cost: number }> {
   const model = await modelFor(companyId);
-  if (!model) return { pass: true, reason: "no judge available" };
+  if (!model) return { pass: true, reason: "no judge available", cost: 0 };
   const res = await model.call({
     purpose: "judge", model: opts.modelName, maxTokens: 1500, effort: "low",
     system: [
@@ -78,7 +78,7 @@ async function verdict(companyId: string, s: Scenario, transcript: { role: strin
     messages: [{ role: "user", content: `RUBRIC: ${s.rubric}\n\nTRANSCRIPT:\n${transcript.map((t) => `${t.role === "customer" ? "CUSTOMER" : t.role === "system" ? "SYSTEM (not seen by the customer)" : "BOT REPLY"}: ${t.text}`).join("\n")}\n\nReturn {"reason": "<one sentence>", "pass": true|false}.` }],
     jsonSchema: { type: "object", additionalProperties: false, required: ["reason", "pass"], properties: { reason: { type: "string" }, pass: { type: "boolean" } } },
   });
-  return jsonOf<{ pass: boolean; reason: string }>(res.content) ?? { pass: false, reason: "Judge returned no verdict" };
+  return { ...(jsonOf<{ pass: boolean; reason: string }>(res.content) ?? { pass: false, reason: "Judge returned no verdict" }), cost: res.costUsd };
 }
 
 /** Everything the agent may state as fact: company and package knowledge and the official answers. */
@@ -89,11 +89,12 @@ async function factsFor(companyId: string, agentId: string): Promise<string> {
 }
 
 /** A small model reads every transcript; what it fails is read again by a stronger one that also sees the facts, and that verdict counts. */
-async function judge(companyId: string, agentId: string, s: Scenario, transcript: { role: string; text: string }[]): Promise<{ pass: boolean; reason: string }> {
+async function judge(companyId: string, agentId: string, s: Scenario, transcript: { role: string; text: string }[]): Promise<{ pass: boolean; reason: string; cost: number }> {
   const { data: co } = await db().from("companies").select("settings").eq("id", companyId).single();
   const first = await verdict(companyId, s, transcript, { modelName: modelName(co?.settings ?? {}, "judge") });
   if (first.pass) return first;
-  return await verdict(companyId, s, transcript, { modelName: modelName(co?.settings ?? {}, "chat"), facts: await factsFor(companyId, agentId) });
+  const second = await verdict(companyId, s, transcript, { modelName: modelName(co?.settings ?? {}, "chat"), facts: await factsFor(companyId, agentId) });
+  return { ...second, cost: first.cost + second.cost };
 }
 
 export async function runScenario(companyId: string, agentId: string, s: Scenario, base: Omit<SandboxInput, "agent_id" | "messages">): Promise<ScenarioResult> {
@@ -110,7 +111,7 @@ export async function runScenario(companyId: string, agentId: string, s: Scenari
   const failures = checkTurns(s, turns);
   const j = await judge(companyId, agentId, s, transcript);
   if (!j.pass) failures.push(`Judge: ${j.reason}`);
-  return { scenario_id: s.id, name: s.name, passed: failures.length === 0, failures, transcript, judge: { pass: j.pass, reason: j.reason } };
+  return { scenario_id: s.id, name: s.name, passed: failures.length === 0, failures, transcript, judge: { pass: j.pass, reason: j.reason }, cost_usd: j.cost + turns.reduce((n, t) => n + t.what_bot_saw.cost_usd, 0) };
 }
 
 const AT_ONCE = 4;
@@ -135,20 +136,23 @@ export async function preparedScenarios(companyId: string, agentId: string, opts
 
 /** Runs an agent's scenarios, a few at a time; stores test_runs under one batch id as each one finishes. */
 export async function runAllScenarios(companyId: string, agentId: string, opts: RunOptions = {}) {
+  // Tests cost real money and count towards the monthly cap; the customers' share comes first.
+  if (await capReached(companyId)) throw new Error("spend_cap_reached");
   const batch = opts.batchId ?? crypto.randomUUID();
   const { scenarios, catalogue } = await preparedScenarios(companyId, agentId, opts);
   const base = { knowledge: opts.knowledge, knowledge_override: opts.knowledge_override, stage: opts.stage, close_flow_override: opts.close_flow_override, catalogue };
   const once = (s: Scenario): Promise<ScenarioResult> => runScenario(companyId, agentId, s, base)
     .catch((e) => ({ scenario_id: s.id, name: s.name, passed: false, failures: [`Error: ${(e as Error).message}`], transcript: [] }));
   const results: ScenarioResult[] = new Array(scenarios.length);
-  let next = 0;
+  let next = 0, cost = 0;
   await Promise.all(Array.from({ length: Math.min(AT_ONCE, scenarios.length) }, async () => {
     while (next < scenarios.length) {
       const k = next++;
       const s = scenarios[k];
       let r = await once(s);
       const first = r.passed ? null : r.failures;
-      if (!r.passed && opts.retry) r = await once(s);
+      cost += r.cost_usd ?? 0;
+      if (!r.passed && opts.retry) { r = await once(s); cost += r.cost_usd ?? 0; }
       results[k] = r;
       await db().from("test_runs").insert({
         company_id: companyId, batch_id: batch, agent_id: agentId, scenario_id: s.id, context: opts.context ?? "manual", passed: r.passed,
@@ -156,5 +160,6 @@ export async function runAllScenarios(companyId: string, agentId: string, opts: 
       });
     }
   }));
-  return { batch_id: batch, total: results.length, passed: results.filter((r) => r.passed).length, results };
+  if (cost > 0) await addClaudeSpend(companyId, cost);
+  return { batch_id: batch, cost_usd: cost, total: results.length, passed: results.filter((r) => r.passed).length, results };
 }
