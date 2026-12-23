@@ -4,7 +4,7 @@ import { customerWritesEnglish } from "../core/lang.ts";
 import type { MessageParam, TextBlockParam } from "./model.ts";
 import { enquiryContext, type EnquiryForm } from "./enquiry-form.ts";
 import { type Travellers, travellersLabel } from "./tools.ts";
-import { type CloseFlow, normalizeFlow, paceText, openingText, itineraryLine } from "./close-flow.ts";
+import { type CloseFlow, normalizeFlow, paceText, openingText, itineraryLine, offersSoFar } from "./close-flow.ts";
 
 export type StageMode = "close_sale" | "after_sales" | "none";
 
@@ -164,12 +164,18 @@ export function buildPrompt(i: PromptInput): { system: TextBlockParam[]; message
     i.others?.length ? `OTHER ASSISTANTS (${i.general ? "pass the chat with transfer_to_agent when the customer asks about their destination" : "for information only: answer questions about their packages yourself as OTHER PACKAGES says, and do not use transfer_to_agent"}):\n${i.others.map((o) => `- ${o.id}: ${o.name}, ${o.destination}`).join("\n")}` : "",
     i.teams?.length ? `STAFF TEAMS (for handover_to_staff): ${i.teams.join(", ")}` : "",
     travellers ? `TRAVELLERS CONFIRMED IN THIS CHAT: ${travellers}. Use exactly this for every total and for the booking link. Do not ask about it again.` : "",
+    !i.general && i.mode === "close_sale" ? offersSoFar(botTurns(i.transcript), normalizeFlow(i.agent.close_flow)) : "",
     i.enquiry ? enquiryContext(i.enquiry, c.customerPhone, travellers) : "",
     `Your messages are shown to the customer under the name "${i.agent.name}". ${c.staffName} is the staff member responsible for this chat.`,
     i.officialAnswers.length ? `OFFICIAL ANSWERS that may apply (they override knowledge):\n${i.officialAnswers.map((a) => `- Q: ${a.question}\n  A: ${a.answer}`).join("\n")}` : "No official answer matched this turn; use get_official_answer if the customer asks a policy question.",
   ].filter(Boolean).join("\n");
   messages.push({ role: "system", content: ctx } as MessageParam);
   return { system, messages };
+}
+
+/** What the assistant wrote, one text per turn (its messages between two customer messages). */
+function botTurns(t: TranscriptMessage[]): string[] {
+  return transcriptToMessages(t.map((m) => ({ ...m, image: undefined }))).filter((m) => m.role === "assistant").map((m) => String(m.content));
 }
 
 /** Last 30 messages → alternating user/assistant turns (notes, events and tool lines are left out). A customer's picture that was loaded is shown with its turn. */
