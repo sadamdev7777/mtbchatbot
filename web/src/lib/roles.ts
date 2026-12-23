@@ -68,8 +68,15 @@ export function navFor(role: Role): NavItem[] {
 export const SETTINGS_TABS = [
   { key: "staff", label: "Staff & teams", href: "/settings/staff", roles: ["owner", "admin"] as Role[] },
   { key: "labels", label: "Labels", href: "/settings/labels", roles: ["owner", "admin"] as Role[] },
-  { key: "channel", label: "WhatsApp channel", href: "/settings/channel", roles: ["owner", "admin"] as Role[] },
+  { key: "channel", label: "WhatsApp number", href: "/settings/channel", roles: ["owner", "admin"] as Role[] },
   { key: "integrations", label: "Integrations", href: "/settings/integrations", roles: ["owner", "admin"] as Role[] },
   { key: "automation", label: "Automation", href: "/settings/automation", roles: ["owner", "admin"] as Role[] },
   { key: "notifications", label: "My notifications", href: "/settings/notifications", roles: ["owner", "admin", "team_lead", "staff", "accounts"] as Role[] },
 ];
+
+/** The settings pages this role can open, in menu order. */
+export function settingsItems(role: Role): { key: string; label: string; href: string }[] {
+  const items = SETTINGS_TABS.filter((t) => t.roles.includes(role)).map(({ key, label, href }) => ({ key, label, href }));
+  if (isAdmin(role)) items.push({ key: "activity", label: "Activity log", href: "/settings/activity" });
+  return items;
+}

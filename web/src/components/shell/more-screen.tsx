@@ -56,14 +56,14 @@ export function MoreScreen() {
         {me.new_design && canOpen(me.role, "dashboard") ? <Link href="/dashboard" className="flex min-h-12 items-center justify-between px-4 font-semibold no-underline">Dashboard<span aria-hidden>›</span></Link> : null}
         {me.new_design && canOpen(me.role, "morning") ? <Link href="/morning-report" className="flex min-h-12 items-center justify-between px-4 font-semibold no-underline">Morning report<span aria-hidden>›</span></Link> : null}
         <Link href="/notifications" className="flex min-h-12 items-center justify-between px-4 font-semibold no-underline">Notifications<span aria-hidden>›</span></Link>
-        <Link href="/settings/notifications" className="flex min-h-12 items-center justify-between px-4 font-semibold no-underline">Notification settings<span aria-hidden>›</span></Link>
+        <Link href={me.new_design ? "/settings" : "/settings/notifications"} className="flex min-h-12 items-center justify-between px-4 font-semibold no-underline">{me.new_design ? "Settings" : "Notification settings"}<span aria-hidden>›</span></Link>
         {canOpen(me.role, "payments") ? <Link href="/payments" className="flex min-h-12 items-center justify-between px-4 font-semibold no-underline">Payment verification<span aria-hidden>›</span></Link> : null}
       </Card>
 
       {me.role === "owner" ? <Button variant="secondary" className="h-12 text-[15px]" onClick={() => switchDesign(!me.new_design)}>{me.new_design ? "Back to the old design" : "Try the new design"}</Button> : null}
       <Card className="p-4 text-sm text-muted">
         <p className="font-semibold text-ink">On a computer</p>
-        <p className="mt-1">The phone is for replying to customers. Open MTB Inbox on a computer for {me.new_design ? "" : "the dashboard, "}contacts, broadcasts, AI Team{me.new_design ? "" : ", the morning report"} and settings.</p>
+        <p className="mt-1">The phone is for replying to customers. Open MTB Inbox on a computer for {me.new_design ? "" : "the dashboard, "}contacts, broadcasts, AI Team{me.new_design ? "" : ", the morning report and settings"}.</p>
       </Card>
 
       <Button variant="secondary" className="h-12 text-[15px]" onClick={logout}>Log out</Button>

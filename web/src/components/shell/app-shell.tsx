@@ -64,7 +64,7 @@ export function AppShell({ me, children }: { me: Me; children: React.ReactNode }
     router.replace("/login");
   }
 
-  const PHONE_OK = ["/inbox", "/notifications", "/more", "/payments", "/settings/notifications", "/contacts", ...(me.new_design ? ["/dashboard", "/morning-report"] : [])];
+  const PHONE_OK = ["/inbox", "/notifications", "/more", "/payments", "/settings/notifications", "/contacts", ...(me.new_design ? ["/dashboard", "/morning-report", "/settings"] : [])];
   const desktopOnly = !PHONE_OK.some((p) => pathname === p || pathname.startsWith(p + "/"));
   // On a phone the app opens on the chat list (or payments for accounts), never the dashboard. In the new design the
   // dashboard can then be opened from More, so only the first page of a visit is changed.
