@@ -24,7 +24,11 @@ export interface ProductDate {
   available: number; deposit: number;
   /** The airline of this departure, when the booking system names it. */
   airline?: string;
+  /** A running promotion on this date: RM off per adult or single room, people it is still open to, and its campaign. */
+  discount?: number; promo_seats?: number; campaign?: string;
 }
+/** The normal adult price less the promotion that is still open on this date. */
+export const netAdult = (r: ProductDate) => r.price_adult - ((r.promo_seats ?? 1) > 0 ? r.discount ?? 0 : 0);
 export interface Product {
   id: string; name: string; destination: string; days: number; inclusions: string[]; exclusions: string[];
   hotels: string[]; itinerary: { day: number; title: string; activities: string[] }[]; itinerary_pdf_url: string | null;
@@ -62,7 +66,10 @@ export interface TravelBoostProvider {
   /** Every package that has future dates (for the general assistant). */
   listPackages?(): Promise<PackageSummary[]>;
 }
-export interface PackageSummary { product_id: string; name: string; upcoming_dates: number; first_date: string; last_date: string; price_adult_from: number }
+export interface PackageSummary { product_id: string; name: string; upcoming_dates: number; first_date: string; last_date: string; price_adult_from: number;
+  /** The date with the lowest price after any promotion. */
+  cheapest?: ProductDate;
+}
 
 /** Groups dated rows into one line per package. */
 export function summarisePackages(rows: ProductDate[], now = Date.now()): PackageSummary[] {
@@ -70,12 +77,13 @@ export function summarisePackages(rows: ProductDate[], now = Date.now()): Packag
   for (const r of rows) {
     if (Date.parse(r.start_date) <= now) continue;
     const cur = by.get(r.product_id);
-    if (!cur) by.set(r.product_id, { product_id: r.product_id, name: r.product_name, upcoming_dates: 1, first_date: r.start_date, last_date: r.start_date, price_adult_from: r.price_adult });
+    if (!cur) by.set(r.product_id, { product_id: r.product_id, name: r.product_name, upcoming_dates: 1, first_date: r.start_date, last_date: r.start_date, price_adult_from: r.price_adult, cheapest: r });
     else {
       cur.upcoming_dates++;
       if (r.start_date < cur.first_date) cur.first_date = r.start_date;
       if (r.start_date > cur.last_date) cur.last_date = r.start_date;
       if (r.price_adult > 0 && (cur.price_adult_from === 0 || r.price_adult < cur.price_adult_from)) cur.price_adult_from = r.price_adult;
+      if (r.price_adult > 0 && (!cur.cheapest?.price_adult || netAdult(r) < netAdult(cur.cheapest))) cur.cheapest = r;
     }
   }
   return [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
