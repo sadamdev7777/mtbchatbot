@@ -3,7 +3,7 @@
 import { capRows, MAX_ROWS, normalizePhone } from "../core/rules.ts";
 import { dayMonthMs, monthLabelMs } from "../core/nlp.ts";
 import { tourName } from "../providers/travelcrm.ts";
-import { activeDiscount, adultPrice, type Discount } from "../core/discount.ts";
+import { adultsTotal, amountOff, offer, type PromoUntil } from "../core/discount.ts";
 import { db } from "../db.ts";
 import type { TravelBoostProvider } from "../providers/travelboost.ts";
 import type { ToolDef } from "./model.ts";
@@ -11,9 +11,9 @@ import type { ToolDef } from "./model.ts";
 const nullable = (type: string, description: string) => ({ type: [type, "null"], description });
 
 /** One package's dates as a price list: every date with its adult price, and which dates carry the lowest price. */
-export function packagePrices(rows: { product_id: string; product_name: string; start_date: string; end_date: string; price_adult: number; price_adult_normal?: number; available: number; airline?: string | null }[]) {
+export function packagePrices(rows: { product_id: string; product_name: string; start_date: string; end_date: string; price_adult: number; price_adult_normal?: number; promo_seats_left?: number; promo_until?: string; available: number; airline?: string | null }[]) {
   const dates = rows.filter((x) => x.price_adult > 0).sort((a, b) => a.start_date.localeCompare(b.start_date))
-    .map((x) => ({ start_date: x.start_date, end_date: x.end_date, price_adult: x.price_adult, ...(x.price_adult_normal ? { price_adult_normal: x.price_adult_normal } : {}), available: x.available, airline: x.airline ?? null }));
+    .map((x) => ({ start_date: x.start_date, end_date: x.end_date, price_adult: x.price_adult, ...(x.price_adult_normal ? { price_adult_normal: x.price_adult_normal, promo_seats_left: x.promo_seats_left, promo_until: x.promo_until } : {}), available: x.available, airline: x.airline ?? null }));
   const low = dates.length ? Math.min(...dates.map((d) => d.price_adult)) : null;
   return {
     product_id: rows[0]?.product_id ?? null, package: rows[0] ? customerPackageName(rows[0].product_name) : null,
@@ -204,10 +204,11 @@ export function travellersLabel(t: Travellers): string {
 }
 
 /** The total for these travellers on one date, from that date's own price table; null when a price or a bed choice is missing. */
-export function totalFor(t: Partial<Travellers> | null | undefined, p: { price_adult: number; price_child_with_bed: number | null; price_child_no_bed: number | null; price_infant: number | null }): number | null {
+export function totalFor(t: Partial<Travellers> | null | undefined, p: { price_adult: number; price_adult_normal?: number; promo_seats_left?: number; price_child_with_bed: number | null; price_child_no_bed: number | null; price_infant: number | null }): number | null {
   if (!t || !t.adults || t.children_bed_unknown) return null;
-  let sum = 0;
-  for (const [n, price] of [[t.adults, p.price_adult], [t.children_with_bed, p.price_child_with_bed], [t.children_no_bed, p.price_child_no_bed], [t.infants, p.price_infant]] as [number | undefined, number | null][]) {
+  if (!p.price_adult) return null;
+  let sum = adultsTotal(t.adults, p);
+  for (const [n, price] of [[t.children_with_bed, p.price_child_with_bed], [t.children_no_bed, p.price_child_no_bed], [t.infants, p.price_infant]] as [number | undefined, number | null][]) {
     if (!n) continue;
     if (!price) return null;
     sum += n * price;
@@ -216,13 +217,13 @@ export function totalFor(t: Partial<Travellers> | null | undefined, p: { price_a
 }
 
 export interface TripRow { group_id: string; package: string | null; start_date: string; end_date: string; airline: string | null; available: number;
-  price_adult: number; price_adult_normal?: number; price_child_with_bed: number | null; price_child_no_bed: number | null; price_infant: number | null }
+  price_adult: number; price_adult_normal?: number; promo_seats_left?: number; promo_until?: string; price_child_with_bed: number | null; price_child_no_bed: number | null; price_infant: number | null }
 
 /** The chosen date as staff see it beside the chat: its prices, the total for the travellers, and when that was read. */
 export function tripRecord(row: TripRow, party: Partial<Travellers> | null | undefined, checkedAt = new Date().toISOString()) {
   return {
     group_id: row.group_id, package: row.package, start_date: row.start_date, end_date: row.end_date, airline: row.airline, available: row.available,
-    price_adult: row.price_adult, ...(row.price_adult_normal ? { price_adult_normal: row.price_adult_normal } : {}),
+    price_adult: row.price_adult, ...(row.price_adult_normal ? { price_adult_normal: row.price_adult_normal, promo_seats_left: row.promo_seats_left, promo_until: row.promo_until } : {}),
     price_child_with_bed: row.price_child_with_bed, price_child_no_bed: row.price_child_no_bed, price_infant: row.price_infant,
     total: totalFor(party, row), checked_at: checkedAt,
   };
@@ -254,12 +255,14 @@ async function ownsBooking(ctx: ToolContext, ref: string) {
   return { booking: b, error: null };
 }
 
-/** The discount running today, from the company settings. */
-async function discountToday(companyId: string): Promise<Discount | null> {
+/** The last day of each campaign, from the company settings. */
+async function promoUntil(companyId: string): Promise<PromoUntil> {
   const { data } = await db().from("companies").select("settings").eq("id", companyId).maybeSingle();
-  return activeDiscount(data?.settings as Record<string, unknown> | null);
+  return ((data?.settings as Record<string, unknown> | null)?.promo_until ?? {}) as PromoUntil;
 }
-const discountNote = (d: Discount | null) => d ? { discount_note: `price_adult is what an adult pays, discount already taken off; price_adult_normal is the normal price. Until ${d.until}, adults only: child, infant and single-room prices have no discount. Never subtract again.` } : {};
+const discountNote = (rows: { price_adult_normal?: number }[]) => rows.some((x) => x.price_adult_normal)
+  ? { discount_note: "Rows with price_adult_normal have a promotion: price_adult is what an adult pays, the discount is already off. It is for adults and single rooms only, not children or infants, until promo_until, and only for the next promo_seats_left people; total_for_travellers already counts that. Rows without price_adult_normal have no discount." }
+  : { discount_note: "None of these dates has a discount." };
 
 /** Keeps the chosen date (from this turn's search, else looked up) with the chat. */
 async function rememberTrip(ctx: ToolContext, groupId: string) {
@@ -272,7 +275,7 @@ async function rememberTrip(ctx: ToolContext, groupId: string) {
     const x = (await ctx.tb.searchProducts({ destination: "", product_ids: ids, pax: 1, limit: 400 }).catch(() => null))?.rows.find((r) => r.group_id === groupId);
     if (!x) return null;
     row = { group_id: x.group_id, package: customerPackageName(x.product_name), start_date: x.start_date, end_date: x.end_date, airline: x.airline ?? null, available: x.available,
-      ...adultPrice(x.price_adult, x.product_name, await discountToday(ctx.companyId)), price_child_with_bed: x.price_child, price_child_no_bed: x.price_child_no_bed ?? null, price_infant: x.price_infant };
+      ...offer(x, await promoUntil(ctx.companyId)), price_child_with_bed: x.price_child, price_child_no_bed: x.price_child_no_bed ?? null, price_infant: x.price_infant };
   }
   const trip = tripRecord(row, party);
   e.keyDetails.trip = trip;
@@ -290,14 +293,14 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       // Another package of ours, asked about in passing: looked up by its own ID instead of this agent's packages.
       const otherId = input.product_id && !ctx.agent.travelboost_product_ids.includes(String(input.product_id)) ? String(input.product_id) : null;
       const r = await ctx.tb.searchProducts({ destination: otherId ? "" : input.destination || ctx.agent.destination, product_ids: otherId ? [otherId] : ctx.agent.travelboost_product_ids, month: input.month, pax, airline: input.airline || undefined });
-      const disc = await discountToday(ctx.companyId);
+      const until = await promoUntil(ctx.companyId);
       const party = (e.keyDetails.travellers ?? ctx.conversation.key_details?.travellers) as Travellers | undefined;
       const rows = capRows(r.rows, MAX_ROWS).map((x) => ({
         group_id: x.group_id, product_id: x.product_id, package: customerPackageName(x.product_name), start_date: x.start_date, end_date: x.end_date,
-        ...adultPrice(x.price_adult, x.product_name, disc), price_child_with_bed: x.price_child, price_child_no_bed: x.price_child_no_bed ?? null, price_single_room: x.price_single ?? null,
+        ...offer(x, until), price_child_with_bed: x.price_child, price_child_no_bed: x.price_child_no_bed ?? null, price_single_room: x.price_single ? x.price_single - amountOff(x, until) : null,
         price_infant: x.price_infant, available: x.available, deposit: x.deposit, tour: tourName(x.destination), airline: x.airline ?? null,
       })).map((x) => { const total = totalFor(party, x); return total === null ? x : { ...x, total_for_travellers: total }; });
-      out = { month: input.month, pax, total_dates_in_month: r.total, exact_matches: r.exactMatches, ...discountNote(disc), ...(party && rows.some((x) => "total_for_travellers" in x) ? { total_note: `total_for_travellers is for ${travellersLabel(party)}` } : {}), rows };
+      out = { month: input.month, pax, total_dates_in_month: r.total, exact_matches: r.exactMatches, ...discountNote(rows), ...(party && rows.some((x) => "total_for_travellers" in x) ? { total_note: `total_for_travellers is for ${travellersLabel(party)}` } : {}), rows };
       summary = `search_products · ${input.destination || ctx.agent.destination} · ${input.month ? monthLabelMs(input.month) : "any"} · ${rows.length} results`;
       e.seatData = { checked_at: new Date().toISOString(), summary: rows.slice(0, 3).map((x) => `${dayMonthMs(x.start_date)}: ${x.available} seats`).join(", "), rows };
       e.keyDetails = { ...e.keyDetails, month: input.month, pax, ...(otherId ? {} : { destination: ctx.agent.destination }),
@@ -326,9 +329,9 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
           for (const x of (await ctx.tb.searchProducts({ destination: "", product_ids: [id], month, pax: 1, limit: 200 })).rows) seen.set(x.group_id, x);
         }
       }
-      const disc = await discountToday(ctx.companyId);
-      const out0 = packagePrices([...seen.values()].map((x) => ({ ...x, ...adultPrice(x.price_adult, x.product_name, disc) })));
-      out = out0.dates.length ? { ...out0, ...discountNote(disc), note: "Adult prices per person. Group the dates by price when you show them, lowest first. Child, infant and single-room prices for a date come from search_products." }
+      const until = await promoUntil(ctx.companyId);
+      const out0 = packagePrices([...seen.values()].map((x) => ({ ...x, ...offer(x, until) })));
+      out = out0.dates.length ? { ...out0, ...discountNote(out0.dates), note: "Adult prices per person. Group the dates by price when you show them, lowest first. Child, infant and single-room prices for a date come from search_products." }
         : { error: "No future dates found for this package." };
       summary = `package_prices · ${out0.package ?? id} · ${out0.dates.length} dates${out0.lowest ? ` · from RM${out0.lowest.price_adult}` : ""}`;
       break;
@@ -390,8 +393,8 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
     }
     case "list_packages": {
       const list = ctx.tb.listPackages ? await ctx.tb.listPackages() : [];
-      const disc = await discountToday(ctx.companyId);
-      out = { packages: list.slice(0, 60).map((p) => { const a = adultPrice(p.price_adult_from, p.name, disc); return { ...p, price_adult_from: a.price_adult, ...(a.price_adult_normal ? { price_adult_from_normal: a.price_adult_normal } : {}) }; }), ...discountNote(disc), note: list.length ? "Prices are the lowest adult price; dates and seats come from search_products." : "No package list is available. Ask the customer which destination they want." };
+      const until = await promoUntil(ctx.companyId);
+      out = { packages: list.slice(0, 60).map(({ cheapest, ...p }) => { const a = cheapest ? offer(cheapest, until) : null; return a?.price_adult_normal ? { ...p, price_adult_from: a.price_adult, price_adult_from_normal: a.price_adult_normal, promo_until: a.promo_until } : p; }), note: list.length ? "Prices are the lowest adult price; price_adult_from already has the promotion taken off when price_adult_from_normal is there, and only some dates have it. Dates and seats come from search_products." : "No package list is available. Ask the customer which destination they want." };
       summary = `list_packages · ${list.length} packages`;
       break;
     }
