@@ -2,11 +2,13 @@
 // Uses TravelCRM's public package list (GET {base}/api/products), the same feed its own website uses.
 // Bookings, invoices and payments stay in TravelCRM: staff handle them there.
 import { capRows, MAX_ROWS } from "../core/rules.ts";
-import { type Booking, type Customer, type Invoice, type LockLink, type PackageSummary, type Passenger, type Product, type ProductDate, type SearchResult, summarisePackages, type TravelBoostProvider } from "./travelboost.ts";
+import { type Booking, type Customer, type Invoice, type LockLink, netAdult, type PackageSummary, type Passenger, type Product, type ProductDate, type SearchResult, summarisePackages, type TravelBoostProvider } from "./travelboost.ts";
 
 interface CrmGroup {
   id: number; code: string; departureDate: string; travelDate?: string; flight?: string | null;
   price: { adult: number; children?: number; childrenNoBed?: number; infant?: number; single?: number; discount?: number };
+  /** The promotion on this date: people it is still open to, and the campaign's name. */
+  promoSeats?: number | null; promoCampaign?: string | null;
   capacity: number; available: number; itinerary?: string | null; bookingUrl?: string | null; airline?: string | null;
 }
 interface CrmPackage { id: number; name: string; code: string; deposit?: number; groups: CrmGroup[] }
@@ -58,8 +60,8 @@ export function bestGroupPerDate(rows: ProductDate[], pax: number): ProductDate[
   return [...byDate.values()].map((list) => {
     const enough = list.filter((r) => r.available >= pax);
     return enough.length
-      ? enough.sort((a, b) => a.price_adult - b.price_adult || b.available - a.available)[0]
-      : list.sort((a, b) => b.available - a.available || a.price_adult - b.price_adult)[0];
+      ? enough.sort((a, b) => netAdult(a) - netAdult(b) || b.available - a.available)[0]
+      : list.sort((a, b) => b.available - a.available || netAdult(a) - netAdult(b))[0];
   });
 }
 
@@ -88,6 +90,7 @@ export function toProductDates(pkgs: CrmPackage[]): ProductDate[] {
         ...(Number(g.price?.childrenNoBed) > 0 ? { price_child_no_bed: Number(g.price!.childrenNoBed) } : {}),
         ...(Number(g.price?.single) > 0 ? { price_single: Number(g.price!.single) } : {}),
         available: Math.max(0, Number(g.available ?? 0)), deposit: Number(p.deposit ?? 0),
+        ...(Number(g.price?.discount) > 0 ? { discount: Number(g.price!.discount), ...(g.promoSeats !== null && g.promoSeats !== undefined ? { promo_seats: Number(g.promoSeats) } : {}), ...(g.promoCampaign ? { campaign: g.promoCampaign } : {}) } : {}),
         ...(airlineName(g.airline) ? { airline: airlineName(g.airline) } : {}),
       });
     }
