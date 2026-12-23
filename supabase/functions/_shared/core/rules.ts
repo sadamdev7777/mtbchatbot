@@ -27,16 +27,20 @@ export const WEATHER_WORDS = ["musim hujan", "hujan", "monsun", "musim tengkujuh
 /** Normal Malaysian Malay that contains a banned word ("tak dapat" = cannot). */
 const MALAY_OK = [
   /(^|[^\p{L}])(tak|tidak|x|belum)\s+dapat(?=$|[^\p{L}])/gu,
-  // "dapat" meaning to get something, as in MTB's own insurance answer ("kalau dapat booking minggu ni").
-  /(^|[^\p{L}])(kalau\s+dapat|dapat\s+(booking|pasangan|seat|diskaun|bagasi|makanan|bilik))(?=$|[^\p{L}])/gu,
   // "ibu" and "bapa" as a parent, not as a way to address the customer.
   /(^|[^\p{L}])(ibu\s+bapa|ibu\s+(mengandung|hamil)|(riba|pangkuan|seorang|bersama|dengan)\s+ibu)(?=$|[^\p{L}])/gu,
+];
+
+/** "dapat" is only Indonesian-sounding as "can" ("dapat memberikan", "kami dapat bantu"); as "get" it is everyday Malay. */
+const DAPAT_AS_CAN = [
+  /(^|[^\p{L}])dapat\s+((me(m|n|ng|ny)?|ber)\p{L}{3,}|di(?!skaun|nner|rham|sember|sney)\p{L}{3,})/u,
+  /(?<!supaya\s)(?<![\p{L}])(kami|saya|kita)\s+dapat\s+(bantu|beri|buat|hantar|semak|sahkan|uruskan|terima)(?!\p{L})/u,
 ];
 
 export function findBannedWords(text: string, words: string[]): string[] {
   let lower = text.toLowerCase();
   for (const re of MALAY_OK) lower = lower.replace(re, "$1 ");
-  return words.filter((w) => new RegExp(`(^|[^\\p{L}])${escapeRegex(w.toLowerCase())}([^\\p{L}]|$)`, "u").test(lower));
+  return words.filter((w) => w.toLowerCase() === "dapat" ? DAPAT_AS_CAN.some((re) => re.test(lower)) : new RegExp(`(^|[^\\p{L}])${escapeRegex(w.toLowerCase())}([^\\p{L}]|$)`, "u").test(lower));
 }
 
 export function escapeRegex(s: string): string {
