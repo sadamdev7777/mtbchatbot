@@ -57,7 +57,7 @@ export function AgentProfile({ id }: { id: string }) {
 
   if (!a || !dir) return <Skeleton rows={6} className="p-6 md:p-8" />;
   return (
-    <div className="mx-auto flex max-w-[1280px] flex-col gap-5 p-4 md:p-8">
+    <div className="mx-auto flex max-w-[1760px] flex-col gap-5 p-4 md:p-8">
       <header className="flex flex-col gap-4">
         <Link href="/ai" className="text-sm font-semibold">← AI Team</Link>
         <div className="flex flex-wrap items-center gap-4">

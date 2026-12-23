@@ -77,7 +77,7 @@ export function DashboardHome() {
           <p className="text-[13px] text-muted md:text-sm">{new Date().toLocaleDateString("en-MY", { weekday: "long", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kuala_Lumpur" })}{me.role === "staff" ? " · your chats" : ""}</p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          {me.role !== "staff" && (dir?.teams.length ?? 0) > 1 ? <Select aria-label="Team" value={team} onChange={(e) => setTeam(e.target.value)} className="h-11 w-36"><option value="">All teams</option>{dir?.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select> : null}
+          {me.role !== "staff" && (dir?.teams.length ?? 0) > 1 ? <Select aria-label="Team" value={team} onChange={(e) => setTeam(e.target.value)} className="h-11 w-full sm:w-44"><option value="">All teams</option>{dir?.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select> : null}
           <div role="group" aria-label="Period" className="flex flex-1 gap-1 rounded-xl bg-line p-1 sm:flex-none">
             {(Object.keys(RANGES) as Range[]).map((k) => (
               <button key={k} type="button" aria-pressed={range === k} onClick={() => setRange(k)} className={cn("h-9 flex-1 whitespace-nowrap rounded-lg px-4 text-sm font-semibold", range === k ? "bg-white text-ink" : "text-body")}>{k === "today" ? "Today" : k === "7d" ? "7 days" : "30 days"}</button>

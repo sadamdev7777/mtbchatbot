@@ -93,7 +93,7 @@ export function ContactProfile({ id }: { id: string }) {
 
   const conv = convs[0];
   return (
-    <div className="mx-auto flex max-w-[1280px] flex-col gap-5 p-4 md:p-8">
+    <div className="mx-auto flex max-w-[1760px] flex-col gap-5 p-4 md:p-8">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-sm text-muted"><Link href="/contacts">Contacts</Link> / Profile</p>

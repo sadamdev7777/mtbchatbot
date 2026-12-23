@@ -326,7 +326,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
       {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
       <input ref={fileRef} type="file" className="hidden" onChange={(e) => e.target.files?.[0] && attach(e.target.files[0])} />
       <div className="hidden flex-wrap items-center justify-between gap-2 md:flex">
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           <AttachMenu disabled={replyDisabled || mode === "note" || busy} onPickFile={() => fileRef.current?.click()} onSendItinerary={sendItinerary} />
           <Button variant="secondary" onClick={onOpenTemplates} disabled={locked}>Template</Button>
           <Button variant="secondary" className="hidden md:inline-flex" onClick={() => setText("/")} disabled={replyDisabled || mode === "note"}>Quick reply</Button>
@@ -352,8 +352,8 @@ function WindowPill({ open, leftMs }: { open: boolean; leftMs: number }) {
       className={cn("h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold", open && mins > 240 ? "hidden md:inline-flex" : "inline-flex", tone)}>
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden className="shrink-0"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
       <span className="whitespace-nowrap">{open
-        ? <><span className="hidden md:inline">Free reply closes in </span><span className="tabular-nums">{left}</span><span className="md:hidden"> left</span></>
-        : <><span className="md:hidden">Window closed</span><span className="hidden md:inline">24-hour window closed · templates only</span></>}</span>
+        ? <><span className="hidden lg:inline">Free reply closes in </span><span className="tabular-nums">{left}</span><span className="lg:hidden"> left</span></>
+        : <><span className="lg:hidden">Window closed</span><span className="hidden lg:inline">24-hour window closed · templates only</span></>}</span>
     </span>
   );
 }

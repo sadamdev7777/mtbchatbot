@@ -12,7 +12,7 @@ export function SectionFrame({ title, description, tabs, phoneTabs = true, actio
   title: string; description?: string; tabs?: { key: string; label: string; href: string }[]; /** Off when the other tabs only work on a computer. */ phoneTabs?: boolean; actions?: React.ReactNode; children: React.ReactNode;
 }) {
   return (
-    <div className="mx-auto flex max-w-[1280px] flex-col gap-4 p-3 md:gap-5 md:p-8">
+    <div className="mx-auto flex max-w-[1760px] flex-col gap-4 p-3 md:gap-5 md:p-8">
       <div className="flex flex-wrap items-end justify-between gap-2 md:gap-3">
         <div className="min-w-0">
           <h1 className="text-xl font-bold text-ink md:text-2xl">{title}</h1>
