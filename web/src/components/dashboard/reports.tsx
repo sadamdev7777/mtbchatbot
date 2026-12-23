@@ -9,7 +9,8 @@ import { download, toCsv } from "@/lib/csv";
 import { isAdmin } from "@/lib/roles";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn, rm } from "@/lib/utils";
-import { dur, RANGES, rangeDates } from "./overview";
+import { AgentStatusCard } from "./agent-status";
+import { type Destination, DestinationsCard, dur, RANGES, rangeDates } from "./overview";
 
 const TABS = [["staff", "Staff"], ["bot", "Bot"], ["funnel", "Funnel"], ["cost", "Cost"]] as const;
 
@@ -18,8 +19,10 @@ export function Reports() {
   const [range, setRange] = useState<keyof typeof RANGES>("30d");
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("staff");
   const [d, setD] = useState<any>(null);
+  const [dest, setDest] = useState<Destination[]>([]);
   useEffect(() => {
     const { from, to } = rangeDates(range);
+    supabaseBrowser().rpc("rpc_dashboard_extra", { p_from: from, p_to: to, p_team: null }).then(({ data }) => setDest((data as { destinations?: Destination[] } | null)?.destinations ?? []));
     supabaseBrowser().rpc("rpc_reports", { p_from: from, p_to: to }).then(({ data }) => setD(data));
   }, [range]);
 
@@ -60,6 +63,7 @@ export function Reports() {
       ) : null}
       {d && tab === "bot" ? (
         <div className="grid gap-5 lg:grid-cols-2">
+          <div className="lg:col-span-2"><AgentStatusCard results={Object.fromEntries(dest.map((r) => [r.agent_id, r]))} period={RANGES[range].toLowerCase()} /></div>
           <Card className="overflow-x-auto lg:col-span-2">
             <CardHeader title="By agent" />
             <table className="stack-sm w-full text-left text-sm md:min-w-[640px]">
@@ -73,6 +77,7 @@ export function Reports() {
       ) : null}
       {d && tab === "funnel" ? (
         <div className="grid gap-5 lg:grid-cols-2">
+          <div className="lg:col-span-2"><DestinationsCard rows={dest} period={RANGES[range].toLowerCase()} /></div>
           <Card className="overflow-x-auto lg:col-span-2">
             <CardHeader title="Funnel by source" />
             <table className="stack-sm w-full text-left text-sm md:min-w-[560px]">

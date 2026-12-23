@@ -11,6 +11,7 @@ import { completeEmbeddedSignup, discoverWhatsApp, newPin } from "../_shared/pro
 import { listAds, realBankFor, testHrBoost, testMetaAds, testSmtp } from "../_shared/providers/others.ts";
 import { realTravelBoostFor } from "../_shared/providers/travelboost.ts";
 import { DEFAULT_TRAVELCRM_URL, TravelCrmSource } from "../_shared/providers/travelcrm.ts";
+import { TravelCrmBookings } from "../_shared/providers/travelcrm-bookings.ts";
 
 async function runTest(companyId: string, key: IntegrationKey): Promise<string> {
   const i = await getIntegration(companyId, key);
@@ -113,6 +114,14 @@ async function runTest(companyId: string, key: IntegrationKey): Promise<string> 
       const r = await tb.searchProducts({ month, pax: 1 });
       if (!(await secret("webhook_secret"))) throw new Error("Webhook secret is required to verify TravelBoost events");
       return `TravelBoost answered: ${r.total} departures in ${month}`;
+    }
+    case "travelcrm_bookings": {
+      const link = await secret("connector_link");
+      if (!link) throw new Error("Paste the TravelCRM connector link first");
+      const names = await new TravelCrmBookings(link).tools();
+      const missing = ["match_leads_to_bookings", "search_bookings", "get_booking_summary"].filter((t) => !names.includes(t));
+      if (missing.length) throw new Error("This link cannot read bookings. Create it under a Super Admin user in TravelCRM");
+      return "TravelCRM answered: bookings and payments can be read";
     }
     case "bank_email": {
       if (!String(c.trusted_senders ?? "").trim()) throw new Error("Add at least one trusted sender address");

@@ -10,6 +10,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { tripInfo } from "@/lib/trip";
 import { NOT_CUSTOMER, stageLabel, type Conversation, type ConversationLabel, type Stage } from "@/lib/types";
 import { ago, cn, labelStyle, rm } from "@/lib/utils";
+import { LinkBookingDialog } from "@/components/bookings/link-booking";
 import { NotCustomerDialog } from "./not-customer";
 
 const STEPS: { key: Stage; label: string }[] = [
@@ -28,6 +29,7 @@ export function CustomerPanelV2({ conv, dir, labels }: { conv: Conversation; dir
   const [ask, setAsk] = useState<Stage | null>(null);
   const [adding, setAdding] = useState(false);
   const [who, setWho] = useState(false);
+  const [linking, setLinking] = useState(false);
   const [err, setErr] = useState("");
   const [next, setNext] = useState<string | null>(null);
   useEffect(() => {
@@ -57,6 +59,7 @@ export function CustomerPanelV2({ conv, dir, labels }: { conv: Conversation; dir
   return (
     <aside aria-label="Customer profile" className="flex h-full flex-col gap-5 overflow-y-auto border-l border-line bg-white p-5 text-sm">
       {who ? <NotCustomerDialog conv={conv} onClose={() => setWho(false)} /> : null}
+      {linking ? <LinkBookingDialog conversationId={conv.id} name={contact.name ?? `+${contact.wa_id}`} onClose={() => setLinking(false)} /> : null}
       <div className="flex items-center gap-3">
         <Avatar name={contact.name ?? contact.wa_id} size={48} light />
         <div className="min-w-0 flex-1">
@@ -113,7 +116,7 @@ export function CustomerPanelV2({ conv, dir, labels }: { conv: Conversation; dir
               <p className="text-xs text-muted">Price and seats checked {ago(trip.chosen.checkedAt)}. Check again before you send an invoice.</p>
             </>
           ) : trip.name ? <p className="text-xs text-muted">No date chosen yet.</p> : null}
-          {conv.booking_ref ? <Row k="Booking" v={conv.booking_ref} /> : null}
+          {conv.booking_ref ? <Row k="Booking" v={conv.booking_ref} /> : <button type="button" onClick={() => setLinking(true)} className="self-start text-[13px] font-semibold text-brand-darker underline underline-offset-2">Link a TravelCRM booking</button>}
         </div>
       )}
 

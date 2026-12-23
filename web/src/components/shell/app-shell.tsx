@@ -3,7 +3,7 @@ import { GlobalSearch } from "@/components/shell/global-search";
 import { StackTables } from "@/components/shell/stack-tables";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/ui/misc";
 import { MeProvider } from "@/components/shell/me-context";
 import { NotificationCenter } from "@/components/shell/notification-center";
@@ -64,12 +64,16 @@ export function AppShell({ me, children }: { me: Me; children: React.ReactNode }
     router.replace("/login");
   }
 
-  const PHONE_OK = ["/inbox", "/notifications", "/more", "/payments", "/settings/notifications", "/contacts"];
+  const PHONE_OK = ["/inbox", "/notifications", "/more", "/payments", "/settings/notifications", "/contacts", ...(me.new_design ? ["/dashboard"] : [])];
   const desktopOnly = !PHONE_OK.some((p) => pathname === p || pathname.startsWith(p + "/"));
-  // On a phone the home screen is the chat list (or payments for accounts), never the dashboard.
+  // On a phone the app opens on the chat list (or payments for accounts), never the dashboard. In the new design the
+  // dashboard can then be opened from More, so only the first page of a visit is changed.
+  const first = useRef(true);
   useEffect(() => {
-    if (pathname.startsWith("/dashboard") && window.matchMedia("(max-width: 767px)").matches) router.replace(me.role === "accounts" ? "/payments" : "/inbox");
-  }, [pathname, router, me.role]);
+    const landing = first.current;
+    first.current = false;
+    if (pathname.startsWith("/dashboard") && (landing || !me.new_design) && window.matchMedia("(max-width: 767px)").matches) router.replace(me.role === "accounts" ? "/payments" : "/inbox");
+  }, [pathname, router, me.role, me.new_design]);
 
   return (
     <MeProvider me={me}>
