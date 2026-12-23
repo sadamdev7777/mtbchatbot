@@ -103,3 +103,7 @@ a:hover { color: var(--color-brand-dark); }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
 }
+
+/* New design: softer, borderless cards on the grey page. A card inside a card keeps its line. */
+[data-design="v2"] .ui-card:not(.border-dashed):not(.bg-warn-soft) { border-color: transparent; border-radius: 1.125rem; }
+[data-design="v2"] .ui-card .ui-card { border-color: var(--color-line); border-radius: 0.875rem; }

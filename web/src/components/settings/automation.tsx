@@ -31,7 +31,7 @@ export function AutomationSettings() {
   }
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted">&ldquo;If this, do that&rdquo; rules that run without staff. Routing chats to agents: <Link href="/ai?tab=router">Router</Link> · Customer follow-ups: Follow-up tab in the agent · Auto/Assist mode: agent profile.</p>
+      <p className="text-sm text-muted">These run by themselves. Which agent gets a chat is set in <Link href="/ai/router">AI Team</Link>, and follow-ups in each agent&apos;s profile.</p>
       {rules.map((r) => {
         const d = RULES[r.key];
         return (
@@ -39,9 +39,9 @@ export function AutomationSettings() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="font-semibold">{d.name}</p>
-                <p className="mt-1 text-sm"><span className="mr-1 rounded bg-info-soft px-1.5 py-0.5 text-xs font-bold text-info">IF</span>{d.when}</p>
-                <p className="mt-1 text-sm"><span className="mr-1 rounded bg-success-soft px-1.5 py-0.5 text-xs font-bold text-success">THEN</span>{d.then}</p>
-                <p className="mt-1 text-xs text-muted">{r.enabled ? `${r.runs_count} runs` : "Off"}</p>
+                <p className="mt-1 text-sm"><span className="text-muted">When</span> {d.when}</p>
+                <p className="mt-0.5 text-sm"><span className="text-muted">Then</span> {d.then}</p>
+                <p className="mt-1 text-xs text-muted">{r.enabled ? `On, used ${r.runs_count} ${r.runs_count === 1 ? "time" : "times"}` : "Off"}</p>
               </div>
               <Toggle checked={r.enabled} onChange={(v) => patch(r, { enabled: v })} label={`Turn on ${d.name}`} />
             </div>

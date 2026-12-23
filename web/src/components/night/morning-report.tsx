@@ -4,14 +4,26 @@ import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
-import { Badge, Card, CardHeader, Empty, Stat } from "@/components/ui/misc";
+import { Badge, Card, CardHeader, Empty } from "@/components/ui/misc";
 import { isAdmin } from "@/lib/roles";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { fmtDate } from "@/lib/utils";
+import { cn, fmtDate } from "@/lib/utils";
 
 interface Report { id: string; report_date: string; summary: any; body: string | null; status: string; phases: Record<string, any> }
 interface Sug { id: string; kind: string; title: string; payload: any; evidence: any[]; status: string; auto_applied: boolean; team_id: string | null }
 const KIND_LABEL: Record<string, string> = { official_answer: "Official answer", rule: "Rule", knowledge: "Knowledge", style: "Language style", staff: "Staff & leads", label: "Label", question: "Question" };
+
+interface Finding { issue: string; detail: string; conversation_id?: string }
+/** What each kind of finding means, worst first. */
+const FOUND: Record<string, { title: string; hint: string; bad?: boolean }> = {
+  invented_fact: { title: "Said something it had no source for", hint: "A fact that is not in the itinerary, the prices or your answers", bad: true },
+  wrong_seat_claim: { title: "Seats or dates may be wrong", hint: "It mentioned availability without checking first", bad: true },
+  unanswered_question: { title: "Did not answer the customer", hint: "The question was missed or passed over", bad: true },
+  failed_message: { title: "Message not delivered", hint: "WhatsApp refused it", bad: true },
+  price_no_booking_ask: { title: "Gave a price but did not offer to book", hint: "A chance to close was missed" },
+  style_break: { title: "Did not sound right", hint: "Tone, wording or a confusing reply" },
+};
+const plain = (t: string) => { const x = String(t ?? "").replace(/\*/g, "").trim(); return x.length > 260 ? `${x.slice(0, 260)}…` : x; };
 
 /** An answer for the bot: its text, and, when the trainer took it from a staff chat, where it came from and how long it holds. */
 function AnswerBody({ s, draft, onChange }: { s: Sug; draft: any; onChange: (d: any) => void }) {
@@ -117,118 +129,125 @@ export function MorningReport() {
   const questions = sugs.filter((s) => s.kind === "question" && s.status === "pending");
   const waiting = sugs.filter((s) => s.kind !== "question" && s.status === "pending");
   const decided = sugs.filter((s) => s.kind !== "question" && s.status !== "pending");
+  const item = (s: Sug) => (
+    <li key={s.id} className="flex flex-col gap-2.5 px-5 py-4 text-sm">
+      <div className="flex flex-wrap items-center gap-2"><Badge tone="info">{KIND_LABEL[s.kind] ?? s.kind}</Badge><strong className="text-[15px]">{s.title}</strong>
+        {Number(s.payload?.nights) > 1 ? <span className="text-xs text-muted">seen {s.payload.nights} nights in a row</span> : null}
+        {outcome(s) ? <Badge tone={outcome(s)!.tone}>{outcome(s)!.text}</Badge> : null}</div>
+      {s.kind === "official_answer" ? <AnswerBody s={s} draft={edit[s.id]} onChange={(d) => setEdit({ ...edit, [s.id]: d })} /> : null}
+      {s.kind === "style" ? <ul className="list-disc pl-5">{(s.payload.additions ?? []).map((a: any) => <li key={a.rule}>{a.rule}</li>)}</ul> : null}
+      {s.payload.dropped_reason ? <p className="text-danger">Reason: {s.payload.dropped_reason}</p> : null}
+      {s.evidence?.length && s.payload?.from !== "staff_chat" ? <p className="text-[13px] text-muted">{s.evidence.map((e: any, i: number) => typeof e === "string" ? <span key={i}>&ldquo;{e}&rdquo; </span> : e.conversation_id ? <Link key={i} href={`/inbox?c=${e.conversation_id}`} className="mr-3 font-semibold">Open chat{s.evidence.length > 1 ? ` ${i + 1}` : ""}</Link> : null)}</p> : null}
+      {canDecide(s) ? (
+        <div className="flex flex-wrap gap-2">
+          {s.status === "pending" ? <>
+            <Button onClick={() => decide(s, "approve", edit[s.id])}>Approve</Button>
+            {s.kind === "official_answer" ? <Button variant="secondary" onClick={() => setEdit({ ...edit, [s.id]: edit[s.id] ? undefined : { ...s.payload } })}>{edit[s.id] ? "Stop editing" : "Edit"}</Button> : null}
+            <Button variant="ghost" onClick={() => decide(s, "reject")}>Reject</Button>
+          </> : null}
+          {s.auto_applied && s.status === "approved" ? <Button size="sm" variant="secondary" onClick={() => decide(s, "rollback")}>Roll back</Button> : null}
+        </div>
+      ) : null}
+    </li>
+  );
+  // What the night job saw in the chats, worst kind first, each with a link to the chat.
+  const findings = (((rep?.phases as any)?.audit?.findings ?? []) as Finding[]).filter((x) => FOUND[x.issue]);
+  const found = Object.keys(FOUND).map((k) => ({ k, list: findings.filter((x) => x.issue === k) })).filter((x) => x.list.length);
+  const at = dates.indexOf(date);
+  const todo = waiting.length + questions.length;
+  const audited = Number(sm.chats_audited ?? 0);
+  const n = (c: number, one: string, many: string) => `${c} ${c === 1 ? one : many}`;
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4 md:gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">From the night job (midnight – 6 am): all bot and staff chats · <Link href="/morning-report/night-job">see schedule</Link></p>
-        <label className="flex items-center gap-2 text-sm font-semibold">Report date
-          <select value={date} onChange={(e) => setDate(e.target.value)} className="h-9 rounded-lg border border-input px-2">{dates.map((d) => <option key={d} value={d}>{fmtDate(d)}</option>)}</select></label>
+        <div className="flex items-center gap-1 rounded-xl bg-white p-1">
+          <button type="button" aria-label="Earlier report" disabled={at < 0 || at >= dates.length - 1} onClick={() => setDate(dates[at + 1])} className="flex h-10 w-10 items-center justify-center rounded-lg text-lg hover:bg-chip disabled:opacity-30">‹</button>
+          <select aria-label="Report date" value={date} onChange={(e) => setDate(e.target.value)} className="h-10 rounded-lg bg-transparent px-2 text-[15px] font-bold">{dates.map((d) => <option key={d} value={d}>{fmtDate(d)}</option>)}</select>
+          <button type="button" aria-label="Later report" disabled={at <= 0} onClick={() => setDate(dates[at - 1])} className="flex h-10 w-10 items-center justify-center rounded-lg text-lg hover:bg-chip disabled:opacity-30">›</button>
+        </div>
       </div>
-      {msg ? <p role="status" className="text-sm text-success">{msg}</p> : null}
-      {!rep ? <Card><Empty title="No morning report yet">The night job writes it at 6:00 am. Owners can run it now from the Night job tab.</Empty></Card> : (
+      {msg ? <p role="status" className="rounded-xl bg-success-soft px-4 py-3 text-sm font-semibold text-success">{msg}</p> : null}
+      {!rep ? <Card><Empty title="No morning report yet">It is written every day at 6am, after all of yesterday&apos;s chats are read.</Empty></Card> : (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Stat label="Chats audited" value={sm.chats_audited ?? 0} sub="all, not a sample" />
-            <Stat label="Price given, no booking ask" value={sm.price_no_booking_ask ?? 0} />
-            <Stat label="Unanswered questions" value={sm.unanswered_questions ?? 0} />
-            <Stat label="Needs-staff leads nobody touched" value={sm.untouched_needs_staff ?? 0} tone={sm.untouched_needs_staff ? "warn" : undefined} />
-          </div>
-          {sm.insights?.length ? <Card className="p-5 text-sm"><h2 className="font-semibold">Deposit or no deposit: what differed</h2><ul className="mt-2 list-disc pl-5">{sm.insights.map((i: string) => <li key={i}>{i}</li>)}</ul></Card> : null}
-          {learned.length || chatsRead ? (
-            <Card className="flex items-center gap-3 p-4 md:p-5">
-              <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#F5F3FF] text-xl">🎓</span>
-              <div className="min-w-0 text-sm">
-                <p className="font-semibold">{trainer} <span className="font-normal text-muted">· AI trainer</span></p>
-                <p className="text-muted">{chatsRead ? `Read ${chatsRead} ${chatsRead === 1 ? "chat" : "chats"} your staff answered yesterday. ` : ""}{learned.length ? <><strong className="text-ink">{learned.length} {learned.length === 1 ? "answer is" : "answers are"} ready to review</strong> below. The bot learns one only after it is approved.</> : "Nothing new worth teaching the bot this time."}</p>
-              </div>
+          <section className="rounded-3xl bg-sidebar p-6 text-white md:p-9">
+            <p className="text-2xl font-bold leading-snug tracking-tight md:text-[32px] md:leading-tight">{todo ? `${n(todo, "thing needs", "things need")} your answer today.` : findings.length ? "Nothing to approve. A few chats are worth a look." : "Nothing needs you today."}</p>
+            <p className="mt-2 max-w-2xl text-[15px] text-sidebar-text">{audited ? `The bot's ${n(audited, "chat", "chats")} from that day ${audited === 1 ? "was" : "were"} read in full. ` : "The bot had no chats to read that day. "}{findings.length ? `${n(findings.length, "problem was", "problems were")} found.` : "No problem was found."}</p>
+            <dl className="mt-6 flex flex-wrap gap-x-10 gap-y-4">{([["Customers chatted", sm.chats ?? 0], ["Bot chats read", audited], ["Staff chats read", chatsRead], ["Left waiting over 12 hours", sm.untouched_needs_staff ?? 0]] as const).map(([k, v]) => (
+              <div key={k}><dd className={cn("text-3xl font-bold tabular-nums tracking-tight", k.startsWith("Left") && Number(v) > 0 && "text-[#FFB547]")}>{v}</dd><dt className="text-[13px] text-sidebar-muted">{k}</dt></div>
+            ))}</dl>
+          </section>
+
+          {waiting.length ? (
+            <Card>
+              <CardHeader title={`Approve or reject (${waiting.length})`} description={learned.length ? `${n(learned.length, "answer", "answers")} ${trainer} picked up from your staff's chats. The bot learns one only after you approve it.` : "The bot changes only after you approve."}
+                action={admin && waiting.length > 1 ? (
+                  confirmAll ? (
+                    <span className="flex flex-wrap items-center gap-2 text-sm">
+                      <span>{confirmAll === "reject" ? `Reject all ${waiting.length}?` : `Approve all ${waiting.filter((s) => s.kind !== "official_answer").length}?`}</span>
+                      <Button size="sm" variant="ghost" disabled={bulk !== ""} onClick={() => setConfirmAll("")}>Cancel</Button>
+                      <Button size="sm" disabled={bulk !== ""} onClick={() => decideAll(confirmAll)}>{bulk ? "Working…" : "Yes"}</Button>
+                    </span>
+                  ) : (
+                    <span className="flex gap-2">
+                      <Button size="sm" variant="ghost" onClick={() => setConfirmAll("reject")}>Reject all</Button>
+                      {waiting.some((s) => s.kind !== "official_answer") ? <Button size="sm" variant="secondary" onClick={() => setConfirmAll("approve")}>Approve all</Button> : null}
+                    </span>
+                  )
+                ) : null} />
+              <ul className="divide-y divide-line">{waiting.map(item)}</ul>
             </Card>
           ) : null}
-          <Card>
-            <CardHeader title={`Waiting for your decision${waiting.length ? ` (${waiting.length})` : ""}`} description="From this night and earlier ones. Nothing here changes the bot until you approve it."
-              action={admin && waiting.length > 1 ? (
-                confirmAll ? (
-                  <span className="flex flex-wrap items-center gap-2 text-sm">
-                    <span>{confirmAll === "reject" ? `Reject all ${waiting.length}?` : `Approve all ${waiting.filter((s) => s.kind !== "official_answer").length}?`}</span>
-                    <Button size="sm" variant="ghost" disabled={bulk !== ""} onClick={() => setConfirmAll("")}>Cancel</Button>
-                    <Button size="sm" disabled={bulk !== ""} onClick={() => decideAll(confirmAll)}>{bulk ? "Working…" : "Yes"}</Button>
-                  </span>
-                ) : (
-                  <span className="flex gap-2">
-                    <Button size="sm" variant="ghost" onClick={() => setConfirmAll("reject")}>Reject all</Button>
-                    <Button size="sm" variant="secondary" onClick={() => setConfirmAll("approve")}>Approve all</Button>
-                  </span>
-                )
-              ) : null} />
-            <ul className="divide-y divide-line">
-              {waiting.length === 0 ? <li className="px-5 py-6 text-center text-sm text-muted">Nothing is waiting.</li> : null}
-              {waiting.map((s) => (
-                <li key={s.id} className="flex flex-col gap-2 px-5 py-4 text-sm">
-                  <div className="flex flex-wrap items-center gap-2"><Badge tone="info">{KIND_LABEL[s.kind] ?? s.kind}</Badge><strong>{s.title}</strong>
-                    {Number(s.payload?.nights) > 1 ? <span className="text-xs text-muted">seen {s.payload.nights} nights in a row</span> : null}
-                    {outcome(s) ? <Badge tone={outcome(s)!.tone}>{outcome(s)!.text}</Badge> : null}</div>
-                  {s.kind === "official_answer" ? <AnswerBody s={s} draft={edit[s.id]} onChange={(d) => setEdit({ ...edit, [s.id]: d })} /> : null}
-                  {s.kind === "style" ? <ul className="list-disc pl-5">{(s.payload.additions ?? []).map((a: any) => <li key={a.rule}>{a.rule}</li>)}</ul> : null}
-                  {s.payload.dropped_reason ? <p className="text-danger">Reason: {s.payload.dropped_reason}</p> : null}
-                  {s.evidence?.length && s.payload?.from !== "staff_chat" ? <p className="text-xs text-muted">Evidence: {s.evidence.map((e: any) => typeof e === "string" ? `"${e}"` : e.conversation_id ? <Link key={e.conversation_id} href={`/inbox?c=${e.conversation_id}`} className="mr-2">chat</Link> : JSON.stringify(e)).map((x, i) => <span key={i}>{x} </span>)}</p> : null}
-                  {canDecide(s) ? (
-                    <div className="flex flex-wrap gap-2">
-                      {s.status === "pending" ? <>
-                        <Button size="sm" variant="ghost" onClick={() => decide(s, "reject")}>Reject</Button>
-                        {s.kind === "official_answer" ? <Button size="sm" variant="secondary" onClick={() => setEdit({ ...edit, [s.id]: edit[s.id] ? undefined : { ...s.payload } })}>Edit</Button> : null}
-                        <Button size="sm" onClick={() => decide(s, "approve", edit[s.id])}>Approve</Button>
-                      </> : null}
-                      {s.auto_applied && s.status === "approved" ? <Button size="sm" variant="secondary" onClick={() => decide(s, "rollback")}>Roll back</Button> : null}
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </Card>
-          {decided.length ? (
+
+          {questions.length ? (
             <Card>
-              <CardHeader title="Already handled in this report" />
+              <CardHeader title={`Questions the bot could not answer (${questions.length})`} description="What you type becomes the bot's answer from now on." />
               <ul className="divide-y divide-line">
-                {decided.map((s) => (
-                <li key={s.id} className="flex flex-col gap-2 px-5 py-4 text-sm">
-                  <div className="flex flex-wrap items-center gap-2"><Badge tone="info">{KIND_LABEL[s.kind] ?? s.kind}</Badge><strong>{s.title}</strong>
-                    {Number(s.payload?.nights) > 1 ? <span className="text-xs text-muted">seen {s.payload.nights} nights in a row</span> : null}
-                    {outcome(s) ? <Badge tone={outcome(s)!.tone}>{outcome(s)!.text}</Badge> : null}</div>
-                  {s.kind === "official_answer" ? <AnswerBody s={s} draft={edit[s.id]} onChange={(d) => setEdit({ ...edit, [s.id]: d })} /> : null}
-                  {s.kind === "style" ? <ul className="list-disc pl-5">{(s.payload.additions ?? []).map((a: any) => <li key={a.rule}>{a.rule}</li>)}</ul> : null}
-                  {s.payload.dropped_reason ? <p className="text-danger">Reason: {s.payload.dropped_reason}</p> : null}
-                  {s.evidence?.length && s.payload?.from !== "staff_chat" ? <p className="text-xs text-muted">Evidence: {s.evidence.map((e: any) => typeof e === "string" ? `"${e}"` : e.conversation_id ? <Link key={e.conversation_id} href={`/inbox?c=${e.conversation_id}`} className="mr-2">chat</Link> : JSON.stringify(e)).map((x, i) => <span key={i}>{x} </span>)}</p> : null}
-                  {canDecide(s) ? (
+                {questions.map((q) => (
+                  <li key={q.id} className="flex flex-col gap-2.5 px-5 py-4 text-sm">
+                    <label htmlFor={`aq-${q.id}`} className="text-[15px] font-semibold">{q.payload.question}{q.payload.times > 1 ? <span className="font-normal text-muted"> asked {q.payload.times} times</span> : null}</label>
                     <div className="flex flex-wrap gap-2">
-                      {s.status === "pending" ? <>
-                        <Button size="sm" variant="ghost" onClick={() => decide(s, "reject")}>Reject</Button>
-                        {s.kind === "official_answer" ? <Button size="sm" variant="secondary" onClick={() => setEdit({ ...edit, [s.id]: edit[s.id] ? undefined : { ...s.payload } })}>Edit</Button> : null}
-                        <Button size="sm" onClick={() => decide(s, "approve", edit[s.id])}>Approve</Button>
-                      </> : null}
-                      {s.auto_applied && s.status === "approved" ? <Button size="sm" variant="secondary" onClick={() => decide(s, "rollback")}>Roll back</Button> : null}
+                      <Input id={`aq-${q.id}`} className="min-w-60 flex-1" placeholder="Type the answer" value={answers[q.id] ?? ""} onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })} disabled={!admin} />
+                      {admin ? <Button onClick={() => decide(q, "approve", { ...q.payload, answer: answers[q.id] })} disabled={!answers[q.id]?.trim()}>Teach the bot</Button> : null}
                     </div>
-                  ) : null}
-                </li>
+                  </li>
                 ))}
               </ul>
             </Card>
           ) : null}
+
+          {found.length ? (
+            <Card>
+              <CardHeader title={`Problems found in the bot's chats (${findings.length})`} description="Open the chat to see it. If the bot was wrong, correct it there with Teach this bot." />
+              <div className="flex flex-col divide-y divide-line">{found.map(({ k, list }) => (
+                <details key={k} className="group" open={found.length === 1 || k === "invented_fact"}>
+                  <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-3.5 text-sm hover:bg-panel [&::-webkit-details-marker]:hidden">
+                    <span className={cn("flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full px-2 text-[13px] font-bold", FOUND[k].bad ? "bg-danger-soft text-danger" : "bg-chip text-body")}>{list.length}</span>
+                    <span className="min-w-0 flex-1"><strong>{FOUND[k].title}</strong><span className="block text-[13px] text-muted">{FOUND[k].hint}</span></span>
+                    <span className="shrink-0 text-[13px] font-semibold text-brand-darker group-open:hidden">Show</span><span className="hidden shrink-0 text-[13px] font-semibold text-brand-darker group-open:inline">Hide</span>
+                  </summary>
+                  <ul className="flex flex-col gap-2 px-5 pb-4">{list.map((x, i) => (
+                    <li key={i} className="flex items-start justify-between gap-4 rounded-xl bg-canvas px-4 py-3 text-[13px]">
+                      <span className="min-w-0 whitespace-pre-line break-words text-body">{k === "failed_message" ? `WhatsApp did not deliver a message (code ${x.detail}).` : plain(x.detail)}</span>
+                      {x.conversation_id ? <Link href={`/inbox?c=${x.conversation_id}`} className="shrink-0 font-semibold">Open chat</Link> : null}
+                    </li>
+                  ))}</ul>
+                </details>
+              ))}</div>
+            </Card>
+          ) : null}
+
+          {sm.insights?.length && !/^Not enough/.test(String(sm.insights[0])) ? <Card className="p-5 text-sm"><h2 className="text-[17px] font-bold">What customers who paid had in common</h2><ul className="mt-2 list-disc pl-5">{sm.insights.map((i: string) => <li key={i}>{i}</li>)}</ul></Card> : null}
+
+          {decided.length ? (
+            <Card>
+              <details className="group">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden"><span className="text-[15px] font-semibold">Already decided ({decided.length})</span><span className="text-[13px] font-semibold text-brand-darker group-open:hidden">Show</span><span className="hidden text-[13px] font-semibold text-brand-darker group-open:inline">Hide</span></summary>
+                <ul className="divide-y divide-line border-t border-line">{decided.map(item)}</ul>
+              </details>
+            </Card>
+          ) : null}
         </>
       )}
-      <Card>
-        <CardHeader title="Questions that need your answer" description="Customers asked these and the bot had no answer. What you type becomes an official answer." />
-        <ul className="divide-y divide-line">
-          {questions.length === 0 ? <li className="px-5 py-6 text-center text-sm text-muted">No open questions.</li> : null}
-          {questions.map((q) => (
-            <li key={q.id} className="flex flex-col gap-2 px-5 py-4 text-sm">
-              <label htmlFor={`aq-${q.id}`} className="font-semibold">{q.payload.question}{q.payload.times > 1 ? ` · asked ${q.payload.times} times` : ""}</label>
-              <div className="flex flex-wrap gap-2">
-                <Input id={`aq-${q.id}`} className="min-w-0 flex-1" placeholder="Type the official answer…" value={answers[q.id] ?? ""} onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })} disabled={!admin} />
-                {admin ? <Button onClick={() => decide(q, "approve", { ...q.payload, answer: answers[q.id] })} disabled={!answers[q.id]?.trim()}>Make it an official answer</Button> : null}
-              </div>
-            </li>
-          ))}
-        </ul>
-      </Card>
     </div>
   );
 }
