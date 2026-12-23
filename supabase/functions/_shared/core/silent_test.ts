@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { closedLine, closedSince, hideHandover, officeMinutesWaited, withoutHandoverTalk } from "./silent.ts";
+import { closedLine, closedSince, hideHandover, hoursToday, officeMinutesWaited, withoutHandoverTalk } from "./silent.ts";
 import type { OfficeHours } from "./time.ts";
 
 const H: OfficeHours = { mon: ["08:00", "16:30"], tue: ["08:00", "16:30"], wed: ["08:00", "16:30"], thu: ["08:00", "16:30"], fri: ["08:00", "16:30"], sat: ["08:00", "12:30"], sun: null };
@@ -54,4 +54,12 @@ Deno.test("one closed period runs from closing time", () => {
 Deno.test("a wait from last night starts counting when the office opens", () => {
   assertEquals(officeMinutesWaited(at("2026-12-21T22:00"), at("2026-12-22T08:10"), H), 10);
   assertEquals(officeMinutesWaited(at("2026-12-22T09:00"), at("2026-12-22T09:20"), H), 20);
+});
+
+Deno.test("a holiday is shut all day and is one closed period with the night before", () => {
+  const noon = at("2026-12-25T12:00"), h = hoursToday(H, ["2026-12-25"], noon);
+  assertEquals(h.fri, null);
+  assertEquals(closedSince(noon, h).getTime() < at("2026-12-24T17:00").getTime(), true);
+  assertEquals(officeMinutesWaited(at("2026-12-25T09:00"), noon, h), 0);
+  assertEquals(hoursToday(H, ["2026-12-25"], at("2026-12-26T10:00")), H);
 });

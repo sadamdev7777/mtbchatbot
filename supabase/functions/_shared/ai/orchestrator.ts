@@ -13,7 +13,7 @@ import { scheduleCloseSaleFollowups } from "./lifecycle.ts";
 import { type ChatModel, jsonOf, modelFor, textOf } from "./model.ts";
 import type { TranscriptMessage } from "./prompt.ts";
 import { attachImages } from "./images.ts";
-import { closedLine, closedSince, hideHandover, withoutHandoverTalk } from "../core/silent.ts";
+import { closedLine, closedSince, hideHandover, hoursToday, withoutHandoverTalk } from "../core/silent.ts";
 import { needsAnswer, repeatsEarlier, withoutRepeats } from "../core/quiet.ts";
 
 export const DEFAULT_MODELS = { router: "claude-haiku-5-5", chat: "claude-sonnet-5-5", night: "claude-opus-5-5", judge: "claude-haiku-5-5" };
@@ -169,7 +169,7 @@ async function route(conv: any, company: any, model: ChatModel | null): Promise<
     await db().rpc("add_system_event", { p_conv: conv.id, p_body: `Routed to team ${team?.name} (${d.via})`, p_meta: { kind: "route", team_id: d.teamId, via: d.via } });
     // Automation: outside office hours for destinations without an agent.
     const { data: rule } = await db().from("automation_rules").select("enabled, config").eq("company_id", conv.company_id).eq("key", "out_of_hours").maybeSingle();
-    if (rule?.enabled && !isWithinOfficeHours(new Date(), company.office_hours as OfficeHours, company.timezone)) {
+    if (rule?.enabled && !isWithinOfficeHours(new Date(), hoursToday(company.office_hours as OfficeHours, company.settings?.holidays), company.timezone)) {
       await sendClosedLine(conv, company);
       await db().rpc("set_needs_staff", { p_conv: conv.id, p_reason: "Message outside office hours (no AI agent for this destination)" });
       await db().rpc("bump_automation", { p_company: conv.company_id, p_key: "out_of_hours" });
@@ -322,7 +322,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   // that assistant answers under the earlier name (key_details.front_name) for the rest of the enquiry.
   const frontName = String((conv.key_details as Record<string, unknown> | null)?.front_name ?? "").trim();
   if (frontName && frontName !== agent.name) agent.name = frontName;
-  const officeHours = (agent as any).schedule?.office_hours ?? company.office_hours;
+  const officeHours = hoursToday((agent as any).schedule?.office_hours ?? company.office_hours, company.settings?.holidays);
   let mode = effectiveMode(agent.mode as any, isWithinOfficeHours(new Date(), officeHours, company.timezone), { claudeConnected: !!model });
   if (agent.status === "resting") mode = "off";
   // An agent in training only drafts, except for the owner's test numbers, where it answers so it can be tried on real WhatsApp.
@@ -478,7 +478,7 @@ async function sendClosedLine(conv: any, company: any) {
   const line = closedLine(now, company.office_hours as OfficeHours, company.timezone, { english: customerWritesEnglish((recent ?? []).reverse()), holidays });
   if (!line) return;
   const { count } = await db().from("messages").select("id", { count: "exact", head: true }).eq("conversation_id", conv.id).eq("direction", "out")
-    .or("body.like.*kami balas*pagi*,body.like.*we will reply*morning*").gte("created_at", closedSince(now, company.office_hours as OfficeHours, company.timezone).toISOString());
+    .or("body.like.*kami balas*pagi*,body.like.*we will reply*morning*").gte("created_at", closedSince(now, hoursToday(company.office_hours as OfficeHours, holidays, now), company.timezone).toISOString());
   if (!count) await sendReply({ conversation_id: conv.id, kind: "text", sender_type: "system", purpose: "system", body: line });
 }
 

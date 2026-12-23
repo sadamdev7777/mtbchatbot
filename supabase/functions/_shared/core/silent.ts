@@ -59,6 +59,13 @@ export function closedLine(now: Date, hours: OfficeHours | null | undefined, tz 
   return null;
 }
 
+/** Office hours with today shut when today is one of the company's holidays (dates as YYYY-MM-DD, Malaysia time). */
+export function hoursToday(hours: OfficeHours | null | undefined, holidays: unknown, now = new Date(), tz = DEFAULT_TZ): OfficeHours {
+  const h = hours ?? DEFAULT_OFFICE_HOURS;
+  const today = new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
+  return Array.isArray(holidays) && holidays.includes(today) ? { ...h, [localParts(now, tz).weekday]: null } : h;
+}
+
 /** When the office last closed (now while it is open): the line above is sent once per closed period. */
 export function closedSince(now: Date, hours: OfficeHours | null | undefined, tz = DEFAULT_TZ): Date {
   const h = hours ?? DEFAULT_OFFICE_HOURS;
