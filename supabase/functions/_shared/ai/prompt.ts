@@ -206,6 +206,8 @@ export function transcriptToMessages(t: TranscriptMessage[]): MessageParam[] {
 
 /** English planning notes the model sometimes writes before its Malay reply ("Rules say… so I'll ask"). */
 const META_NOTE = /\b(the customer|the user|rules? say|i need to|i should)\b/i;
+/** Words that only exist behind the scenes, in any language ("Official answer tak berkaitan. Knowledge: insurans tak termasuk"). */
+const INNER_WORDS = /\bofficial answers?\b|\bknowledge\s*:|\b(in|the) knowledge\b|\bhand(ing)?\s?over\b|\btool (call|result)s?\b|\b(search_products|package_prices|handover_to_staff|get_official_answer)\b/i;
 /** Also a note, unless it speaks to the customer ("I'll check the seats for you") or gives a price. */
 const MAYBE_NOTE = /\b(i'll|i will|let me|i'm going to)\b/i;
 
@@ -214,7 +216,7 @@ const WORKING = /^(total|sum|calc(ulation)?|working|math)\s*:[^\n]*=[^\n]*$/i;
 
 /** Drops any paragraph that is a note to itself rather than a message to the customer. */
 export function stripMetaNotes(text: string): string {
-  return text.split(/\n\s*\n/).filter((p) => !META_NOTE.test(p) && !(MAYBE_NOTE.test(p) && !/\byour?\b|\bRM\s?\d/i.test(p)) && !WORKING.test(p.trim())).join("\n\n");
+  return text.split(/\n\s*\n/).filter((p) => !META_NOTE.test(p) && !INNER_WORDS.test(p) && !(MAYBE_NOTE.test(p) && !/\byour?\b|\bRM\s?\d/i.test(p)) && !WORKING.test(p.trim())).join("\n\n");
 }
 
 /**
