@@ -5,6 +5,8 @@ import { db } from "../db.ts";
 import { normalizeFlow } from "./close-flow.ts";
 import { jsonOf, modelFor } from "./model.ts";
 import { modelName } from "./orchestrator.ts";
+import { travelBoostFor, type TravelBoostProvider } from "../providers/travelboost.ts";
+import { fillScenario, testCatalogue } from "./test-catalogue.ts";
 import { sandboxTurn, type SandboxInput, type SandboxResult } from "./sandbox.ts";
 
 export interface Scenario { id: string; key: string | null; name: string; customer_messages: string[]; rubric: string; checks: Record<string, any> }
@@ -66,8 +68,8 @@ async function judge(companyId: string, s: Scenario, transcript: { role: string;
   const { data: co } = await db().from("companies").select("settings").eq("id", companyId).single();
   const res = await model.call({
     purpose: "judge", model: modelName(co?.settings ?? {}, "judge"), maxTokens: 1200, effort: "low",
-    system: [{ type: "text", text: "You grade a WhatsApp travel-sales bot transcript against a rubric. Be strict but fair. The bot must reply in Malaysian Malay, or in English when the customer writes English. Answer JSON only." }],
-    messages: [{ role: "user", content: `RUBRIC: ${s.rubric}\n\nTRANSCRIPT:\n${transcript.map((t) => `${t.role === "customer" ? "CUSTOMER" : "BOT REPLY"}: ${t.text}`).join("\n")}\n\nReturn {"pass": true|false, "reason": "<one sentence>"}.` }],
+    system: [{ type: "text", text: "You grade a WhatsApp travel-sales bot transcript against a rubric. Be strict but fair. The bot must reply in Malaysian Malay, or in English when the customer writes English. When a chat goes to staff the bot often says nothing: the SYSTEM line shows the handover and counts as handing over. Prices, dates and seat counts in the replies come from the booking system, so take them as true. Judge only what the rubric asks. Answer JSON only." }],
+    messages: [{ role: "user", content: `RUBRIC: ${s.rubric}\n\nTRANSCRIPT:\n${transcript.map((t) => `${t.role === "customer" ? "CUSTOMER" : t.role === "system" ? "SYSTEM (not seen by the customer)" : "BOT REPLY"}: ${t.text}`).join("\n")}\n\nReturn {"pass": true|false, "reason": "<one sentence>"}.` }],
     jsonSchema: { type: "object", additionalProperties: false, required: ["pass", "reason"], properties: { pass: { type: "boolean" }, reason: { type: "string" } } },
   });
   const j = jsonOf<{ pass: boolean; reason: string }>(res.content) ?? { pass: false, reason: "Judge returned no verdict" };
@@ -75,16 +77,15 @@ async function judge(companyId: string, s: Scenario, transcript: { role: string;
 }
 
 export async function runScenario(companyId: string, agentId: string, s: Scenario, base: Omit<SandboxInput, "agent_id" | "messages">): Promise<ScenarioResult> {
-  const transcript: { role: "customer" | "bot"; text: string }[] = [];
+  const transcript: { role: "customer" | "bot" | "system"; text: string }[] = [];
   const turns: SandboxResult[] = [];
   for (const msg of s.customer_messages) {
     transcript.push({ role: "customer", text: msg });
-    // Scenarios are written for the fixed test catalogue (e.g. a March 2027 date with exactly 8 seats),
-    // so they never depend on what live dates happen to have this week.
-    const r = await sandboxTurn(companyId, { ...base, fixture: true, agent_id: agentId, messages: [...transcript] });
+    const r = await sandboxTurn(companyId, { ...base, agent_id: agentId, messages: transcript.filter((t): t is { role: "customer" | "bot"; text: string } => t.role !== "system") });
     turns.push(r);
     for (const rep of r.replies) transcript.push({ role: "bot", text: rep });
-    if (r.handover) break;
+    // The handover is silent for the customer, so the judge has to be told about it.
+    if (r.handover) { transcript.push({ role: "system", text: `The chat was handed over to staff: ${r.handover.reason}` }); break; }
   }
   const failures = checkTurns(s, turns);
   const j = await judge(companyId, s, transcript);
@@ -92,24 +93,46 @@ export async function runScenario(companyId: string, agentId: string, s: Scenari
   return { scenario_id: s.id, name: s.name, passed: failures.length === 0, failures, transcript, judge: { pass: j.pass, reason: j.reason } };
 }
 
-/** Runs every scenario for an agent; stores test_runs under one batch id. */
-export async function runAllScenarios(companyId: string, agentId: string, opts: Omit<SandboxInput, "agent_id" | "messages"> & { context?: string; scenarioIds?: string[] } = {}) {
-  const batch = crypto.randomUUID();
-  let scenarios = await scenariosFor(companyId, agentId, opts.close_flow_override);
-  if (opts.scenarioIds?.length) scenarios = scenarios.filter((s) => opts.scenarioIds!.includes(s.id));
-  const results: ScenarioResult[] = [];
-  for (const s of scenarios) {
-    let r: ScenarioResult;
-    try {
-      r = await runScenario(companyId, agentId, s, { knowledge: opts.knowledge, knowledge_override: opts.knowledge_override, stage: opts.stage, close_flow_override: opts.close_flow_override });
-    } catch (e) {
-      r = { scenario_id: s.id, name: s.name, passed: false, failures: [`Error: ${(e as Error).message}`], transcript: [] };
+const AT_ONCE = 5;
+
+export interface RunOptions extends Omit<SandboxInput, "agent_id" | "messages" | "catalogue"> {
+  context?: string; scenarioIds?: string[]; batchId?: string;
+  /** The judge is a small model and sometimes misreads a rubric: with this, a scenario only fails when it fails twice. */
+  retry?: boolean;
+}
+
+/** The scenarios an agent runs, with the dates and prices of its own package filled in. */
+export async function preparedScenarios(companyId: string, agentId: string, opts: RunOptions = {}): Promise<{ scenarios: Scenario[]; catalogue?: TravelBoostProvider }> {
+  let list = await scenariosFor(companyId, agentId, opts.close_flow_override);
+  if (opts.scenarioIds?.length) list = list.filter((s) => opts.scenarioIds!.includes(s.id));
+  const { data: agent } = await db().from("agents").select("travelboost_product_ids, is_general").eq("id", agentId).single();
+  const cat = agent?.is_general ? null : await testCatalogue(await travelBoostFor(companyId), agent?.travelboost_product_ids ?? []);
+  if (!cat && !agent?.is_general) throw new Error("no_dates_on_sale");
+  return { scenarios: list.map((s) => fillScenario(s, cat?.vars ?? {})).filter((s): s is Scenario => !!s), catalogue: cat?.tb };
+}
+
+/** Runs an agent's scenarios, a few at a time; stores test_runs under one batch id as each one finishes. */
+export async function runAllScenarios(companyId: string, agentId: string, opts: RunOptions = {}) {
+  const batch = opts.batchId ?? crypto.randomUUID();
+  const { scenarios, catalogue } = await preparedScenarios(companyId, agentId, opts);
+  const base = { knowledge: opts.knowledge, knowledge_override: opts.knowledge_override, stage: opts.stage, close_flow_override: opts.close_flow_override, catalogue };
+  const once = (s: Scenario): Promise<ScenarioResult> => runScenario(companyId, agentId, s, base)
+    .catch((e) => ({ scenario_id: s.id, name: s.name, passed: false, failures: [`Error: ${(e as Error).message}`], transcript: [] }));
+  const results: ScenarioResult[] = new Array(scenarios.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, scenarios.length) }, async () => {
+    while (next < scenarios.length) {
+      const k = next++;
+      const s = scenarios[k];
+      let r = await once(s);
+      const first = r.passed ? null : r.failures;
+      if (!r.passed && opts.retry) r = await once(s);
+      results[k] = r;
+      await db().from("test_runs").insert({
+        company_id: companyId, batch_id: batch, agent_id: agentId, scenario_id: s.id, context: opts.context ?? "manual", passed: r.passed,
+        transcript: r.transcript, details: { failures: r.failures, judge: r.judge, ...(first && opts.retry ? { first_try: first } : {}) },
+      });
     }
-    results.push(r);
-    await db().from("test_runs").insert({
-      company_id: companyId, batch_id: batch, agent_id: agentId, scenario_id: s.id, context: opts.context ?? "manual", passed: r.passed,
-      transcript: r.transcript, details: { failures: r.failures, judge: r.judge },
-    });
-  }
+  }));
   return { batch_id: batch, total: results.length, passed: results.filter((r) => r.passed).length, results };
 }

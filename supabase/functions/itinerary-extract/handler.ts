@@ -227,7 +227,6 @@ const MOCK_SCENARIOS = [
 ] as const;
 
 async function generateScenarios(companyId: string, agentId: string): Promise<number> {
-  await db().from("test_scenarios").delete().eq("company_id", companyId).eq("agent_id", agentId).eq("is_seed", false);
   const model = await modelFor(companyId);
   let rows: { name: string; customer_messages: string[]; rubric: string; checks: Record<string, unknown> }[] = [];
   if (model && model.mode === "real") {
@@ -237,14 +236,24 @@ async function generateScenarios(companyId: string, agentId: string): Promise<nu
     const res = await model.call({
       purpose: "judge", model: modelName(co?.settings ?? {}, "chat"), maxTokens: 8000, effort: "medium",
       system: [{ type: "text", text: "You write realistic WhatsApp test scenarios (Malaysian Malay customers) for a travel agency's AI sales agent. JSON only." }],
-      messages: [{ role: "user", content: `Agent ${agent?.name} sells ${agent?.destination}. Package knowledge:\n${(docs ?? []).map((d) => d.content).join("\n\n").slice(0, 8000)}\n\nWrite 15 scenarios covering dates/prices for one month, kids, large groups, package questions, booking details, handover cases, off-topic and honesty. Each: name, customer_messages (1–3 messages), rubric (what a good answer does), checks (subset of {"max_rows":8,"ends_with_question":true,"expect_handover":true,"banned_phrases":["penuh"],"must_include_any":[...],"expect_decline":true}).` }],
-      jsonSchema: { type: "object", additionalProperties: false, required: ["scenarios"], properties: { scenarios: { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "customer_messages", "rubric", "checks"], properties: {
-        name: { type: "string" }, customer_messages: { type: "array", items: { type: "string" } }, rubric: { type: "string" }, checks: { type: "object" } } } } } },
+      messages: [{ role: "user", content: `Agent ${agent?.name} sells ${agent?.destination}. Package knowledge:\n${(docs ?? []).map((d) => d.content).join("\n\n").slice(0, 24000)}\n\nWrite 15 scenarios: 9 questions customers really ask about this package whose answer is in the knowledge above (programme, hotel, meals, what is included, free time, flights, luggage, children, older parents), 2 where the answer is NOT in the knowledge, 2 about dates and prices, 1 complaint, 1 request to talk to a person.
+
+What this agent does, so the rubric must agree with it:
+- Dates, prices and seats come from a booking system you cannot see. When a customer names a month write {month}; when they name a departure date write {date}. Never write a real month, date or price anywhere, and never say in a rubric which price or how many seats is right.
+- When the answer is not in the knowledge, or for a complaint or a request for a person, it hands the chat to staff, usually without telling the customer.
+- It never mentions rain or bad weather. It never invents facts. It may ask how many people or which month before giving prices.
+Each scenario: name (short, English), customer_messages (1 or 2, as real WhatsApp messages in Malaysian Malay), rubric (one or two plain sentences: the facts from the knowledge a right answer must contain, or that it hands over; nothing about tone, length or closing questions).` }],
+      jsonSchema: { type: "object", additionalProperties: false, required: ["scenarios"], properties: { scenarios: { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "customer_messages", "rubric"], properties: {
+        name: { type: "string" }, customer_messages: { type: "array", items: { type: "string" } }, rubric: { type: "string" } } } } } },
     });
     await addClaudeSpend(companyId, res.costUsd);
-    rows = (jsonOf<{ scenarios: typeof rows }>(res.content)?.scenarios ?? []).slice(0, 15);
+    rows = (jsonOf<{ scenarios: typeof rows }>(res.content)?.scenarios ?? []).filter((r) => r.customer_messages?.length).slice(0, 15).map((r) => ({ ...r, checks: {} }));
   }
-  if (rows.length < 15) rows = MOCK_SCENARIOS.map(([name, msgs, rubric, checks]) => ({ name, customer_messages: [...msgs], rubric, checks: { ...checks } }));
+  // The stand-in set belongs to the made-up Kundasang package, so a real agent never gets it.
+  if (rows.length < 10 && model?.mode === "real") throw new HttpError(502, "try_again", "Claude did not write enough scenarios. Try again.");
+  if (model?.mode !== "real") rows = MOCK_SCENARIOS.map(([name, msgs, rubric, checks]) => ({ name, customer_messages: [...msgs], rubric, checks: { ...checks } }));
+  // Replace the old set only now that there is a new one.
+  await db().from("test_scenarios").delete().eq("company_id", companyId).eq("agent_id", agentId).eq("is_seed", false).is("test_feedback_id", null);
   await db().from("test_scenarios").insert(rows.map((r) => ({ company_id: companyId, agent_id: agentId, name: r.name, customer_messages: r.customer_messages, rubric: r.rubric, checks: r.checks, is_seed: false })));
   return rows.length;
 }

@@ -3,7 +3,7 @@
 import { withoutHandoverTalk } from "../core/silent.ts";
 import { db } from "../db.ts";
 import type { TravelBoostProvider } from "../providers/travelboost.ts";
-import { MockTravelBoost, travelBoostFor } from "../providers/travelboost.ts";
+import { travelBoostFor } from "../providers/travelboost.ts";
 import { TravelCrmSource } from "../providers/travelcrm.ts";
 import { activeKnowledge, type AgentRow, runAgentTurn, type TurnResult } from "./agent.ts";
 import { activeLessons, normalizeLesson } from "./lessons.ts";
@@ -25,8 +25,8 @@ export interface SandboxInput {
   lesson_override?: unknown;
   /** Try a close-sale flow that is not saved yet (AI Team → Close sale → Try it). */
   close_flow_override?: unknown;
-  /** Use the fixed test catalogue (known seat counts) instead of live TravelCRM/TravelBoost data. */
-  fixture?: boolean;
+  /** Use this catalogue instead of live data (scenarios: the package's real dates with known seat counts). */
+  catalogue?: TravelBoostProvider;
 }
 
 export interface SandboxResult {
@@ -40,7 +40,7 @@ export interface SandboxResult {
 }
 
 /** Read-only TravelBoost: searches are live, lock links are fake. */
-function readOnly(tb: TravelBoostProvider): TravelBoostProvider {
+function readOnly(tb: TravelBoostProvider, formLinks: boolean): TravelBoostProvider {
   return {
     mode: tb.mode,
     searchProducts: (q) => tb.searchProducts(q),
@@ -53,7 +53,7 @@ function readOnly(tb: TravelBoostProvider): TravelBoostProvider {
     getInvoice: (id) => tb.getInvoice(id),
     // TravelCRM's link is only a booking form (reading it changes nothing), so show the real one;
     // TravelBoost locks seats, so that one is faked.
-    createLockLink: (i) => tb instanceof TravelCrmSource ? tb.createLockLink(i)
+    createLockLink: (i) => formLinks ? tb.createLockLink(i)
       : Promise.resolve({ url: `https://travelboost.test/lock/SANDBOX-${i.group_id}`, expires_at: new Date(Date.now() + 86400000).toISOString(), lock_id: "SANDBOX", kind: "hold" as const }),
     recordPayment: () => Promise.reject(new Error("sandbox: payments are disabled")),
     updatePassengers: () => Promise.reject(new Error("sandbox: updates are disabled")),
@@ -97,8 +97,9 @@ export async function sandboxTurn(companyId: string, input: SandboxInput): Promi
   }));
   await attachImages(transcript, companyId);
   const started = Date.now();
+  const live = await travelBoostFor(companyId);
   const turn: TurnResult = await runAgentTurn({
-    model, modelName: modelName(company?.settings ?? {}, "chat", agent.model_chat), tb: readOnly(input.fixture ? new MockTravelBoost(companyId) : await travelBoostFor(companyId)), agent,
+    model, modelName: modelName(company?.settings ?? {}, "chat", agent.model_chat), tb: readOnly(input.catalogue ?? live, live instanceof TravelCrmSource), agent,
     conversation: { id: "00000000-0000-0000-0000-000000000000", company_id: companyId, stage: input.stage ?? "lead", booking_ref: null, trip_date: null, ai_summary: null, key_details: {} },
     contact: { wa_id: "60100000000", name: "Pelanggan Ujian" }, transcript, labels: [], staffName: "Staf MTB", knowledge,
     ...(input.lesson_override ? { lessons: [...await activeLessons(agent.id), normalizeLesson(input.lesson_override)] } : {}),
