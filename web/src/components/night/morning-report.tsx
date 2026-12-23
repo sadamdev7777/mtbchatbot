@@ -208,15 +208,16 @@ export function MorningReport() {
               <span className="flex flex-wrap items-center gap-2 text-sm">Mark {n(older.length, "older report", "older reports")} as reviewed?
                 <Button size="sm" variant="ghost" disabled={saving} onClick={() => setAskOlder(false)}>Cancel</Button>
                 <Button size="sm" disabled={saving} onClick={() => review(older.map((d) => d.id), null)}>{saving ? "Saving…" : "Yes"}</Button></span>
-            ) : <Button size="sm" variant="ghost" onClick={() => setAskOlder(true)}>Mark older ones as reviewed</Button>) : null}
+            ) : <Button size="sm" variant="ghost" className="-ml-2.5 md:ml-0" onClick={() => setAskOlder(true)}>Mark older ones as reviewed</Button>) : null}
           </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {(allDays ? unread : unread.slice(0, 6)).map((d) => (
+          {/* A phone swipes through one row; a computer wraps, with the older ones behind a button. */}
+          <div className="-mx-5 mt-3 flex gap-2 overflow-x-auto px-5 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
+            {unread.map((d, i) => (
               <button key={d.id} type="button" aria-current={d.report_date === date || undefined} aria-label={`${fmtDate(d.report_date)}, ${d.remaining} not reviewed`} onClick={() => open(d.report_date)}
-                className={cn("flex min-h-10 items-center gap-2 rounded-full px-3.5 text-[13px] font-semibold", d.report_date === date ? "bg-sidebar text-white" : "bg-chip text-body hover:bg-line")}>
+                className={cn("min-h-[40px] shrink-0 items-center gap-2 rounded-full px-3.5 text-[13px] font-semibold", i >= 6 && !allDays ? "flex md:hidden" : "flex", d.report_date === date ? "bg-sidebar text-white" : "bg-chip text-body hover:bg-line")}>
                 {fmtDate(d.report_date).replace(/ \d{4}$/, "")}<span className={cn("rounded-full px-1.5 text-xs font-bold tabular-nums", d.report_date === date ? "bg-white/20" : "bg-white text-ink")}>{d.remaining}</span></button>
             ))}
-            {unread.length > 6 ? <button type="button" onClick={() => setAllDays(!allDays)} className="min-h-10 px-2 text-[13px] font-semibold text-brand-darker">{allDays ? "Show fewer" : `Show all ${unread.length}`}</button> : null}
+            {unread.length > 6 ? <button type="button" onClick={() => setAllDays(!allDays)} className="hidden min-h-10 px-2 text-[13px] font-semibold text-brand-darker md:block">{allDays ? "Show fewer" : `Show all ${unread.length}`}</button> : null}
           </div>
         </section>
       ) : null}
@@ -283,7 +284,7 @@ export function MorningReport() {
                   </summary>
                   <ul className="flex flex-col gap-2 px-5 pb-4">{list.map((x) => (
                     <li key={x.i} className={cn("flex items-start gap-3 rounded-xl px-4 py-3 text-[13px]", seen[x.i] ? "bg-white ring-1 ring-line" : "bg-canvas")}>
-                      <input type="checkbox" aria-label="Reviewed" checked={!!seen[x.i]} disabled={saving} onChange={(e) => review([rep.id], [x.i], e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#0E7C66]" />
+                      <label className="-m-3 shrink-0 cursor-pointer p-3"><input type="checkbox" aria-label="Reviewed" checked={!!seen[x.i]} disabled={saving} onChange={(e) => review([rep.id], [x.i], e.target.checked)} className="mt-0.5 block h-[22px] w-[22px] accent-[#0E7C66]" /></label>
                       <span className="min-w-0 flex-1 whitespace-pre-line break-words"><span className={seen[x.i] ? "text-muted" : "text-body"}>{k === "failed_message" ? `WhatsApp did not deliver a message (code ${x.detail}).` : plain(x.detail)}</span>
                         {seen[x.i] ? <span className="mt-1 block text-xs text-muted">Reviewed{seen[x.i].name ? ` by ${seen[x.i].name}` : ""}, {fmtDate(seen[x.i].reviewed_at)}</span> : null}</span>
                       {x.conversation_id ? <Link href={`/inbox?c=${x.conversation_id}`} className="shrink-0 font-semibold">Open chat</Link> : null}

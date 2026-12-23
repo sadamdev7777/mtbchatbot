@@ -177,23 +177,23 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
         <label htmlFor="q" className="sr-only">Search chats</label>
         <div className="flex gap-2">
           <input id="q" type="search" placeholder="Search name or number" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })}
-            className={cn("h-10 min-w-0 flex-1 text-sm", v2 ? "rounded-[10px] bg-chip px-3.5 outline-none focus:ring-2 focus:ring-brand" : "rounded-lg border border-input px-3")} />
+            className={cn("h-[44px] min-w-0 flex-1 text-sm md:h-10", v2 ? "rounded-[10px] bg-chip px-3.5 outline-none focus:ring-2 focus:ring-brand" : "rounded-lg border border-input px-3")} />
           {v2 ? (
             <button type="button" onClick={() => setShowFilters((o) => !o)} aria-expanded={showFilters} aria-label={filtersOn ? `Filters, ${filtersOn} on` : "Filters"} title="Filters"
-              className={cn("relative flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px]", showFilters || filtersOn ? "bg-brand-soft text-brand-darker" : "bg-chip text-body")}>
+              className={cn("relative flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[10px] md:h-10 md:w-10", showFilters || filtersOn ? "bg-brand-soft text-brand-darker" : "bg-chip text-body")}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M4 7h16M7 12h10M10 17h4" /></svg>
               {filtersOn ? <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1 text-[11px] font-bold text-white">{filtersOn}</span> : null}
             </button>
           ) : null}
         </div>
         {f.q.trim() ? <p className="text-xs text-muted">Searching all chats, closed ones too.</p> : null}
-        <div role="tablist" aria-label="Filter chats" className={cn("-mx-4 flex overflow-x-auto px-4 [scrollbar-width:none]", v2 ? "gap-5" : "gap-1.5 md:mx-0 md:gap-1 md:px-0")}>
+        <div role="tablist" aria-label="Filter chats" className={cn("-mx-4 flex overflow-x-auto px-4 [scrollbar-width:none]", v2 ? "gap-1 md:gap-5" : "gap-1.5 md:mx-0 md:gap-1 md:px-0")}>
           {(v2 ? V2_TABS : TABS).filter((t) => t.key !== "others" || (v2 ? tab === "others" : counts.others || tab === "others")).map((t) => {
             const on = tab === t.key;
             const warn = t.key === "needs", late = warn && !!counts.needs;
             if (v2) return (
               <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => setTab(t.key)}
-                className={cn("h-11 shrink-0 whitespace-nowrap border-b-[3px] text-sm font-semibold md:h-10", on ? "border-brand text-brand-darker" : "border-transparent text-muted hover:text-ink", late && "text-danger", late && on && "border-danger")}>
+                className={cn("h-[44px] min-w-[44px] shrink-0 whitespace-nowrap border-b-[3px] px-2 text-sm font-semibold md:h-10 md:min-w-0 md:px-0", on ? "border-brand text-brand-darker" : "border-transparent text-muted hover:text-ink", late && "text-danger", late && on && "border-danger")}>
                 {t.label}{late ? ` ${counts.needs}` : ""}
               </button>
             );

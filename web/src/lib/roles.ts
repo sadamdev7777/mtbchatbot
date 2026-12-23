@@ -58,7 +58,7 @@ export function navFor(role: Role): NavItem[] {
     { key: "broadcast", label: "Broadcast", href: "/broadcast" },
     { key: "ai", label: "AI Team", href: "/ai", header: "AI" },
     { key: "morning", label: "Morning report", href: "/morning-report" },
-    { key: "payments", label: "Payment verification", href: "/payments", header: "Admin" },
+    { key: "payments", label: "Payments", href: "/payments", header: "Admin" },
     { key: "settings", label: "Settings", href: "/settings" },
   ];
   // Payment verification shows in the sidebar for owner and accounts (admin can still open it read-only).

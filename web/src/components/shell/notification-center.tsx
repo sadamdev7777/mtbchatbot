@@ -38,13 +38,13 @@ export function NotificationList({ rows, unread, onMarkAll, onClose }: { rows: N
   return (
     <div className="flex min-h-0 flex-col">
       <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-        <p className="text-sm font-semibold">Notifications{unread ? <span className="ml-1.5 font-normal text-muted">{unread} unread</span> : null}</p>
+        <p className="text-sm font-semibold">{onClose ? <>Notifications{unread ? <span className="ml-1.5 font-normal text-muted">{unread} unread</span> : null}</> : unread ? `${unread} unread` : "All read"}</p>
         <div className="flex items-center gap-3">
           <button type="button" className="min-h-11 text-xs font-semibold text-brand disabled:text-muted md:min-h-0" disabled={unread === 0} onClick={onMarkAll}>Mark all read</button>
           {onClose ? <button type="button" aria-label="Close" className="flex h-7 w-7 items-center justify-center rounded-md text-lg leading-none text-muted hover:bg-chip" onClick={onClose}>×</button> : null}
         </div>
       </div>
-      <ul className={cn("overflow-y-auto", onClose ? "min-h-0 flex-1" : "max-h-[70dvh]")}>
+      <ul className={cn("overflow-y-auto", onClose ? "min-h-0 flex-1" : "")}>
         {rows.length === 0 ? <li className="px-4 py-8 text-center text-sm text-muted">Nothing yet</li> : null}
         {rows.map((n) => (
           <li key={n.id} className={cn("border-b border-line last:border-0", !n.read_at && "bg-brand-tint")}>
@@ -52,7 +52,7 @@ export function NotificationList({ rows, unread, onMarkAll, onClose }: { rows: N
               <span aria-hidden className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-orange")} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline justify-between gap-3">
-                  <span className={cn("text-sm", n.read_at ? "font-medium" : "font-semibold")}>{n.title}</span>
+                  <span className={cn("text-sm", n.read_at ? "font-medium" : "font-semibold")}>{n.title}{(n.count ?? 1) > 1 ? <span className="ml-1.5 whitespace-nowrap font-normal text-muted">+{n.count! - 1} earlier</span> : null}</span>
                   <span className="shrink-0 text-xs text-muted">{ago(n.created_at)}</span>
                 </span>
                 {n.body ? <span className="mt-0.5 line-clamp-2 block text-[13px] text-muted">{n.body}</span> : null}

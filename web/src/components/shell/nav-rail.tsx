@@ -21,7 +21,7 @@ const ICON: Record<string, React.ReactNode> = {
   bell: <><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6" /><path d="M10 19a2 2 0 0 0 4 0" /></>,
 };
 const SHORT: Record<string, string> = { inbox: "Chats", morning: "Report", payments: "Payments", ai: "AI Team" };
-const Svg = ({ k }: { k: string }) => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{ICON[k]}</svg>;
+export const MenuIcon = ({ k }: { k: string }) => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{ICON[k]}</svg>;
 
 /** New design: the main menu as a narrow strip of icons, which leaves more room for the chat. */
 export function NavRail({ me, items, active, badges, onOldDesign, onLogout }: {
@@ -40,16 +40,16 @@ export function NavRail({ me, items, active, badges, onOldDesign, onLogout }: {
   const badge = (n: number) => n ? <span className="absolute right-2 top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#D92D20] px-1 text-[11px] font-bold text-white">{n > 99 ? "99+" : n}</span> : null;
   return (
     <nav aria-label="Main menu" className="sticky top-0 z-30 hidden h-dvh w-[76px] shrink-0 flex-col items-center gap-0.5 overflow-y-auto bg-sidebar px-1.5 py-3 md:flex">
-      <span aria-hidden className="mb-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-whatsapp text-sidebar"><Svg k="inbox" /></span>
-      {me.role !== "accounts" ? <button type="button" onClick={() => setOpen("search")} aria-expanded={open === "search"} className={cn(cell, idle)}><Svg k="search" />Find</button> : null}
+      <span aria-hidden className="mb-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-whatsapp text-sidebar"><MenuIcon k="inbox" /></span>
+      {me.role !== "accounts" ? <button type="button" onClick={() => setOpen("search")} aria-expanded={open === "search"} className={cn(cell, idle)}><MenuIcon k="search" />Find</button> : null}
       {items.map((it) => (
         <Link key={it.key} href={it.href} title={it.label} aria-current={active === it.key ? "page" : undefined}
           className={cn(cell, active === it.key ? "bg-sidebar-active text-white hover:text-white" : idle)}>
-          <Svg k={it.key} />{SHORT[it.key] ?? it.label}{badge(badges[it.key] ?? 0)}
+          <MenuIcon k={it.key} />{SHORT[it.key] ?? it.label}{badge(badges[it.key] ?? 0)}
         </Link>
       ))}
       <span className="min-h-2 flex-1" />
-      <button type="button" onClick={() => setOpen("bell")} aria-expanded={open === "bell"} aria-label={`Notifications, ${unread} unread`} className={cn(cell, idle)}><Svg k="bell" />Alerts{badge(unread)}</button>
+      <button type="button" onClick={() => setOpen("bell")} aria-expanded={open === "bell"} aria-label={`Notifications, ${unread} unread`} className={cn(cell, idle)}><MenuIcon k="bell" />Alerts{badge(unread)}</button>
       <button type="button" onClick={() => setOpen("me")} aria-expanded={open === "me"} aria-label="Your account" className="mt-1 shrink-0 rounded-full"><Avatar name={me.display_name} light /></button>
 
       {open ? <button type="button" aria-label="Close" className="fixed inset-0 z-40 cursor-default" onClick={() => setOpen("")} /> : null}

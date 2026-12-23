@@ -5,12 +5,12 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/ui/misc";
-import { MeProvider } from "@/components/shell/me-context";
+import { BadgesContext, MeProvider } from "@/components/shell/me-context";
 import { NotificationCenter } from "@/components/shell/notification-center";
 import { NavRail, switchDesign } from "@/components/shell/nav-rail";
 import { NotificationsProvider, useNotifications } from "@/components/shell/notifications-provider";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { navFor, ROLE_LABEL, type Me } from "@/lib/roles";
+import { isAdmin, navFor, ROLE_LABEL, type Me } from "@/lib/roles";
 import { shallow } from "@/lib/shallow";
 import { cn } from "@/lib/utils";
 
@@ -68,18 +68,23 @@ export function AppShell({ me, children }: { me: Me; children: React.ReactNode }
   }
 
   const PHONE_OK = ["/inbox", "/notifications", "/more", "/payments", "/settings/notifications", "/contacts", ...(me.new_design ? ["/dashboard", "/morning-report", "/settings"] : [])];
-  const desktopOnly = !PHONE_OK.some((p) => pathname === p || pathname.startsWith(p + "/"));
-  // On a phone the app opens on the chat list (or payments for accounts), never the dashboard. In the new design the
-  // dashboard can then be opened from More, so only the first page of a visit is changed.
+  // Lists that work on a phone; the pages under them are for a computer.
+  const PHONE_LISTS = me.new_design ? ["/ai", "/broadcast"] : [];
+  const desktopOnly = !PHONE_LISTS.includes(pathname) && !PHONE_OK.some((p) => pathname === p || pathname.startsWith(p + "/"));
+  // Signing in on a phone opens the chat list (or payments for accounts), not the dashboard. In the new design the
+  // dashboard is a tab of its own, so opening or refreshing that page stays there.
   const first = useRef(true);
   useEffect(() => {
-    const landing = first.current;
+    const nav = performance.getEntriesByType("navigation")[0];
+    const asked = !!nav && new URL(nav.name).pathname.startsWith("/dashboard");
+    const landing = first.current && !asked;
     first.current = false;
     if (pathname.startsWith("/dashboard") && (landing || !me.new_design) && window.matchMedia("(max-width: 767px)").matches) router.replace(me.role === "accounts" ? "/payments" : "/inbox");
   }, [pathname, router, me.role, me.new_design]);
 
   return (
     <MeProvider me={me}>
+      <BadgesContext value={badges}>
       <NotificationsProvider>
         <StackTables />
       <div className="flex min-h-dvh" data-design={me.new_design ? "v2" : undefined}>
@@ -141,14 +146,16 @@ export function AppShell({ me, children }: { me: Me; children: React.ReactNode }
             </>
           ) : children}
         </main>
-        <Suspense fallback={null}><MobileNav role={me.role} needs={badges.inbox ?? 0} payments={badges.payments ?? 0} /></Suspense>
+        <Suspense fallback={null}><MobileNav me={me} badges={badges} /></Suspense>
       </div>
       </NotificationsProvider>
+      </BadgesContext>
     </MeProvider>
   );
 }
 
 const ICONS: Record<string, React.ReactNode> = {
+  dashboard: <><rect x="4" y="4" width="7" height="9" rx="1.5" /><rect x="13" y="4" width="7" height="5" rx="1.5" /><rect x="13" y="11" width="7" height="9" rx="1.5" /><rect x="4" y="15" width="7" height="5" rx="1.5" /></>,
   chats: <path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.9A8 8 0 1 1 21 12z" />,
   needs: <><circle cx="12" cy="12" r="9" /><path d="M12 7v6" /><path d="M12 16.5v.5" /></>,
   payments: <><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18" /></>,
@@ -157,8 +164,14 @@ const ICONS: Record<string, React.ReactNode> = {
   more: <><circle cx="5" cy="12" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="19" cy="12" r="1.4" /></>,
 };
 
-/** Phone bottom bar: Chats, Needs staff (with its count), More. Accounts get Payments and Notifications instead of chats. */
-function MobileNav({ role, needs, payments }: { role: Me["role"]; needs: number; payments: number }) {
+/**
+ * Phone bottom bar. Staff: Chats, Needs staff, Contacts, More. Owners and admins in the new design get the dashboard in
+ * place of Needs staff, which is already a tab above the chat list. Accounts get Payments and Notifications.
+ */
+function MobileNav({ me, badges }: { me: Me; badges: Record<string, number> }) {
+  const { role } = me;
+  const needs = badges.inbox ?? 0, payments = badges.payments ?? 0;
+  const boss = !!me.new_design && isAdmin(role);
   // The number on the home-screen icon: chats waiting for staff.
   useEffect(() => {
     const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
@@ -176,10 +189,11 @@ function MobileNav({ role, needs, payments }: { role: Me["role"]; needs: number;
       { key: "more", label: "More", href: "/more", on: pathname.startsWith("/more"), count: 0 },
     ]
     : [
-      { key: "chats", label: "Chats", href: "/inbox", on: inInbox && tab !== "needs", count: 0 },
-      { key: "needs", label: "Needs staff", href: "/inbox?tab=needs", on: inInbox && tab === "needs", count: needs },
+      { key: "chats", label: "Chats", href: "/inbox", on: inInbox && (boss || tab !== "needs"), count: boss ? needs : 0 },
+      boss ? { key: "dashboard", label: "Dashboard", href: "/dashboard", on: pathname.startsWith("/dashboard"), count: 0 }
+        : { key: "needs", label: "Needs staff", href: "/inbox?tab=needs", on: inInbox && tab === "needs", count: needs },
       { key: "contacts", label: "Contacts", href: "/contacts", on: pathname.startsWith("/contacts"), count: 0 },
-      { key: "more", label: "More", href: "/more", on: pathname.startsWith("/more") || pathname.startsWith("/notifications"), count: 0 },
+      { key: "more", label: "More", href: "/more", on: ["/more", "/notifications", "/morning-report", "/settings", "/payments", "/broadcast", "/ai"].some((p) => pathname.startsWith(p)), count: me.new_design ? badges.morning ?? 0 : 0 },
     ];
   return (
     <nav aria-label="Mobile menu" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
@@ -190,7 +204,7 @@ function MobileNav({ role, needs, payments }: { role: Me["role"]; needs: number;
           className={cn("relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold no-underline", it.on ? "text-brand" : "text-muted")}>
           <span className="relative">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{ICONS[it.key]}</svg>
-            {it.count ? <span className={cn("absolute -right-3 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-bold", it.key === "needs" ? "bg-orange text-[#1D1302]" : "bg-brand text-white")}>{it.count > 99 ? "99+" : it.count}</span> : null}
+            {it.count ? <span className={cn("absolute -right-3 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-bold", it.key === "needs" || it.key === "chats" ? "bg-orange text-[#1D1302]" : "bg-brand text-white")}>{it.count > 99 ? "99+" : it.count}</span> : null}
           </span>
           <span>{it.label}{it.count ? <span className="sr-only">, {it.count}</span> : null}</span>
         </Link>
@@ -203,7 +217,7 @@ function MobileNav({ role, needs, payments }: { role: Me["role"]; needs: number;
 export function MobileBell() {
   const { unread } = useNotifications();
   return (
-    <Link href="/notifications" aria-label={`Notifications, ${unread} unread`} className="relative flex h-10 w-10 items-center justify-center rounded-lg text-body hover:bg-chip md:hidden">
+    <Link href="/notifications" aria-label={`Notifications, ${unread} unread`} className="relative flex h-[44px] w-[44px] items-center justify-center rounded-lg text-body hover:bg-chip md:hidden">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{ICONS.bell}</svg>
       {unread ? <span className="absolute right-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-orange px-1 text-[11px] font-bold text-[#1D1302]">{unread > 99 ? "99+" : unread}</span> : null}
     </Link>

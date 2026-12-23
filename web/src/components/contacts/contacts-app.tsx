@@ -25,7 +25,7 @@ interface Dup { keep_id: string; merge_id: string; name: string; email: string; 
 
 type Chat = Pick<Conversation, "id" | "key_details" | "holder_type" | "holder_member_id" | "needs_staff" | "not_customer">;
 const FIELDS = "id, wa_id, name, email, stage, destination, label_names, label_ids, owner_member_id, last_message_at, opt_in, opted_out_at, source, conversation_id";
-const STAGE_TONE: Record<string, string> = {
+export const STAGE_TONE: Record<string, string> = {
   lead: "bg-chip text-body", booking: "bg-warn-soft text-warn-ink", deposit: "bg-brand-soft text-brand-darker", full_payment: "bg-success-soft text-success", trip_done: "bg-info-soft text-info", lost: "bg-chip text-muted",
 };
 const NO_FILTER = { q: "", stage: "", dest: "", label: "", owner: "" };
@@ -273,7 +273,7 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
   );
 }
 
-function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AddDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const me = useMe();
   const [v, setV] = useState({ name: "", phone: "", email: "", opt_in: false });
   const [error, setError] = useState("");

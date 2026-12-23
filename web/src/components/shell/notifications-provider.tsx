@@ -1,13 +1,25 @@
 "use client";
 import Link from "next/link";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useMe } from "@/components/shell/me-context";
 import { playChime } from "@/lib/sound";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
-export interface NotificationRow { id: string; event: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string }
+export interface NotificationRow { id: string; event: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string; /** How many alerts this line stands for. */ count?: number }
 interface Toast { id: string; title: string; body?: string | null; link?: string | null; tone: "warn" | "info" }
 interface Ctx { rows: NotificationRow[]; unread: number; markAll: () => Promise<void>; /** Opening a chat clears the alerts that pointed to it. */ markChat: (conversationId: string) => void }
+
+/** One line per chat (or page): the newest alert, unread while any of them is. */
+export function groupAlerts(rows: NotificationRow[]): NotificationRow[] {
+  const by = new Map<string, NotificationRow>();
+  for (const r of rows) {
+    const key = r.link?.startsWith("/inbox?c=") ? r.link : r.event === "morning_report" ? r.event : r.id;
+    const top = by.get(key);
+    if (!top) by.set(key, { ...r, count: 1 });
+    else by.set(key, { ...top, count: (top.count ?? 1) + 1, read_at: top.read_at && r.read_at ? top.read_at : null });
+  }
+  return [...by.values()];
+}
 
 const NotificationsContext = createContext<Ctx>({ rows: [], unread: 0, markAll: async () => {}, markChat: () => {} });
 export const useNotifications = () => useContext(NotificationsContext);
@@ -27,16 +39,21 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
     const sb = supabaseBrowser();
-    sb.from("notifications").select("*").order("created_at", { ascending: false }).limit(50).then(({ data }) => setRows((data ?? []) as NotificationRow[]));
+    sb.from("notifications").select("*").order("created_at", { ascending: false }).limit(200).then(({ data }) => setRows((data ?? []) as NotificationRow[]));
     sb.from("notification_prefs").select("event,sound").then(({ data }) => {
       soundOff.current = new Set((data ?? []).filter((p) => !p.sound).map((p) => p.event));
     });
     const ch = sb.channel(`notif-${me.member_id}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter: `member_id=eq.${me.member_id}` }, (p) => {
         const n = p.new as NotificationRow;
-        setRows((r) => [n, ...r].slice(0, 50));
+        setRows((r) => [n, ...r].slice(0, 200));
         if (!soundOff.current.has(n.event)) playChime();
         toast({ id: n.id, title: n.title, body: n.body, link: n.link, tone: "info" });
+      })
+      // Alerts clear by themselves once somebody answered the chat.
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "notifications", filter: `member_id=eq.${me.member_id}` }, (p) => {
+        const n = p.new as NotificationRow;
+        setRows((r) => r.map((x) => (x.id === n.id ? { ...x, read_at: n.read_at } : x)));
       });
     if (me.role !== "accounts") {
       // In-app alert for chats that newly need staff (RLS limits this to chats I can see).
@@ -65,8 +82,9 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     void supabaseBrowser().from("notifications").update({ read_at: now }).is("read_at", null).like("link", `%${tail}%`).then(() => {});
   }, []);
 
+  const shown = useMemo(() => groupAlerts(rows), [rows]);
   return (
-    <NotificationsContext value={{ rows, unread: rows.filter((r) => !r.read_at).length, markAll, markChat }}>
+    <NotificationsContext value={{ rows: shown, unread: shown.filter((r) => !r.read_at).length, markAll, markChat }}>
       {children}
       <div className="pointer-events-none fixed inset-x-3 bottom-20 z-50 flex flex-col gap-2 md:inset-x-auto md:bottom-4 md:right-4 md:w-80" aria-live="polite">
         {toasts.map((t) => (
