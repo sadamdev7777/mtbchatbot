@@ -31,3 +31,15 @@ Deno.test("close flow: the prompt text follows the settings", () => {
   assert(balanced.includes("at most twice") && balanced.includes("only after the customer agrees") && !balanced.includes("discount"));
   for (const t of [soft, active, balanced]) assert(t.includes("never use urgency"));
 });
+
+Deno.test("booking offers are counted for the model", async () => {
+  const { bookingOffer, offersSoFar, normalizeFlow } = await import("./close-flow.ts");
+  const flow = normalizeFlow({});
+  assertEquals(bookingOffer("Hotel 4 bintang ya.\nNak saya bantu tempah 28 Januari untuk 4 orang?"), "Nak saya bantu tempah 28 Januari untuk 4 orang?");
+  assertEquals(bookingOffer("Tarikh mana yang sesuai untuk cik?"), null);
+  assertEquals(offersSoFar(["Tarikh mana sesuai?"], flow), "");
+  assert(offersSoFar(["Nak saya bantu tempah 28 Jan?"], flow).includes("made 1 of 2"));
+  assert(offersSoFar(["Nak saya bantu tempah 28 Jan?"], flow).includes("do not offer to book in this reply"));
+  assert(!offersSoFar(["Nak saya bantu tempah 28 Jan?", "Sarapan di hotel ya."], flow).includes("previous reply"));
+  assert(offersSoFar(["Nak saya bantu tempah?", "ok", "Boleh saya tempahkan 28 Jan?"], flow).includes("limit"));
+});

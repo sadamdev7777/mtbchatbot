@@ -160,3 +160,21 @@ export function itineraryLine(o: Opening): string {
   const t = o.steps.find((x) => x.key === "itinerary")?.text.trim();
   return t ? `ITINERARY LINE: whenever you attach the itinerary document with send_itinerary_pdf, tell the customer with this line from the owner (adapt cik/puan/tuan only): "${t}"` : "";
 }
+
+/** The question of a message that offers to start the booking ("Nak saya bantu tempah 8–11 Jan?"), or null. */
+export function bookingOffer(text: string): string | null {
+  const q = text.split(/(?<=[?!.])\s+|\n+/).map((s) => s.trim()).filter((s) => s.endsWith("?"));
+  return q.find((s) => /\b(tempah|tempahkan|booking|book|lock seat)\b/i.test(s) && /\b(nak|boleh|mahu|want|shall|would)\b/i.test(s)) ?? null;
+}
+
+/**
+ * How often this chat was already offered the booking, told to the model as a number: asked to count for itself it
+ * repeated "Nak saya bantu tempah …?" after every answer. Empty while nothing was offered yet.
+ */
+export function offersSoFar(botTurns: string[], flow: CloseFlow): string {
+  const offers = botTurns.map(bookingOffer);
+  const n = offers.filter(Boolean).length;
+  if (!n) return "";
+  if (n >= flow.max_offers) return `BOOKING OFFERS: already made ${n} in this chat, which is the limit. Do NOT offer to book in this reply, in any wording. ${flow.handover.offers_ignored ? "Follow the rule for ignored offers." : "End with the answer itself, or with one useful question about the trip."}`;
+  return `BOOKING OFFERS: made ${n} of ${flow.max_offers} in this chat.${offers.at(-1) ? " The last one was in your previous reply and the customer did not take it up, so do not offer to book in this reply." : ""}`;
+}
