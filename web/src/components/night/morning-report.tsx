@@ -13,7 +13,8 @@ interface Report { id: string; report_date: string; summary: any; body: string |
 interface Sug { id: string; kind: string; title: string; payload: any; evidence: any[]; status: string; auto_applied: boolean; team_id: string | null }
 const KIND_LABEL: Record<string, string> = { official_answer: "Official answer", rule: "Rule", knowledge: "Knowledge", style: "Language style", staff: "Staff & leads", label: "Label", question: "Question" };
 
-interface Finding { issue: string; detail: string; conversation_id?: string }
+interface Finding { issue: string; detail: string; conversation_id?: string; i: number }
+interface Day { id: string; report_date: string; total: number; remaining: number }
 /** What each kind of finding means, worst first. */
 const FOUND: Record<string, { title: string; hint: string; bad?: boolean }> = {
   invented_fact: { title: "Said something it had no source for", hint: "A fact that is not in the itinerary, the prices or your answers", bad: true },
@@ -62,7 +63,12 @@ export function MorningReport() {
   const me = useMe();
   const admin = isAdmin(me.role);
   const sb = supabaseBrowser();
-  const [dates, setDates] = useState<string[]>([]);
+  const [days, setDays] = useState<Day[]>([]);
+  /** Problems somebody has already looked at, by their place in the report. */
+  const [seen, setSeen] = useState<Record<number, { name: string | null; reviewed_at: string }>>({});
+  const [allDays, setAllDays] = useState(false);
+  const [askOlder, setAskOlder] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [date, setDate] = useState("");
   const [rep, setRep] = useState<Report | null>(null);
   const [sugs, setSugs] = useState<Sug[]>([]);
@@ -72,16 +78,29 @@ export function MorningReport() {
   const [bulk, setBulk] = useState<"" | "approve" | "reject">("");
   const [confirmAll, setConfirmAll] = useState<"" | "approve" | "reject">("");
 
-  useEffect(() => {
-    sb.from("night_reports").select("report_date").order("report_date", { ascending: false }).limit(30).then(({ data }) => {
-      const d = (data ?? []).map((r) => r.report_date);
-      setDates(d);
-      if (d.length) setDate(d[0]);
-    });
+  const loadDays = useCallback(async () => {
+    const { data } = await sb.rpc("rpc_report_days", { p_limit: 60 });
+    const d = (data ?? []) as Day[];
+    setDays(d);
+    return d;
   }, [sb]);
+  useEffect(() => {
+    // Coming back from a chat opens the same report again, not the newest one.
+    loadDays().then((d) => {
+      const asked = new URLSearchParams(window.location.search).get("d");
+      setDate(d.find((x) => x.report_date === asked)?.report_date ?? d[0]?.report_date ?? "");
+    });
+  }, [loadDays]);
+  function open(d: string) {
+    setDate(d);
+    setMsg("");
+    window.history.replaceState(null, "", `?d=${d}`);
+  }
   const load = useCallback(async () => {
     if (!date) return;
     const { data } = await sb.from("night_reports").select("*").eq("report_date", date).maybeSingle();
+    const { data: done } = data ? await sb.rpc("rpc_report_reviewed", { p_report: data.id }) : { data: [] };
+    setSeen(Object.fromEntries(((done ?? []) as { i: number; name: string | null; reviewed_at: string }[]).map((x) => [x.i, x])));
     setRep(data as Report | null);
     // Everything still waiting (from any night) plus what was decided or applied in this report.
     const { data: s } = await sb.from("suggestions").select("*").or(data ? `night_report_id.eq.${data.id},status.eq.pending` : "status.eq.pending").order("created_at", { ascending: false });
@@ -94,6 +113,17 @@ export function MorningReport() {
     setMsg(error ? (error.message === "answer_required" ? "Type the official answer first." : error.message) : decision === "approve" ? "Approved and applied." : decision === "rollback" ? "Rolled back." : "Rejected.");
     setEdit((e) => ({ ...e, [s.id]: undefined }));
     load();
+  }
+
+  /** Remember that these problems were looked at (or not). Without positions: every problem in those reports. */
+  async function review(reports: string[], items: number[] | null, done = true) {
+    setSaving(true);
+    const { error } = await sb.rpc("rpc_report_review", { p_reports: reports, p_items: items, p_done: done });
+    setMsg(error ? "That was not saved. Try again." : "");
+    setAskOlder(false);
+    await Promise.all([load(), loadDays()]);
+    setSaving(false);
+    window.dispatchEvent(new Event("report-reviewed"));
   }
 
   /** One label per suggestion: what actually happened to it. */
@@ -151,9 +181,13 @@ export function MorningReport() {
     </li>
   );
   // What the night job saw in the chats, worst kind first, each with a link to the chat.
-  const findings = (((rep?.phases as any)?.audit?.findings ?? []) as Finding[]).filter((x) => FOUND[x.issue]);
+  const findings = (((rep?.phases as any)?.audit?.findings ?? []) as Finding[]).map((x, i) => ({ ...x, i })).filter((x) => FOUND[x.issue]);
+  const left = findings.filter((x) => !seen[x.i]);
   const found = Object.keys(FOUND).map((k) => ({ k, list: findings.filter((x) => x.issue === k) })).filter((x) => x.list.length);
-  const at = dates.indexOf(date);
+  const at = days.findIndex((d) => d.report_date === date);
+  const unread = days.filter((d) => d.remaining > 0);
+  const older = days.filter((d, i) => i > at && d.remaining > 0);
+  const next = unread.find((d) => d.report_date < date) ?? unread.find((d) => d.report_date !== date);
   const todo = waiting.length + questions.length;
   const audited = Number(sm.chats_audited ?? 0);
   const n = (c: number, one: string, many: string) => `${c} ${c === 1 ? one : many}`;
@@ -161,17 +195,37 @@ export function MorningReport() {
     <div className="flex flex-col gap-4 md:gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1 rounded-xl bg-white p-1">
-          <button type="button" aria-label="Earlier report" disabled={at < 0 || at >= dates.length - 1} onClick={() => setDate(dates[at + 1])} className="flex h-10 w-10 items-center justify-center rounded-lg text-lg hover:bg-chip disabled:opacity-30">‹</button>
-          <select aria-label="Report date" value={date} onChange={(e) => setDate(e.target.value)} className="h-10 rounded-lg bg-transparent px-2 text-[15px] font-bold">{dates.map((d) => <option key={d} value={d}>{fmtDate(d)}</option>)}</select>
-          <button type="button" aria-label="Later report" disabled={at <= 0} onClick={() => setDate(dates[at - 1])} className="flex h-10 w-10 items-center justify-center rounded-lg text-lg hover:bg-chip disabled:opacity-30">›</button>
+          <button type="button" aria-label="Earlier report" disabled={at < 0 || at >= days.length - 1} onClick={() => open(days[at + 1].report_date)} className="flex h-10 w-10 items-center justify-center rounded-lg text-lg hover:bg-chip disabled:opacity-30">‹</button>
+          <select aria-label="Report date" value={date} onChange={(e) => open(e.target.value)} className="h-10 rounded-lg bg-transparent px-2 text-[15px] font-bold">{days.map((d) => <option key={d.report_date} value={d.report_date}>{fmtDate(d.report_date)}{d.remaining ? ` (${d.remaining} not reviewed)` : d.total ? " ✓" : ""}</option>)}</select>
+          <button type="button" aria-label="Later report" disabled={at <= 0} onClick={() => open(days[at - 1].report_date)} className="flex h-10 w-10 items-center justify-center rounded-lg text-lg hover:bg-chip disabled:opacity-30">›</button>
         </div>
       </div>
+      {unread.length ? (
+        <section aria-label="Reports not reviewed yet" className="ui-card rounded-2xl border border-line bg-white px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <h2 className="text-[15px] font-bold">{n(unread.length, "report is", "reports are")} not fully reviewed</h2>
+            {older.length ? (askOlder ? (
+              <span className="flex flex-wrap items-center gap-2 text-sm">Mark {n(older.length, "older report", "older reports")} as reviewed?
+                <Button size="sm" variant="ghost" disabled={saving} onClick={() => setAskOlder(false)}>Cancel</Button>
+                <Button size="sm" disabled={saving} onClick={() => review(older.map((d) => d.id), null)}>{saving ? "Saving…" : "Yes"}</Button></span>
+            ) : <Button size="sm" variant="ghost" onClick={() => setAskOlder(true)}>Mark older ones as reviewed</Button>) : null}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {(allDays ? unread : unread.slice(0, 6)).map((d) => (
+              <button key={d.id} type="button" aria-current={d.report_date === date || undefined} aria-label={`${fmtDate(d.report_date)}, ${d.remaining} not reviewed`} onClick={() => open(d.report_date)}
+                className={cn("flex min-h-10 items-center gap-2 rounded-full px-3.5 text-[13px] font-semibold", d.report_date === date ? "bg-sidebar text-white" : "bg-chip text-body hover:bg-line")}>
+                {fmtDate(d.report_date).replace(/ \d{4}$/, "")}<span className={cn("rounded-full px-1.5 text-xs font-bold tabular-nums", d.report_date === date ? "bg-white/20" : "bg-white text-ink")}>{d.remaining}</span></button>
+            ))}
+            {unread.length > 6 ? <button type="button" onClick={() => setAllDays(!allDays)} className="min-h-10 px-2 text-[13px] font-semibold text-brand-darker">{allDays ? "Show fewer" : `Show all ${unread.length}`}</button> : null}
+          </div>
+        </section>
+      ) : null}
       {msg ? <p role="status" className="rounded-xl bg-success-soft px-4 py-3 text-sm font-semibold text-success">{msg}</p> : null}
       {!rep ? <Card><Empty title="No morning report yet">It is written every day at 6am, after all of yesterday&apos;s chats are read.</Empty></Card> : (
         <>
           <section className="rounded-3xl bg-sidebar p-6 text-white md:p-9">
-            <p className="text-2xl font-bold leading-snug tracking-tight md:text-[32px] md:leading-tight">{todo ? `${n(todo, "thing needs", "things need")} your answer today.` : findings.length ? "Nothing to approve. A few chats are worth a look." : "Nothing needs you today."}</p>
-            <p className="mt-2 max-w-2xl text-[15px] text-sidebar-text">{audited ? `The bot's ${n(audited, "chat", "chats")} from that day ${audited === 1 ? "was" : "were"} read in full. ` : "The bot had no chats to read that day. "}{findings.length ? `${n(findings.length, "problem was", "problems were")} found.` : "No problem was found."}</p>
+            <p className="text-2xl font-bold leading-snug tracking-tight md:text-[32px] md:leading-tight">{todo ? `${n(todo, "thing needs", "things need")} your answer today.` : left.length ? `${n(left.length, "problem", "problems")} still to review.` : findings.length ? "All reviewed." : "Nothing needs you today."}</p>
+            <p className="mt-2 max-w-2xl text-[15px] text-sidebar-text">{audited ? `The bot's ${n(audited, "chat", "chats")} from that day ${audited === 1 ? "was" : "were"} read in full. ` : "The bot had no chats to read that day. "}{findings.length ? `${n(findings.length, "problem was", "problems were")} found${left.length ? "" : ", and all were reviewed"}.` : "No problem was found."}</p>
             <dl className="mt-6 flex flex-wrap gap-x-10 gap-y-4">{([["Customers chatted", sm.chats ?? 0], ["Bot chats read", audited], ["Staff chats read", chatsRead], ["Left waiting over 12 hours", sm.untouched_needs_staff ?? 0]] as const).map(([k, v]) => (
               <div key={k}><dd className={cn("text-3xl font-bold tabular-nums tracking-tight", k.startsWith("Left") && Number(v) > 0 && "text-[#FFB547]")}>{v}</dd><dt className="text-[13px] text-sidebar-muted">{k}</dt></div>
             ))}</dl>
@@ -217,22 +271,26 @@ export function MorningReport() {
 
           {found.length ? (
             <Card>
-              <CardHeader title={`Problems found in the bot's chats (${findings.length})`} description="Open the chat to see it. If the bot was wrong, correct it there with Teach this bot." />
-              <div className="flex flex-col divide-y divide-line">{found.map(({ k, list }) => (
-                <details key={k} className="group" open={found.length === 1 || k === "invented_fact"}>
+              <CardHeader title={`Problems found in the bot's chats (${findings.length})`} description={left.length ? `${left.length} not reviewed yet. Open the chat, correct the bot there with Teach this bot if it was wrong, then tick it here.` : "All reviewed."}
+                action={left.length ? <Button size="sm" variant="secondary" disabled={saving} onClick={() => review([rep.id], null)}>Mark all as reviewed</Button>
+                  : next ? <Button size="sm" onClick={() => open(next.report_date)}>Next: {fmtDate(next.report_date).replace(/ \d{4}$/, "")}</Button> : null} />
+              <div className="flex flex-col divide-y divide-line">{found.map(({ k, list }) => { const todoHere = list.filter((x) => !seen[x.i]).length; return (
+                <details key={`${rep.id}-${k}`} className="group" open={found.length === 1 || k === (found.find((g) => g.list.some((x) => !seen[x.i])) ?? found[0]).k || undefined}>
                   <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-3.5 text-sm hover:bg-panel [&::-webkit-details-marker]:hidden">
-                    <span className={cn("flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full px-2 text-[13px] font-bold", FOUND[k].bad ? "bg-danger-soft text-danger" : "bg-chip text-body")}>{list.length}</span>
-                    <span className="min-w-0 flex-1"><strong>{FOUND[k].title}</strong><span className="block text-[13px] text-muted">{FOUND[k].hint}</span></span>
+                    <span className={cn("flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full px-2 text-[13px] font-bold", !todoHere ? "bg-success-soft text-success" : FOUND[k].bad ? "bg-danger-soft text-danger" : "bg-chip text-body")}>{todoHere || <span aria-label="All reviewed">✓</span>}</span>
+                    <span className="min-w-0 flex-1"><strong>{FOUND[k].title}</strong><span className="block text-[13px] text-muted">{todoHere === list.length ? FOUND[k].hint : todoHere ? `${list.length - todoHere} of ${list.length} reviewed` : "All reviewed"}</span></span>
                     <span className="shrink-0 text-[13px] font-semibold text-brand-darker group-open:hidden">Show</span><span className="hidden shrink-0 text-[13px] font-semibold text-brand-darker group-open:inline">Hide</span>
                   </summary>
-                  <ul className="flex flex-col gap-2 px-5 pb-4">{list.map((x, i) => (
-                    <li key={i} className="flex items-start justify-between gap-4 rounded-xl bg-canvas px-4 py-3 text-[13px]">
-                      <span className="min-w-0 whitespace-pre-line break-words text-body">{k === "failed_message" ? `WhatsApp did not deliver a message (code ${x.detail}).` : plain(x.detail)}</span>
+                  <ul className="flex flex-col gap-2 px-5 pb-4">{list.map((x) => (
+                    <li key={x.i} className={cn("flex items-start gap-3 rounded-xl px-4 py-3 text-[13px]", seen[x.i] ? "bg-white ring-1 ring-line" : "bg-canvas")}>
+                      <input type="checkbox" aria-label="Reviewed" checked={!!seen[x.i]} disabled={saving} onChange={(e) => review([rep.id], [x.i], e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#0E7C66]" />
+                      <span className="min-w-0 flex-1 whitespace-pre-line break-words"><span className={seen[x.i] ? "text-muted" : "text-body"}>{k === "failed_message" ? `WhatsApp did not deliver a message (code ${x.detail}).` : plain(x.detail)}</span>
+                        {seen[x.i] ? <span className="mt-1 block text-xs text-muted">Reviewed{seen[x.i].name ? ` by ${seen[x.i].name}` : ""}, {fmtDate(seen[x.i].reviewed_at)}</span> : null}</span>
                       {x.conversation_id ? <Link href={`/inbox?c=${x.conversation_id}`} className="shrink-0 font-semibold">Open chat</Link> : null}
                     </li>
                   ))}</ul>
                 </details>
-              ))}</div>
+              ); })}</div>
             </Card>
           ) : null}
 

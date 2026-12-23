@@ -27,7 +27,9 @@ function useBadges(me: Me) {
       }
       if (me.role === "owner" || me.role === "admin" || me.role === "team_lead") {
         const { count } = await sb.from("suggestions").select("id", { count: "exact", head: true }).eq("status", "pending");
-        out.morning = count ?? 0;
+        // Answers waiting, plus this week's reports nobody has finished reviewing.
+        const { data: days } = await sb.rpc("rpc_report_days", { p_limit: 7 });
+        out.morning = (count ?? 0) + ((days ?? []) as { remaining: number }[]).filter((d) => d.remaining > 0).length;
       }
       if (me.role === "owner" || me.role === "accounts" || me.role === "admin") {
         const { count } = await sb.from("payment_verifications").select("id", { count: "exact", head: true }).eq("status", "pending");
@@ -44,10 +46,11 @@ function useBadges(me: Me) {
       .on("postgres_changes", { event: "*", schema: "public", table: "payment_verifications" }, soon)
       .subscribe();
     // A Supabase call is only sent once it is awaited or given .then(); without it the staff member never showed as online.
+    window.addEventListener("report-reviewed", soon);
     const touch = () => { sb.rpc("rpc_touch_presence").then(() => {}); };
     const t = setInterval(touch, 60_000);
     touch();
-    return () => { alive = false; clearInterval(t); if (wait) clearTimeout(wait); sb.removeChannel(ch); };
+    return () => { alive = false; window.removeEventListener("report-reviewed", soon); clearInterval(t); if (wait) clearTimeout(wait); sb.removeChannel(ch); };
   }, [me.role]);
   return badges;
 }
