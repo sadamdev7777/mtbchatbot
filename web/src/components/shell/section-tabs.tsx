@@ -8,8 +8,8 @@ export function SectionTabs({ tabs }: { tabs: { key: string; label: string; href
   return <SubTabs tabs={tabs} active={active} />;
 }
 
-export function SectionFrame({ title, description, tabs, actions, children }: {
-  title: string; description?: string; tabs?: { key: string; label: string; href: string }[]; actions?: React.ReactNode; children: React.ReactNode;
+export function SectionFrame({ title, description, tabs, phoneTabs = true, actions, children }: {
+  title: string; description?: string; tabs?: { key: string; label: string; href: string }[]; /** Off when the other tabs only work on a computer. */ phoneTabs?: boolean; actions?: React.ReactNode; children: React.ReactNode;
 }) {
   return (
     <div className="mx-auto flex max-w-[1280px] flex-col gap-4 p-3 md:gap-5 md:p-8">
@@ -20,7 +20,7 @@ export function SectionFrame({ title, description, tabs, actions, children }: {
         </div>
         {actions}
       </div>
-      {tabs ? <SectionTabs tabs={tabs} /> : null}
+      {tabs ? <div className={phoneTabs ? undefined : "hidden md:block"}><SectionTabs tabs={tabs} /></div> : null}
       {children}
     </div>
   );

@@ -56,8 +56,8 @@ export function BroadcastApp() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">Suppliers, customers who already paid and anyone who asked to stop are left out.</p>
-        <Button size="lg" onClick={() => { setMsg(""); setComposing(true); }}>New broadcast</Button>
+        <p className="text-sm text-muted">Suppliers, customers who already paid and anyone who asked to stop are left out.<span className="md:hidden"> Make a new broadcast on a computer.</span></p>
+        <Button size="lg" className="hidden md:inline-flex" onClick={() => { setMsg(""); setComposing(true); }}>New broadcast</Button>
       </div>
       {msg ? <p role="status" className="rounded-xl bg-success-soft px-4 py-3 text-sm font-semibold text-success">{msg}</p> : null}
       {past === null ? <Skeleton rows={4} /> : !past.length ? (
@@ -75,7 +75,7 @@ export function BroadcastApp() {
                 <p className="mt-0.5 text-[13px] text-muted">{title(b.template_name)} · {fmtDate(at)} {fmtTime(at)}{b.estimated_cost ? ` · about ${rm(Math.round(Number(b.estimated_cost) * 100) / 100)}` : ""}</p>
               </div>
               {sent || s.failed ? (
-                <dl className="grid grid-cols-4 gap-5 text-sm">{([["Sent", sent, ""], ["Read", read, of(read)], ["Replied", s.replied ?? 0, of(s.replied ?? 0)], ["Failed", s.failed ?? 0, ""]] as const).map(([k, n, p]) => (
+                <dl className="grid grid-cols-4 gap-2 text-sm md:gap-5">{([["Sent", sent, ""], ["Read", read, of(read)], ["Replied", s.replied ?? 0, of(s.replied ?? 0)], ["Failed", s.failed ?? 0, ""]] as const).map(([k, n, p]) => (
                   <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className={cn("text-lg font-bold tabular-nums", k === "Failed" && n > 0 && "text-danger")}>{n}<span className="text-xs font-medium text-muted">{p}</span></dd></div>
                 ))}</dl>
               ) : null}

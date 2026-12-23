@@ -99,7 +99,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
   const canDraft = mode === "reply" && !locked && windowOpen && !!conv.agent_id;
   const draftButton = (phone: boolean) => canDraft ? (
     <button type="button" onClick={aiDraft} disabled={asking}
-      className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#C4B5FD] bg-[#F5F3FF] font-semibold text-ai-dark disabled:opacity-60", phone ? "h-8 px-2.5 text-[13px] md:hidden" : "h-10 px-4 text-sm")}>
+      className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#C4B5FD] bg-[#F5F3FF] font-semibold text-ai-dark disabled:opacity-60", phone ? "h-[38px] px-2.5 text-[13px] md:hidden" : "h-10 px-4 text-sm")}>
       <span aria-hidden>✨</span>{asking ? "Writing…" : "AI draft"}
       {draftFresh && usedDraft?.id !== draft?.id && !asking ? <span className="h-2 w-2 rounded-full bg-ai" role="img" aria-label="A draft is ready" /> : null}
     </button>
@@ -246,16 +246,20 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
       <div role="tablist" aria-label="Message type" className="flex shrink-0 gap-1">
         {(["reply", "note"] as const).map((k) => (
           <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)} disabled={k === "reply" && locked}
-            className={cn("h-8 shrink-0 whitespace-nowrap px-2.5 text-[13px] disabled:opacity-40", mode === k ? "border-b-2 border-brand font-semibold text-brand-darker" : "font-medium text-muted")}>
+            className={cn("h-[38px] shrink-0 whitespace-nowrap px-2.5 text-[13px] disabled:opacity-40 md:h-8", mode === k ? "border-b-2 border-brand font-semibold text-brand-darker" : "font-medium text-muted")}>
             {k === "reply" ? "Reply" : <><span className="md:hidden">Note</span><span className="hidden md:inline">Internal note</span></>}
           </button>
         ))}
       </div>
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] md:flex-none md:overflow-visible">
           <WindowPill open={windowOpen} leftMs={windowLeftMs ?? 0} />
           {draftButton(true)}
           {/* Phone: a template is only needed once the free-reply window is closed or about to close. */}
-          {!windowOpen || (windowLeftMs ?? 0) < 2 * 3600_000 ? <button type="button" onClick={onOpenTemplates} disabled={locked} className="h-8 shrink-0 rounded-lg px-2.5 text-[13px] font-semibold text-brand-darker disabled:opacity-40 md:hidden">Template</button> : null}
+          {!windowOpen || (windowLeftMs ?? 0) < 2 * 3600_000 ? <button type="button" onClick={onOpenTemplates} disabled={locked} className="h-[38px] shrink-0 rounded-lg px-2.5 text-[13px] font-semibold text-brand-darker disabled:opacity-40 md:hidden">Template</button> : null}
+          {/* Phone: the most used quick replies as buttons, since typing "/" on a phone keyboard is awkward. */}
+          {mode === "reply" && !replyDisabled && !text ? favourites.map((q) => (
+            <button key={q.id} type="button" aria-label={`Quick reply ${q.shortcut}`} onClick={() => { countQuick(q.id); onType(q.body); }} className="h-[38px] shrink-0 rounded-full border border-input bg-white px-3 text-[13px] font-medium text-body md:hidden">/{q.shortcut}</button>
+          )) : null}
         </div>
       </div>
 
@@ -277,15 +281,6 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
           <span className="min-w-0 flex-1"><strong className="text-ai-dark">Draft by {agentName}</strong><span className="text-muted"> · check it, edit it, then press Send{staleDraft ? " · written before the customer's latest message" : ""}</span></span>
           <Button size="sm" variant="secondary" onClick={rewrite} disabled={rewriting}>{rewriting ? "Rewriting…" : "Shorter"}</Button>
           <Button size="sm" variant="ghost" onClick={() => { setText(""); setUsedDraft(null); discardDraft(); }}>Discard</Button>
-        </div>
-      ) : null}
-
-      {/* Phone: the most used quick replies as buttons, since typing "/" on a phone keyboard is awkward. */}
-      {mode === "reply" && !replyDisabled && !text && dir.quickReplies.length ? (
-        <div className="-mx-3 flex gap-1.5 overflow-x-auto px-3 [scrollbar-width:none] md:hidden" aria-label="Quick replies">
-          {favourites.map((q) => (
-            <button key={q.id} type="button" onClick={() => { countQuick(q.id); onType(q.body); }} className="h-9 shrink-0 rounded-full border border-input bg-white px-3 text-[13px] font-medium text-body">/{q.shortcut}</button>
-          ))}
         </div>
       ) : null}
 
@@ -346,7 +341,7 @@ export function Composer({ conv, dir, locked, lockedBy, windowOpen, windowLeftMs
 /**
  * WhatsApp lets a business write freely for 24 hours after the customer's last message; after that
  * only approved templates go through. Shown beside where staff type, because that is where it matters.
- * Calm while there is plenty of time, amber in the last 4 hours, red in the last hour and when closed.
+ * Calm while there is plenty of time (a phone leaves it out until then), amber in the last 4 hours, red in the last hour and when closed.
  */
 function WindowPill({ open, leftMs }: { open: boolean; leftMs: number }) {
   const mins = Math.max(0, Math.floor(leftMs / 60_000));
@@ -354,7 +349,7 @@ function WindowPill({ open, leftMs }: { open: boolean; leftMs: number }) {
   const tone = !open ? "bg-danger-soft text-danger" : mins <= 60 ? "bg-danger-soft text-danger" : mins <= 240 ? "bg-warn-soft text-warn-ink" : "bg-chip text-body";
   return (
     <span role="status" title="After the customer's last message you can reply freely for 24 hours. When it closes, only Meta-approved templates can be sent."
-      className={cn("inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold", tone)}>
+      className={cn("h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold", open && mins > 240 ? "hidden md:inline-flex" : "inline-flex", tone)}>
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden className="shrink-0"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
       <span className="whitespace-nowrap">{open
         ? <><span className="hidden md:inline">Free reply closes in </span><span className="tabular-nums">{left}</span><span className="md:hidden"> left</span></>

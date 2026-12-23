@@ -13,3 +13,7 @@ export function useMe(): Me {
   if (!me) throw new Error("useMe must be used inside MeProvider");
   return me;
 }
+
+/** The red numbers of the menu, by section, for screens that repeat the menu. */
+export const BadgesContext = createContext<Record<string, number>>({});
+export const useMenuBadges = () => useContext(BadgesContext);

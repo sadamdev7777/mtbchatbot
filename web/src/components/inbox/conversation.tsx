@@ -24,7 +24,7 @@ import { TemplatePicker } from "./template-picker";
 /** Call the customer, or open them in WhatsApp, straight from the top of the chat. */
 function ContactActions({ waId, small = false }: { waId: string; small?: boolean }) {
   const digits = waId.replace(/\D/g, "");
-  const box = small ? "h-7 w-7" : "h-11 w-9";
+  const box = small ? "h-7 w-7" : "h-[44px] w-[44px]";
   const size = small ? 16 : 20;
   return (
     <>
@@ -212,15 +212,16 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
         <header className="border-b border-line bg-white md:hidden">
           <div className="flex items-center gap-1 px-1 py-1">
             {onBack ? <button type="button" onClick={onBack} aria-label="Back to inbox" className="flex h-11 w-11 items-center justify-center rounded-lg text-lg hover:bg-chip">←</button> : null}
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[15px] font-bold">{contact.name ?? `+${contact.wa_id}`}</p>
-              <p className="truncate text-xs text-muted">{conv.key_details?.destination ? `${conv.key_details.destination} · ` : ""}{holderName}</p>
-            </div>
+            {/* As in WhatsApp, the name opens the customer's profile. */}
+            <button type="button" onClick={() => setPanelOpen(true)} aria-label={`${contact.name ?? `+${contact.wa_id}`}, open profile`} className="min-h-[44px] min-w-0 flex-1 rounded-lg text-left hover:bg-chip">
+              <span className="block truncate text-[15px] font-bold">{contact.name ?? `+${contact.wa_id}`}</span>
+              <span className="block truncate text-xs text-muted">{conv.key_details?.destination ? `${conv.key_details.destination} · ` : ""}{holderName}</span>
+            </button>
             <ContactActions waId={contact.wa_id} />
-            <button type="button" onClick={() => setPanelOpen(true)} aria-label="Customer profile" className="flex h-11 w-9 items-center justify-center rounded-lg hover:bg-chip">ⓘ</button>
             <details className="relative" ref={menuRef}>
-              <summary aria-label="More actions" className="flex h-11 w-9 cursor-pointer list-none items-center justify-center rounded-lg text-xl hover:bg-chip [&::-webkit-details-marker]:hidden">⋯</summary>
+              <summary aria-label="More actions" className="flex h-[44px] w-[44px] cursor-pointer list-none items-center justify-center rounded-lg text-xl hover:bg-chip [&::-webkit-details-marker]:hidden">⋯</summary>
               <div className="absolute right-1 top-12 z-10 flex w-52 flex-col rounded-lg border border-line bg-white py-1 shadow-lg">
+                <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => setPanelOpen(true))}>Customer profile</button>
                 {conv.holder_type !== "staff" || heldByOther ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_take_over", { p_conv: conv.id }))}>Take over</button> : null}
                 {conv.agent_id && (iHold || conv.holder_type === "none") ? <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => act("rpc_return_to_bot", { p_conv: conv.id }))}>Return to bot</button> : null}
                 <button type="button" className="min-h-12 px-4 text-left text-[15px]" onClick={() => menuDo(() => setAssignOpen(true))}>Assign</button>
