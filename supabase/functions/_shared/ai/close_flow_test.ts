@@ -37,7 +37,8 @@ Deno.test("booking offers are counted for the model", async () => {
   const flow = normalizeFlow({});
   assertEquals(bookingOffer("Hotel 4 bintang ya.\nNak saya bantu tempah 28 Januari untuk 4 orang?"), "Nak saya bantu tempah 28 Januari untuk 4 orang?");
   assertEquals(bookingOffer("Tarikh mana yang sesuai untuk cik?"), null);
-  assertEquals(offersSoFar(["Tarikh mana sesuai?"], flow), "");
+  assertEquals(offersSoFar(["Sarapan di hotel ya."], flow), "");
+  assert(offersSoFar(["Hotel 3 bintang.\nTarikh mana sesuai?"], flow).startsWith('YOUR LAST CLOSING QUESTION: "Tarikh mana sesuai?"'));
   assert(offersSoFar(["Nak saya bantu tempah 28 Jan?"], flow).includes("made 1 of 2"));
   assert(offersSoFar(["Nak saya bantu tempah 28 Jan?"], flow).includes("do not offer to book in this reply"));
   assert(!offersSoFar(["Nak saya bantu tempah 28 Jan?", "Sarapan di hotel ya."], flow).includes("previous reply"));

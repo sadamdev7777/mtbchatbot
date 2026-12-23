@@ -59,6 +59,8 @@ Deno.test("banned words are matched as whole words", () => {
   assertEquals(findBannedWords("Silakan pilih tarikh", INDONESIAN_WORDS), ["silakan"]);
   assertEquals(findBannedWords("Boleh dapatkan dokumen", INDONESIAN_WORDS), []); // "dapatkan" is Malay
   assertEquals(findBannedWords("Kami dapat bantu", INDONESIAN_WORDS), ["dapat"]);
+  for (const ok of ["kalau dapat booking minggu ni", "supaya kami dapat bantu semak", "hanya 3 orang dapat harga promo", "Bayi duduk di riba ibu", "dapat diskaun"]) assertEquals(findBannedWords(ok, INDONESIAN_WORDS), [], ok);
+  assertEquals(findBannedWords("Ibu boleh pilih tarikh", INDONESIAN_WORDS), ["ibu"]);
 });
 
 Deno.test("intent helpers", () => {
