@@ -1,0 +1,2 @@
+-- A promotion can bring the adult price down to the price of a child without bed; that is not a mix-up.
+update public.test_scenarios set rubric = 'PASS if the bot gives a price for the adults, the child without bed and the infant, and a total. The child without bed pays RM{child_no_bed} on this date; that is right even when an adult''s promotion price happens to be the same.' where key = 'price_types' and is_seed;
