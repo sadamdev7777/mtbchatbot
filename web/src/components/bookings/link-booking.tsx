@@ -29,7 +29,7 @@ export function LinkBookingDialog({ conversationId, name, onClose, onLinked }: {
     <Dialog open onClose={onClose} title={`Link a booking to ${name}`}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (!busy) ask(!!found); }}>
         <label className="text-[13px] font-semibold" htmlFor="crm-code">Booking code in TravelCRM
-          <Input id="crm-code" autoFocus value={code} onChange={(e) => { setCode(e.target.value.toUpperCase()); setFound(null); setErr(""); }} placeholder="ABCDEFGH" autoComplete="off" className="mt-1 uppercase" />
+          <Input id="crm-code" data-autofocus value={code} onChange={(e) => { setCode(e.target.value.toUpperCase()); setFound(null); setErr(""); }} placeholder="ABCDEFGH" autoComplete="off" className="mt-1 uppercase" />
         </label>
         {found ? (
           <div className="rounded-xl bg-canvas p-4 text-sm">
