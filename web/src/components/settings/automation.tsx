@@ -1,62 +1,63 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Field, Input, Textarea } from "@/components/ui/input";
-import { Card, Toggle } from "@/components/ui/misc";
+import { Input, Textarea } from "@/components/ui/input";
+import { Card, Skeleton, Toggle } from "@/components/ui/misc";
 import { supabaseBrowser } from "@/lib/supabase/client";
-
-const RULES: Record<string, { name: string; when: string; then: string }> = {
-  round_robin: { name: "Round-robin within the team", when: "chat handed to a team (by an AI agent or the Router)", then: "assign to the online staff member with the fewest open chats" },
-  leave: { name: "Staff on leave (HRBoost or manual)", when: "staff member has approved leave today", then: "remove from round-robin; move their open chats to others in the team" },
-  out_of_hours: { name: "Outside office hours (destinations without an AI agent)", when: "message arrives outside office hours for a destination with no agent", then: "send the message below, set the Needs staff flag" },
-  staff_reminder: { name: "Staff not replying reminder", when: "staff owns a chat and hasn't replied for N minutes during office hours", then: "notify that staff member, then the team lead" },
-  bot_takeback: { name: "Give chats back to the bot", when: "staff took over a chat but the customer has waited N minutes with no staff reply", then: "return the chat to its AI agent, which answers the waiting message" },
-  auto_close: { name: "Close old chats", when: "no messages for N days and no Needs staff flag", then: "close the chat; reopen when the customer messages" },
-};
-const ORDER = ["round_robin", "leave", "out_of_hours", "staff_reminder", "bot_takeback", "auto_close"];
+import { cn } from "@/lib/utils";
 
 interface Rule { id: string; key: string; enabled: boolean; config: Record<string, any>; runs_count: number }
+/** Each rule in plain words. A part in {braces} is a number the owner can change; [unit] follows it. */
+const RULES: Record<string, { name: string; text: string; group: string }> = {
+  round_robin: { name: "Share new chats fairly", text: "A chat for a team goes to the person online with the fewest open chats.", group: "Sharing chats" },
+  leave: { name: "Staff on leave", text: "Someone on leave gets no new chats, and their open chats move to the rest of the team.", group: "Sharing chats" },
+  staff_reminder: { name: "Remind staff to reply", text: "Alert the staff member after {minutes} minutes without a reply, and the team lead after {lead_after_minutes} minutes.", group: "When nobody replies" },
+  bot_takeback: { name: "Give the chat back to the bot", text: "If staff have not replied for {minutes} minutes, the bot answers the customer.", group: "When nobody replies" },
+  out_of_hours: { name: "Reply after office hours", text: "Destinations without their own agent get this message, and staff see the chat in the morning.", group: "When nobody replies" },
+  auto_close: { name: "Close old chats", text: "Close a chat after {days} quiet days. It opens again when the customer writes.", group: "Tidying up" },
+};
 
 export function AutomationSettings() {
   const sb = supabaseBrowser();
-  const [rules, setRules] = useState<Rule[]>([]);
+  const [rules, setRules] = useState<Rule[] | null>(null);
+  const [saved, setSaved] = useState("");
   const load = useCallback(async () => {
     const { data } = await sb.from("automation_rules").select("*");
-    setRules(((data ?? []) as Rule[]).sort((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key)));
+    setRules((data ?? []) as Rule[]);
   }, [sb]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t); }, [load]);
   async function patch(r: Rule, p: Partial<Rule>) {
-    await sb.from("automation_rules").update(p).eq("id", r.id);
+    const { error } = await sb.from("automation_rules").update(p).eq("id", r.id);
+    setSaved(error ? "" : r.id);
     load();
   }
+  if (!rules) return <Skeleton rows={6} />;
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted">These run by themselves. Which agent gets a chat is set in <Link href="/ai/router">AI Team</Link>, and follow-ups in each agent&apos;s profile.</p>
-      {rules.map((r) => {
-        const d = RULES[r.key];
-        return (
-          <Card key={r.id} className="flex flex-col gap-3 p-5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="font-semibold">{d.name}</p>
-                <p className="mt-1 text-sm"><span className="text-muted">When</span> {d.when}</p>
-                <p className="mt-0.5 text-sm"><span className="text-muted">Then</span> {d.then}</p>
-                <p className="mt-1 text-xs text-muted">{r.enabled ? `On, used ${r.runs_count} ${r.runs_count === 1 ? "time" : "times"}` : "Off"}</p>
+    <div className="flex flex-col gap-6">
+      {["Sharing chats", "When nobody replies", "Tidying up"].map((g) => {
+        const list = Object.entries(RULES).filter(([, d]) => d.group === g).map(([k, d]) => ({ d, r: rules.find((x) => x.key === k) })).filter((x): x is { d: (typeof RULES)[string]; r: Rule } => !!x.r);
+        return list.length ? (
+          <section key={g} className="flex flex-col gap-2">
+            <h2 className="px-1 text-sm font-semibold text-muted">{g}</h2>
+            <Card>{list.map(({ d, r }) => (
+              <div key={r.id} className="flex items-start gap-4 border-b border-line px-4 py-4 last:border-0 md:px-6 md:py-5">
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-[15px] font-semibold">{d.name}</h3>
+                  <div className={cn("mt-1 text-sm leading-7", r.enabled ? "text-body" : "text-muted")}>{d.text.split(/(\{\w+\})/).map((part, i) => {
+                    const key = /^\{(\w+)\}$/.exec(part)?.[1];
+                    return key ? <Input key={i} type="number" min={1} aria-label={`${d.name}: ${key.replace(/_/g, " ")}`} disabled={!r.enabled} defaultValue={r.config[key]} className="mx-1 inline-block h-8 w-[68px] px-2 text-center font-semibold"
+                      onBlur={(e) => { const v = Number(e.target.value); if (v > 0 && v !== Number(r.config[key])) patch(r, { config: { ...r.config, [key]: v } }); }} /> : <span key={i}>{part}</span>;
+                  })}</div>
+                  {r.key === "out_of_hours" && r.enabled ? <Textarea aria-label="Message after office hours" className="mt-2" defaultValue={r.config.message} onBlur={(e) => { if (e.target.value !== r.config.message) patch(r, { config: { ...r.config, message: e.target.value } }); }} /> : null}
+                  <p className="mt-1 text-[13px] text-muted">{saved === r.id ? <span role="status" className="font-semibold text-success">Saved</span> : !r.enabled ? "Off" : r.runs_count ? `Used ${r.runs_count} ${r.runs_count === 1 ? "time" : "times"}` : "Not needed yet"}</p>
+                </div>
+                <Toggle checked={r.enabled} onChange={(v) => patch(r, { enabled: v })} label={`${r.enabled ? "Turn off" : "Turn on"}: ${d.name}`} />
               </div>
-              <Toggle checked={r.enabled} onChange={(v) => patch(r, { enabled: v })} label={`Turn on ${d.name}`} />
-            </div>
-            {r.key === "out_of_hours" ? <Field label="Auto message (Malay)" htmlFor="ooh"><Textarea id="ooh" defaultValue={r.config.message} onBlur={(e) => patch(r, { config: { ...r.config, message: e.target.value } })} /></Field> : null}
-            {r.key === "staff_reminder" ? (
-              <div className="grid max-w-md grid-cols-2 gap-3">
-                <Field label="Remind staff after (min)" htmlFor="sr1"><Input id="sr1" type="number" defaultValue={r.config.minutes} onBlur={(e) => patch(r, { config: { ...r.config, minutes: Number(e.target.value) } })} /></Field>
-                <Field label="Tell team lead after (min)" htmlFor="sr2"><Input id="sr2" type="number" defaultValue={r.config.lead_after_minutes} onBlur={(e) => patch(r, { config: { ...r.config, lead_after_minutes: Number(e.target.value) } })} /></Field>
-              </div>
-            ) : null}
-            {r.key === "bot_takeback" ? <Field label="Minutes without a staff reply" htmlFor="bt"><Input id="bt" type="number" min={1} className="max-w-32" defaultValue={r.config.minutes} onBlur={(e) => patch(r, { config: { ...r.config, minutes: Number(e.target.value) } })} /></Field> : null}
-            {r.key === "auto_close" ? <Field label="Days without messages" htmlFor="ac"><Input id="ac" type="number" className="max-w-32" defaultValue={r.config.days} onBlur={(e) => patch(r, { config: { ...r.config, days: Number(e.target.value) } })} /></Field> : null}
-          </Card>
-        );
+            ))}</Card>
+          </section>
+        ) : null;
       })}
+      <p className="px-1 text-[13px] text-muted">Which agent answers a chat is set in <Link href="/ai/router">AI Team</Link>. Follow-up messages are set in each agent&apos;s profile.</p>
     </div>
   );
 }

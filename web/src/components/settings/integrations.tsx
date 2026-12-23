@@ -41,8 +41,8 @@ export function IntegrationSettings() {
 
   return (
     <div className="flex flex-col gap-6">
-      <Card className="p-5">
-        <p className="text-sm font-semibold">{connected} of {required.length} main connections are working</p>
+      <Card className="p-5 md:p-6">
+        <p className="text-[17px] font-bold">{connected} of {required.length} main connections are working</p>
         <div className="mt-2 h-2 rounded-full bg-chip"><div className="h-2 rounded-full bg-brand" style={{ width: `${(connected / required.length) * 100}%` }} /></div>
         <p className="mt-2 text-xs text-muted">A feature turns on once its connection passes &ldquo;Test connection&rdquo;. Keys are stored safely and only their last 4 characters are shown again. Only the owner can change them.</p>
       </Card>
@@ -56,6 +56,15 @@ export function IntegrationSettings() {
       ) : null)}
     </div>
   );
+}
+
+const LOGO: Record<string, [string, string]> = {
+  meta_whatsapp: ["Wa", "#128C4B"], claude: ["Cl", "#B5532F"], web_push: ["Pu", "#C11574"], smtp: ["@", "#475467"], travelboost: ["Tc", "#5B4BC4"], travelcrm_bookings: ["RM", "#0E7C66"],
+  openai: ["Vn", "#1D2939"], bank_email: ["Bk", "#175CD3"], hrboost: ["Hr", "#B54708"], meta_ads: ["Ad", "#175CD3"], sleekflow: ["Sf", "#475467"],
+};
+function Logo({ k }: { k: string }) {
+  const [t, c] = LOGO[k] ?? ["?", "#475467"];
+  return <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold" style={{ background: `color-mix(in srgb, ${c} 13%, white)`, color: c }}>{t}</span>;
 }
 
 function IntegrationCard({ def, row, verifyToken, onChange }: { def: IntegrationDef; row?: Row; verifyToken: string; onChange: () => void }) {
@@ -144,14 +153,14 @@ function IntegrationCard({ def, row, verifyToken, onChange }: { def: Integration
 
   return (
     <Card>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full flex-wrap items-center justify-between gap-3 px-5 py-4 text-left">
-        <span>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-4 px-4 py-4 text-left hover:bg-panel md:px-5">
+        <Logo k={def.key} />
+        <span className="min-w-0 flex-1">
           <span className="block font-semibold text-ink">{def.name}</span>
-          <span className="block text-sm text-muted">{status === "connected" ? def.with : `Without it: ${def.without}`}</span>
+          <span className="line-clamp-2 block text-[13px] text-muted">{status === "connected" ? def.with : def.without}</span>
         </span>
-        <span className="flex items-center gap-2">
-          {row?.last_test_at ? <span className="text-xs text-muted">tested {fmtDate(row.last_test_at)} {fmtTime(row.last_test_at)}</span> : null}
-          <Badge tone={status === "connected" ? "success" : status === "error" ? "danger" : "neutral"}>{status === "connected" ? "Connected" : status === "error" ? "Error" : "Not connected"}</Badge>
+        <span className="flex shrink-0 items-center gap-2">
+          <Badge tone={status === "connected" ? "success" : status === "error" ? "danger" : "neutral"}>{status === "connected" ? "Connected" : status === "error" ? "Not working" : "Connect"}</Badge>
         </span>
       </button>
       {open ? (
@@ -189,7 +198,7 @@ function IntegrationCard({ def, row, verifyToken, onChange }: { def: Integration
               ) : null}
             </div>
             {msg ? <p role="status" className={msg.ok ? "text-success" : "text-danger"}>{msg.text}</p>
-              : row?.last_test_result ? <p className={row.last_test_result.ok ? "text-success" : "text-danger"}>Last test: {row.last_test_result.message}</p> : null}
+              : row?.last_test_result ? <p className={row.last_test_result.ok ? "text-success" : "text-danger"}>Last test{row.last_test_at ? `, ${fmtDate(row.last_test_at)} ${fmtTime(row.last_test_at)}` : ""}: {row.last_test_result.message}</p> : null}
           </div>
           <div className="flex flex-col gap-3">
             {generated.map((g) => <CopyField key={g.label} label={g.label} value={g.value} />)}

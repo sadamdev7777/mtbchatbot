@@ -5,17 +5,17 @@ import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
-import { Card, CardHeader } from "@/components/ui/misc";
+import { Card } from "@/components/ui/misc";
 import { invalidateDirectory } from "@/lib/directory";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { labelStyle } from "@/lib/utils";
 import type { Label } from "@/lib/types";
 
 const GROUPS = [
-  { key: "temperature", name: "Temperature", rule: "One per chat, set by fixed rules: NEW when an enquiry comes in · WARM after 4 real questions about the trip · HOT when ready to book (picks a date, asks to lock a seat or for a quotation, gives booking details, asks how to pay) · COLD when they say they are not going. Quiet customers cool down: NEW → COLD after 3 days, HOT → WARM after 7, WARM → COLD after 14. A temperature set by staff is kept for 7 days." },
-  { key: "source", name: "Source", rule: "Automatic · from Click-to-WhatsApp ads or TravelBoost booking history" },
-  { key: "attention", name: "Attention", rule: "AI suggests, staff confirms" },
-  { key: "custom", name: "Custom", rule: "Created by admins for anything else" },
+  { key: "temperature", name: "Temperature", rule: "How close the customer is to booking. The system sets one per chat." },
+  { key: "source", name: "Source", rule: "Where the customer came from. Set by the system." },
+  { key: "attention", name: "Attention", rule: "What staff should know first. The bot suggests, staff confirm." },
+  { key: "custom", name: "Custom", rule: "Anything else you want to tag." },
 ] as const;
 
 export function LabelSettings() {
@@ -63,32 +63,29 @@ export function LabelSettings() {
           <Button size="sm" variant="secondary" onClick={() => setDel({ id: l.id, name: l.name })}>Remove label</Button>
         </div>
       ))}
-      {GROUPS.map((g) => (
-        <Card key={g.key} className="overflow-x-auto">
-          <CardHeader title={g.name} description={g.rule} action={<Button size="sm" variant="secondary" onClick={() => setEdit({ group: g.key, name: "", colour: "#475467", description: "" })}>+ Label in group</Button>} />
-          <table className="stack-sm w-full text-left text-sm md:min-w-[600px]">
-            <thead className="border-b border-line bg-panel text-xs font-semibold text-muted"><tr><th className="px-4 py-2.5">Label</th><th className="px-3 py-2.5">How it&apos;s set</th><th className="px-3 py-2.5">Active chats</th><th className="px-3 py-2.5" /></tr></thead>
-            <tbody>
-              {labels.filter((l) => l.group === g.key).map((l) => (
-                <tr key={l.id} className="border-b border-line last:border-0">
-                  <td className="px-4 py-2.5"><span className="rounded px-2 py-0.5 text-xs font-bold" style={labelStyle(l.colour)}>{l.name}</span></td>
-                  <td className="px-3 py-2.5 text-muted">{l.description ?? "–"}</td>
-                  <td className="px-3 py-2.5">{counts[l.id] ?? 0}</td>
-                  <td className="px-3 py-2.5"><Button size="sm" variant="ghost" onClick={() => setEdit({ id: l.id, group: l.group, name: l.name, colour: l.colour, description: l.description ?? "" })}>Edit</Button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
-      ))}
-      <p className="text-[13px] text-muted">Stage, chat status, owner, team and &ldquo;Needs staff&rdquo; are set by the system, so they are not labels.</p>
+      {GROUPS.map((g) => {
+        const list = labels.filter((l) => l.group === g.key);
+        return (
+          <Card key={g.key} className="p-4 md:p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0"><h2 className="text-[15px] font-bold">{g.name}</h2><p className="text-[13px] text-muted">{g.rule}</p></div>
+              <Button size="sm" variant="secondary" onClick={() => setEdit({ group: g.key, name: "", colour: "#475467", description: "" })}>Add</Button>
+            </div>
+            {list.length ? <ul className="mt-4 flex flex-wrap gap-2">{list.map((l) => (
+              <li key={l.id}><button type="button" title={l.description ?? undefined} aria-label={`Edit ${l.name}, on ${counts[l.id] ?? 0} open chats`} onClick={() => setEdit({ id: l.id, group: l.group, name: l.name, colour: l.colour, description: l.description ?? "" })}
+                className="inline-flex h-10 items-center gap-2 rounded-full pl-4 pr-3.5 text-sm font-semibold hover:brightness-95" style={labelStyle(l.colour)}>{l.name}<span className="rounded-full bg-white/70 px-2 py-0.5 text-xs tabular-nums">{counts[l.id] ?? 0}</span></button></li>
+            ))}</ul> : <p className="mt-4 text-sm text-muted">None yet.</p>}
+          </Card>
+        );
+      })}
+      <p className="px-1 text-[13px] text-muted">The number is how many open chats carry the label. Stage, chat status, owner, team and &ldquo;Needs staff&rdquo; are set by the system, so they are not labels.</p>
       {del ? (
         <ConfirmDelete title={`Delete the label "${del.name}"?`} action="Delete label" onCancel={() => setDel(null)} onConfirm={() => remove(del.id)}>
           <p>It is removed from {counts[del.id] ? `the ${counts[del.id]} ${counts[del.id] === 1 ? "chat" : "chats"} that carry it` : "every chat that carries it"}. This cannot be undone.</p>
         </ConfirmDelete>
       ) : null}
       {edit ? (
-        <Dialog open onClose={() => setEdit(null)} title={edit.id ? "Edit label" : "New label"} footer={<Button onClick={save} disabled={!edit.name.trim()}>Save</Button>}>
+        <Dialog open onClose={() => setEdit(null)} title={edit.id ? "Edit label" : "New label"} footer={<>{edit.id && edit.group === "custom" ? <Button variant="ghost" className="mr-auto text-danger" onClick={() => { setDel({ id: edit.id!, name: edit.name }); setEdit(null); }}>Delete</Button> : null}<Button onClick={save} disabled={!edit.name.trim()}>Save</Button></>}>
           <div className="flex flex-col gap-3">
             <Field label="Name" htmlFor="lb-name"><Input id="lb-name" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
             <Field label="How it's set" htmlFor="lb-desc"><Input id="lb-desc" value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} /></Field>
