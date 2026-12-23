@@ -2,7 +2,7 @@ import { decayTemperature, type Temperature } from "../core/rules.ts";
 import { isWithinOfficeHours, type OfficeHours } from "../core/time.ts";
 import { db } from "../db.ts";
 import { needsAnswer } from "../core/quiet.ts";
-import { officeMinutesWaited } from "../core/silent.ts";
+import { hoursToday, officeMinutesWaited } from "../core/silent.ts";
 
 async function rules(companyId: string) {
   const { data } = await db().from("automation_rules").select("key, enabled, config").eq("company_id", companyId);
@@ -12,10 +12,10 @@ async function rules(companyId: string) {
 /** Staff not replying for 30 min in office hours: notify them, then the team lead. */
 export async function runStaffReminders(now = new Date()) {
   let notified = 0;
-  const { data: companies } = await db().from("companies").select("id, office_hours, timezone");
+  const { data: companies } = await db().from("companies").select("id, office_hours, timezone, settings");
   for (const co of companies ?? []) {
     const r = (await rules(co.id)).get("staff_reminder");
-    if (!r?.enabled || !isWithinOfficeHours(now, co.office_hours as OfficeHours, co.timezone)) continue;
+    if (!r?.enabled || !isWithinOfficeHours(now, hoursToday(co.office_hours as OfficeHours, co.settings?.holidays, now), co.timezone)) continue;
     const mins = Number(r.config?.minutes ?? 30), leadMins = Number(r.config?.lead_after_minutes ?? 60);
     const cutoff = new Date(now.getTime() - mins * 60000).toISOString();
     const { data: convs } = await db().from("conversations")
@@ -54,9 +54,9 @@ export async function runStaffReminders(now = new Date()) {
  */
 export async function runNeedsStaffChase(now = new Date()) {
   let chased = 0;
-  const { data: companies } = await db().from("companies").select("id, office_hours, timezone");
+  const { data: companies } = await db().from("companies").select("id, office_hours, timezone, settings");
   for (const co of companies ?? []) {
-    if (!isWithinOfficeHours(now, co.office_hours as OfficeHours, co.timezone)) continue;
+    if (!isWithinOfficeHours(now, hoursToday(co.office_hours as OfficeHours, co.settings?.holidays, now), co.timezone)) continue;
     const { data: convs } = await db().from("conversations")
       .select("id, needs_staff_since, needs_staff_reason, contact:contacts(name, wa_id)")
       // Also chats already given to a person who has not answered yet (needs_staff clears when they reply).
@@ -67,7 +67,7 @@ export async function runNeedsStaffChase(now = new Date()) {
     for (const c of convs) {
       const contact = c.contact as unknown as { name: string | null; wa_id: string };
       const who = contact?.name ?? contact?.wa_id;
-      const waited = officeMinutesWaited(c.needs_staff_since, now, co.office_hours as OfficeHours, co.timezone);
+      const waited = officeMinutesWaited(c.needs_staff_since, now, hoursToday(co.office_hours as OfficeHours, co.settings?.holidays, now), co.timezone);
       const step = async (name: string, ids: string[], title: string) => {
         const { error } = await db().from("followup_jobs").insert({
           company_id: co.id, conversation_id: c.id, kind: "staff_reminder", step_key: `needs_chase:${c.needs_staff_since}:${name}`, due_at: now.toISOString(), status: "done", result: "notified_staff",
@@ -159,7 +159,7 @@ export async function runTemperatureDecay(now = new Date()) {
  *  give it back to the chat's AI agent, which answers the waiting message. */
 export async function runBotTakeback(now = new Date()) {
   let returned = 0;
-  const { data: companies } = await db().from("companies").select("id, office_hours, timezone");
+  const { data: companies } = await db().from("companies").select("id, office_hours, timezone, settings");
   for (const co of companies ?? []) {
     const r = (await rules(co.id)).get("bot_takeback");
     if (!r?.enabled) continue;
@@ -186,7 +186,7 @@ export async function runBotTakeback(now = new Date()) {
       // A person is in the middle of this conversation (they replied in the last 12 hours) and the office is open: the
       // bot does not step in. The chat goes to the top of Needs staff instead, and everybody is alerted if it stays there.
       const talking = !!c.last_staff_reply_at && Date.parse(c.last_staff_reply_at) > now.getTime() - 12 * 3600_000;
-      if (talking && isWithinOfficeHours(now, co.office_hours as OfficeHours, co.timezone)) {
+      if (talking && isWithinOfficeHours(now, hoursToday(co.office_hours as OfficeHours, co.settings?.holidays, now), co.timezone)) {
         const { data: who } = await db().from("members").select("display_name").eq("id", c.holder_member_id).maybeSingle();
         await db().rpc("set_needs_staff", { p_conv: c.id, p_reason: `Customer has waited ${mins} minutes for ${who?.display_name ?? "the staff member"} to reply` });
         continue;
