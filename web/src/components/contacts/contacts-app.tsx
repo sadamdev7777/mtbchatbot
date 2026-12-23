@@ -107,7 +107,7 @@ export function ContactsApp() {
   const who = (c: Chat | undefined) => !c ? "" : c.not_customer ? "" : c.holder_type === "staff" ? dir.member(c.holder_member_id)?.display_name ?? "Staff" : c.holder_type === "ai" ? "Bot" : "Nobody yet";
 
   return (
-    <div className="mx-auto flex max-w-[1280px] flex-col gap-4 p-4 md:p-8">
+    <div className="mx-auto flex max-w-[1760px] flex-col gap-4 p-4 md:p-8">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Contacts</h1>
@@ -168,11 +168,11 @@ export function ContactsApp() {
         </div>
       ) : null}
 
-      <Card className="overflow-x-auto">
+      <Card className="relative overflow-x-auto">
         {rows === null ? <Skeleton rows={8} className="p-5" /> : pageRows.length === 0 ? (
           <Empty title={anyFilter ? "Nobody matches" : "No contacts yet"}>{anyFilter ? <button type="button" className="font-semibold text-brand-darker underline underline-offset-2" onClick={() => { setPage(0); setF(NO_FILTER); }}>Clear search and filters</button> : "People appear here when they message the WhatsApp number."}</Empty>
         ) : (
-          <table className="stack-sm w-full text-left text-sm md:min-w-[860px]">
+          <table className="stack-sm w-full text-left text-sm md:min-w-[780px]">
             <thead className="text-xs font-semibold text-muted">
               <tr className="border-b border-line">
                 <th className="w-10 py-3 pl-5 pr-2"><input type="checkbox" className="h-4 w-4 accent-[#0E7C66]" aria-label="Select all on this page" checked={allOnPage}

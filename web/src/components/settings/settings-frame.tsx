@@ -10,9 +10,9 @@ export interface SettingsItem { key: string; label: string; href: string }
 export function SettingsFrame({ items, children }: { items: SettingsItem[]; children: React.ReactNode }) {
   const path = usePathname();
   const on = items.find((i) => path === i.href || path.startsWith(i.href + "/"));
-  if (!on) return <div className="mx-auto max-w-[1080px] p-4 md:p-8">{children}</div>;
+  if (!on) return <div className="mx-auto max-w-[1760px] p-4 md:p-8">{children}</div>;
   return (
-    <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-4 p-3 md:grid-cols-[236px_minmax(0,1fr)] md:gap-9 md:p-8">
+    <div className="mx-auto grid max-w-[1760px] grid-cols-1 gap-4 p-3 md:grid-cols-[236px_minmax(0,1fr)] md:gap-9 md:p-8">
       <nav aria-label="Settings" className="sticky top-8 hidden flex-col gap-5 self-start md:flex">
         <Link href="/settings" className="px-3 text-2xl font-bold tracking-tight text-ink no-underline hover:text-ink">Settings</Link>
         {GROUPS.map((g) => {

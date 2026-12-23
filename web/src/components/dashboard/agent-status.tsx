@@ -47,7 +47,7 @@ export function AgentStatusCard({ results, period, onTeamPage }: { onTeamPage?: 
       {d.claude !== "connected" ? <p role="status" className="mx-5 mt-4 rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn-ink">Claude is not connected or its last test failed. Agents cannot write real replies until it works (Settings › Integrations).</p> : null}
       {d.cap_reached ? <p role="status" className="mx-5 mt-4 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">This month&apos;s Claude budget is used up. All agents are paused until next month or until the cap is raised.</p> : null}
       {onDuty.length ? (
-        <ul className="grid gap-3 p-3 sm:grid-cols-2 md:p-5 xl:grid-cols-3">
+        <ul className="grid gap-3 p-3 sm:grid-cols-2 md:p-5 xl:grid-cols-3 2xl:grid-cols-4">
           {onDuty.map((a) => {
             const n = NOW[a.now_mode];
             return (
