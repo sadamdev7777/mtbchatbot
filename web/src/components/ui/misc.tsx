@@ -59,7 +59,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
 
 export function SubTabs({ tabs, active }: { tabs: { key: string; label: string; href: string }[]; active: string }) {
   return (
-    <nav aria-label="Sections" className="flex gap-1 overflow-x-auto border-b border-line">
+    <nav aria-label="Sections" className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]">
       {tabs.map((t) => (
         <Link
           key={t.key}
