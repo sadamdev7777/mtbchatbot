@@ -6,74 +6,95 @@ import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/input";
-import { Card, Empty } from "@/components/ui/misc";
+import { Avatar, Card, Empty, Skeleton } from "@/components/ui/misc";
 import { download, mapContactsCsv, toCsv, type ImportedContact } from "@/lib/csv";
 import { useDirectory } from "@/lib/directory";
 import { isAdmin } from "@/lib/roles";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { formatPhone, STAGES, stageLabel } from "@/lib/types";
-import { fmtDate } from "@/lib/utils";
+import { tripInfo } from "@/lib/trip";
+import { type Conversation, formatPhone, NOT_CUSTOMER, STAGES, stageLabel } from "@/lib/types";
+import { ago, cn, fmtDate } from "@/lib/utils";
 
 const PAGE = 25;
 
 interface Row {
   id: string; wa_id: string; name: string | null; email: string | null; stage: string | null; destination: string | null;
-  label_names: string[]; label_ids: string[]; owner_member_id: string | null; last_message_at: string | null; opt_in: boolean; opted_out_at: string | null; source: string | null;
+  label_names: string[]; label_ids: string[]; owner_member_id: string | null; last_message_at: string | null; opt_in: boolean; opted_out_at: string | null; source: string | null; conversation_id: string | null;
 }
 interface Dup { keep_id: string; merge_id: string; name: string; email: string; keep_wa_id: string; merge_wa_id: string }
+
+type Chat = Pick<Conversation, "id" | "key_details" | "holder_type" | "holder_member_id" | "needs_staff" | "not_customer">;
+const FIELDS = "id, wa_id, name, email, stage, destination, label_names, label_ids, owner_member_id, last_message_at, opt_in, opted_out_at, source, conversation_id";
+const STAGE_TONE: Record<string, string> = {
+  lead: "bg-chip text-body", booking: "bg-warn-soft text-warn-ink", deposit: "bg-brand-soft text-brand-darker", full_payment: "bg-success-soft text-success", trip_done: "bg-info-soft text-info", lost: "bg-chip text-muted",
+};
+const NO_FILTER = { q: "", stage: "", dest: "", label: "", owner: "" };
 
 export function ContactsApp() {
   const me = useMe();
   const dir = useDirectory();
   const router = useRouter();
   const sb = supabaseBrowser();
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [chats, setChats] = useState<Record<string, Chat>>({});
+  const [now, setNow] = useState(0);
   const [total, setTotal] = useState(0);
-  const [optedIn, setOptedIn] = useState(0);
   const [page, setPage] = useState(0);
-  const [f, setF] = useState({ q: "", stage: "", dest: "", temp: "", source: "", owner: "" });
+  const [f, setF] = useState(NO_FILTER);
+  const [more, setMore] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [dups, setDups] = useState<Dup[]>([]);
   const [dialog, setDialog] = useState<"" | "import" | "add" | "merge" | "assign" | "label">("");
-  const [destinations, setDestinations] = useState<string[]>([]);
+  // Every contact's stage and destination, for the counts on the stage buttons and the destination list.
+  const [all, setAll] = useState<{ stage: string | null; destination: string | null }[]>([]);
   const canEdit = me.role !== "staff";
+  const filter = (p: Partial<typeof NO_FILTER>) => { setPage(0); setF((x) => ({ ...x, ...p })); };
 
   const load = useCallback(async () => {
-    let q = sb.from("contact_overview").select("id, wa_id, name, email, stage, destination, label_names, label_ids, owner_member_id, last_message_at, opt_in, opted_out_at, source", { count: "exact" })
+    let q = sb.from("contact_overview").select(FIELDS, { count: "exact" })
       .order("last_message_at", { ascending: false, nullsFirst: false }).range(page * PAGE, page * PAGE + PAGE - 1);
-    if (f.q.trim()) {
-      const s = f.q.trim().replace(/[%,()]/g, "");
-      q = q.or(`name.ilike.%${s}%,wa_id.ilike.%${s.replace(/\D/g, "") || s}%,email.ilike.%${s}%`);
+    const s = f.q.trim().replace(/[%,()]/g, " ").trim();
+    if (s) {
+      const digits = s.replace(/\D/g, "").replace(/^0/, "");
+      q = q.or([`name.ilike.%${s}%`, `email.ilike.%${s}%`, `destination.ilike.%${s}%`, ...(digits.length >= 3 ? [`wa_id.ilike.%${digits}%`] : [])].join(","));
     }
     if (f.stage) q = q.eq("stage", f.stage);
     if (f.dest) q = q.eq("destination", f.dest);
-    if (f.temp) q = q.contains("label_ids", [f.temp]);
-    if (f.source) q = q.contains("label_ids", [f.source]);
+    if (f.label) q = q.contains("label_ids", [f.label]);
     if (f.owner) q = q.eq("owner_member_id", f.owner);
     const { data, count } = await q;
-    setRows((data ?? []) as Row[]);
+    const list = (data ?? []) as Row[];
+    const ids = list.map((r) => r.conversation_id).filter(Boolean);
+    if (ids.length) {
+      const { data: c } = await sb.from("conversations").select("id, key_details, holder_type, holder_member_id, needs_staff, not_customer").in("id", ids);
+      setChats(Object.fromEntries(((c ?? []) as unknown as Chat[]).map((x) => [x.id, x])));
+    }
+    setRows(list);
     setTotal(count ?? 0);
-    const { count: oi } = await sb.from("contacts").select("id", { count: "exact", head: true }).eq("opt_in", true).is("opted_out_at", null).is("merged_into_id", null);
-    setOptedIn(oi ?? 0);
+    setNow(Date.now());
+  }, [sb, f, page]);
+  const loadAll = useCallback(async () => {
+    const { data } = await sb.from("contact_overview").select("stage, destination").limit(1000);
+    setAll((data ?? []) as { stage: string | null; destination: string | null }[]);
     const { data: d } = await sb.from("contact_duplicates").select("*").limit(50);
     setDups((d ?? []) as Dup[]);
-  }, [sb, f, page]);
-
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => {
-    sb.from("contact_overview").select("destination").not("destination", "is", null).limit(1000).then(({ data }) => {
-      setDestinations([...new Set((data ?? []).map((d) => d.destination as string))].sort());
-    });
   }, [sb]);
 
-  const pageRows = rows;
+  useEffect(() => { const t = setTimeout(load, f.q ? 250 : 0); return () => clearTimeout(t); }, [load, f.q]);
+  useEffect(() => { const t = setTimeout(loadAll, 0); return () => clearTimeout(t); }, [loadAll]);
+  const refresh = () => { load(); loadAll(); };
+
+  const pageRows = rows ?? [];
   const allOnPage = pageRows.length > 0 && pageRows.every((r) => sel.has(r.id));
+  const destinations = [...new Set(all.map((x) => x.destination).filter((d): d is string => !!d))].sort();
+  const extra = [f.dest, f.label, f.owner].filter(Boolean).length;
+  const anyFilter = extra > 0 || !!f.q || !!f.stage;
 
   async function exportCsv(onlySelected: boolean) {
-    let data: Row[] = onlySelected ? rows.filter((r) => sel.has(r.id)) : [];
+    let data: Row[] = onlySelected ? pageRows.filter((r) => sel.has(r.id)) : [];
     if (!onlySelected) {
-      const { data: all } = await sb.from("contact_overview").select("id, wa_id, name, email, stage, destination, label_names, label_ids, owner_member_id, last_message_at, opt_in, opted_out_at, source").limit(10000);
-      data = (all ?? []) as Row[];
+      const { data: every } = await sb.from("contact_overview").select(FIELDS).limit(10000);
+      data = (every ?? []) as Row[];
     }
     download(`contacts-${new Date().toISOString().slice(0, 10)}.csv`, toCsv([
       ["Name", "Phone", "Email", "Stage", "Destination", "Labels", "Owner", "Opt-in", "Opted out", "Last chat"],
@@ -83,15 +104,14 @@ export function ContactsApp() {
   }
 
   if (!dir) return null;
-  const temps = dir.labels.filter((l) => l.group === "temperature");
-  const sources = dir.labels.filter((l) => l.group === "source");
+  const who = (c: Chat | undefined) => !c ? "" : c.not_customer ? "" : c.holder_type === "staff" ? dir.member(c.holder_member_id)?.display_name ?? "Staff" : c.holder_type === "ai" ? "Bot" : "Nobody yet";
 
   return (
-    <div className="mx-auto flex max-w-[1280px] flex-col gap-5 p-4 md:p-8">
+    <div className="mx-auto flex max-w-[1280px] flex-col gap-4 p-4 md:p-8">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Contacts</h1>
-          <p className="mt-1 text-sm text-muted">{total.toLocaleString()} customers · {optedIn.toLocaleString()} agreed to receive messages (opt-in)</p>
+          <h1 className="text-2xl font-bold tracking-tight">Contacts</h1>
+          <p className="mt-1 text-sm text-muted">{all.length >= 1000 ? "1,000+" : all.length.toLocaleString()} people who have chatted or were added</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {isAdmin(me.role) ? <Button variant="secondary" onClick={() => setDialog("import")}>Import CSV</Button> : null}
@@ -100,91 +120,109 @@ export function ContactsApp() {
         </div>
       </header>
 
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-7">
-        <div className="col-span-2">
+      <Card className="flex flex-col gap-3 p-3 md:p-4">
+        <div className="flex flex-wrap gap-2">
           <label htmlFor="kq" className="sr-only">Search contacts</label>
-          <Input id="kq" type="search" placeholder="Search name, number or email" value={f.q} onChange={(e) => { setPage(0); setF({ ...f, q: e.target.value }); }} />
+          <Input id="kq" type="search" className="h-11 min-w-60 flex-1" placeholder="Search name, number, email or destination" value={f.q} onChange={(e) => filter({ q: e.target.value })} />
+          <Button variant="secondary" size="lg" aria-expanded={more} onClick={() => setMore(!more)}>Filters{extra ? ` (${extra})` : ""}</Button>
         </div>
-        <Select aria-label="Stage" value={f.stage} onChange={(e) => { setPage(0); setF({ ...f, stage: e.target.value }); }}>
-          <option value="">All stages</option>{STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-        </Select>
-        <Select aria-label="Destination" value={f.dest} onChange={(e) => { setPage(0); setF({ ...f, dest: e.target.value }); }}>
-          <option value="">All destinations</option>{destinations.map((d) => <option key={d}>{d}</option>)}
-        </Select>
-        <Select aria-label="Temperature" value={f.temp} onChange={(e) => { setPage(0); setF({ ...f, temp: e.target.value }); }}>
-          <option value="">All temperatures</option>{temps.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-        </Select>
-        <Select aria-label="Source" value={f.source} onChange={(e) => { setPage(0); setF({ ...f, source: e.target.value }); }}>
-          <option value="">All sources</option>{sources.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-        </Select>
-        <Select aria-label="Owner" value={f.owner} onChange={(e) => { setPage(0); setF({ ...f, owner: e.target.value }); }}>
-          <option value="">All owners</option>{dir.members.filter((m) => m.role !== "accounts").map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
-        </Select>
-      </div>
+        <div role="group" aria-label="Stage" className="flex flex-wrap gap-1.5">
+          {[{ key: "", label: "All" }, ...STAGES].map((s) => {
+            const n = s.key ? all.filter((x) => x.stage === s.key).length : all.length;
+            if (s.key && !n && f.stage !== s.key) return null;
+            return (
+              <button key={s.key} type="button" aria-pressed={f.stage === s.key} onClick={() => filter({ stage: s.key })}
+                className={cn("inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold", f.stage === s.key ? "bg-brand text-white" : "bg-chip text-body hover:bg-line")}>
+                {s.label}{all.length < 1000 ? <span className={cn("tabular-nums font-medium", f.stage === s.key ? "text-white/85" : "text-muted")}>{n}</span> : null}
+              </button>
+            );
+          })}
+        </div>
+        {more ? (
+          <div className="grid gap-2 border-t border-line pt-3 sm:grid-cols-3">
+            <Select aria-label="Destination" value={f.dest} onChange={(e) => filter({ dest: e.target.value })}><option value="">Any destination</option>{destinations.map((d) => <option key={d}>{d}</option>)}</Select>
+            <Select aria-label="Label" value={f.label} onChange={(e) => filter({ label: e.target.value })}><option value="">Any label</option>{dir.labels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select>
+            <Select aria-label="Owner" value={f.owner} onChange={(e) => filter({ owner: e.target.value })}><option value="">Any owner</option>{dir.members.filter((m) => m.role !== "accounts").map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}</Select>
+          </div>
+        ) : null}
+      </Card>
 
       {dups.length && canEdit ? (
-        <div role="note" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn-line bg-warn-soft px-4 py-3 text-sm text-warn-ink">
+        <div role="note" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-warn-soft px-4 py-3 text-sm text-warn-ink">
           <span><strong>{dups.length} contact pair{dups.length > 1 ? "s" : ""} may be the same person</strong> (same name and email, different numbers)</span>
           <Button size="sm" variant="secondary" onClick={() => setDialog("merge")}>Review and merge</Button>
         </div>
       ) : null}
 
       {sel.size ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-brand bg-brand-tint px-4 py-2 text-sm">
-          <strong>{sel.size} selected</strong>
+        <div className="sticky top-3 z-10 flex flex-wrap items-center gap-2 rounded-xl bg-sidebar px-4 py-2.5 text-sm text-white shadow-lg">
+          <strong className="mr-2">{sel.size} selected</strong>
           {canEdit ? <Button size="sm" variant="secondary" onClick={() => setDialog("assign")}>Assign to…</Button> : null}
           {canEdit ? <Button size="sm" variant="secondary" onClick={() => setDialog("label")}>Add label</Button> : null}
           {me.role !== "staff" ? <Button size="sm" variant="secondary" onClick={() => {
             sessionStorage.setItem("broadcast_contacts", JSON.stringify([...sel]));
             router.push("/broadcast?new=1&from=contacts");
-          }}>Add to broadcast</Button> : null}
+          }}>Send a broadcast</Button> : null}
           <Button size="sm" variant="secondary" onClick={() => exportCsv(true)}>Export</Button>
-          <Button size="sm" variant="ghost" onClick={() => setSel(new Set())}>Cancel</Button>
+          <button type="button" className="ml-auto h-8 px-2 text-[13px] font-semibold underline underline-offset-2" onClick={() => setSel(new Set())}>Clear</button>
         </div>
       ) : null}
 
       <Card className="overflow-x-auto">
-        <table className="stack-sm w-full text-left text-sm md:min-w-[860px]">
-          <thead className="border-b border-line bg-panel text-xs font-semibold text-muted">
-            <tr>
-              <th className="w-10 px-4 py-3"><input type="checkbox" aria-label="Select all on this page" checked={allOnPage}
-                onChange={() => { const s = new Set(sel); pageRows.forEach((r) => (allOnPage ? s.delete(r.id) : s.add(r.id))); setSel(s); }} /></th>
-              <th className="px-3 py-3">Name</th><th className="px-3 py-3">Number</th><th className="px-3 py-3">Stage</th>
-              <th className="px-3 py-3">Destination</th><th className="px-3 py-3">Labels</th><th className="px-3 py-3">Owner</th><th className="px-3 py-3">Last chat</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pageRows.map((r) => (
-              <tr key={r.id} className="border-b border-line last:border-0 hover:bg-panel">
-                <td className="px-4 py-3"><input type="checkbox" aria-label={`Select ${r.name ?? r.wa_id}`} checked={sel.has(r.id)}
-                  onChange={() => { const s = new Set(sel); if (s.has(r.id)) s.delete(r.id); else s.add(r.id); setSel(s); }} /></td>
-                <td className="px-3 py-3 font-semibold"><Link href={`/contacts/${r.id}`}>{r.name ?? "(no name)"}</Link>
-                  {r.opted_out_at ? <span className="ml-2 rounded bg-danger-soft px-1.5 py-0.5 text-[11px] font-semibold text-danger">Opted out</span> : null}</td>
-                <td className="px-3 py-3 text-muted">{formatPhone(r.wa_id)}</td>
-                <td className="px-3 py-3">{r.stage ? stageLabel(r.stage) : "–"}</td>
-                <td className="px-3 py-3">{r.destination ?? "–"}</td>
-                <td className="px-3 py-3">{r.label_names.join(", ") || "–"}</td>
-                <td className="px-3 py-3">{dir.member(r.owner_member_id)?.display_name ?? "–"}</td>
-                <td className="px-3 py-3 text-muted">{r.last_message_at ? fmtDate(r.last_message_at) : "–"}</td>
+        {rows === null ? <Skeleton rows={8} className="p-5" /> : pageRows.length === 0 ? (
+          <Empty title={anyFilter ? "Nobody matches" : "No contacts yet"}>{anyFilter ? <button type="button" className="font-semibold text-brand-darker underline underline-offset-2" onClick={() => { setPage(0); setF(NO_FILTER); }}>Clear search and filters</button> : "People appear here when they message the WhatsApp number."}</Empty>
+        ) : (
+          <table className="stack-sm w-full text-left text-sm md:min-w-[860px]">
+            <thead className="text-xs font-semibold text-muted">
+              <tr className="border-b border-line">
+                <th className="w-10 py-3 pl-5 pr-2"><input type="checkbox" className="h-4 w-4 accent-[#0E7C66]" aria-label="Select all on this page" checked={allOnPage}
+                  onChange={() => { const s = new Set(sel); pageRows.forEach((r) => (allOnPage ? s.delete(r.id) : s.add(r.id))); setSel(s); }} /></th>
+                <th className="px-3 py-3">Customer</th><th className="px-3 py-3">Trip</th><th className="px-3 py-3">Stage</th><th className="px-3 py-3">Handled by</th><th className="px-3 py-3">Last chat</th><th className="px-3 py-3"><span className="sr-only">Open</span></th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        {pageRows.length === 0 ? <Empty title="No contacts match these filters" /> : null}
+            </thead>
+            <tbody>
+              {pageRows.map((r) => {
+                const c = r.conversation_id ? chats[r.conversation_id] : undefined;
+                const t = c ? tripInfo(c) : null;
+                const name = r.name ?? formatPhone(r.wa_id);
+                return (
+                  <tr key={r.id} className={cn("border-b border-line last:border-0 hover:bg-panel", sel.has(r.id) && "bg-brand-tint")}>
+                    <td className="py-3 pl-5 pr-2"><input type="checkbox" className="h-4 w-4 accent-[#0E7C66]" aria-label={`Select ${name}`} checked={sel.has(r.id)}
+                      onChange={() => { const s = new Set(sel); if (s.has(r.id)) s.delete(r.id); else s.add(r.id); setSel(s); }} /></td>
+                    <td className="px-3 py-3">
+                      <Link href={`/contacts/${r.id}`} className="flex items-center gap-3 text-ink no-underline hover:text-ink">
+                        <Avatar name={name} size={38} light />
+                        <span className="min-w-0"><strong className="block max-w-56 truncate font-semibold">{name}</strong><span className="block text-[13px] text-muted">{formatPhone(r.wa_id)}</span></span>
+                      </Link>
+                    </td>
+                    <td className="px-3 py-3">{c?.not_customer ? <span className="text-muted">{NOT_CUSTOMER.find((x) => x.key === c.not_customer)?.label}, not a customer</span> : t?.name ? <><span className="block max-w-56 truncate font-medium">{t.name}</span><span className="block text-[13px] text-muted">{[t.when, t.people ? `${t.people} pax` : ""].filter(Boolean).join(" · ") || "No date yet"}</span></> : <span className="text-muted">No trip yet</span>}</td>
+                    <td className="px-3 py-3">{r.stage && !c?.not_customer ? <span className={cn("inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold", STAGE_TONE[r.stage])}>{stageLabel(r.stage)}</span> : null}
+                      {r.opted_out_at ? <span className="ml-1 inline-block whitespace-nowrap rounded-full bg-danger-soft px-2.5 py-1 text-xs font-semibold text-danger">No broadcasts</span> : null}</td>
+                    <td className="px-3 py-3">{c?.needs_staff ? <span className="font-semibold text-danger">Needs staff</span> : who(c)}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-muted">{r.last_message_at ? ago(r.last_message_at, now) : "Never"}</td>
+                    <td className="py-3 pl-3 pr-5 text-right">{r.conversation_id ? <Link href={`/inbox?c=${r.conversation_id}`} className="inline-flex h-9 items-center whitespace-nowrap rounded-lg bg-brand-soft px-3.5 text-[13px] font-semibold text-brand-darker no-underline hover:bg-brand-tint">Open chat</Link> : null}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </Card>
-      <div className="flex items-center justify-between text-sm text-muted">
-        <span>{total ? `${page * PAGE + 1}–${Math.min(total, (page + 1) * PAGE)} of ${total.toLocaleString()}` : "0"}</span>
-        <div className="flex gap-2">
-          <Button size="sm" variant="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
-          <Button size="sm" variant="secondary" disabled={(page + 1) * PAGE >= total} onClick={() => setPage(page + 1)}>Next</Button>
+      {total > PAGE ? (
+        <div className="flex items-center justify-between text-sm text-muted">
+          <span>{`${page * PAGE + 1}–${Math.min(total, (page + 1) * PAGE)} of ${total.toLocaleString()}`}</span>
+          <div className="flex gap-2">
+            <Button size="sm" variant="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
+            <Button size="sm" variant="secondary" disabled={(page + 1) * PAGE >= total} onClick={() => setPage(page + 1)}>Next</Button>
+          </div>
         </div>
-      </div>
+      ) : null}
 
-      <ImportDialog open={dialog === "import"} onClose={() => { setDialog(""); load(); }} />
-      <AddDialog open={dialog === "add"} onClose={() => { setDialog(""); load(); }} />
-      <MergeDialog open={dialog === "merge"} dups={dups} onClose={() => { setDialog(""); load(); }} />
+      <ImportDialog open={dialog === "import"} onClose={() => { setDialog(""); refresh(); }} />
+      <AddDialog open={dialog === "add"} onClose={() => { setDialog(""); refresh(); }} />
+      <MergeDialog open={dialog === "merge"} dups={dups} onClose={() => { setDialog(""); refresh(); }} />
       <BulkDialog open={dialog === "assign" || dialog === "label"} kind={dialog === "label" ? "label" : "assign"} ids={[...sel]}
-        onClose={() => { setDialog(""); setSel(new Set()); load(); }} />
+        onClose={() => { setDialog(""); setSel(new Set()); refresh(); }} />
     </div>
   );
 }

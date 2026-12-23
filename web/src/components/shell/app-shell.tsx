@@ -64,7 +64,7 @@ export function AppShell({ me, children }: { me: Me; children: React.ReactNode }
     router.replace("/login");
   }
 
-  const PHONE_OK = ["/inbox", "/notifications", "/more", "/payments", "/settings/notifications", "/contacts", ...(me.new_design ? ["/dashboard"] : [])];
+  const PHONE_OK = ["/inbox", "/notifications", "/more", "/payments", "/settings/notifications", "/contacts", ...(me.new_design ? ["/dashboard", "/morning-report"] : [])];
   const desktopOnly = !PHONE_OK.some((p) => pathname === p || pathname.startsWith(p + "/"));
   // On a phone the app opens on the chat list (or payments for accounts), never the dashboard. In the new design the
   // dashboard can then be opened from More, so only the first page of a visit is changed.
@@ -79,7 +79,7 @@ export function AppShell({ me, children }: { me: Me; children: React.ReactNode }
     <MeProvider me={me}>
       <NotificationsProvider>
         <StackTables />
-      <div className="flex min-h-dvh">
+      <div className="flex min-h-dvh" data-design={me.new_design ? "v2" : undefined}>
         {me.new_design ? <NavRail me={me} items={items} active={active} badges={badges} onLogout={logout} onOldDesign={me.role === "owner" ? () => switchDesign(false) : undefined} /> : null}
         {me.new_design ? null : <nav aria-label="Main menu" className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-0.5 overflow-y-auto bg-sidebar px-3 py-5 text-sidebar-text md:flex">
           <div className="flex items-center gap-2.5 px-2 pb-5">

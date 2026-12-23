@@ -18,7 +18,7 @@ export function Badge({ tone = "neutral", className, children, style }: { tone?:
 }
 
 export function Card({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-xl border border-line bg-white", className)} {...props}>{children}</div>;
+  return <div className={cn("ui-card rounded-xl border border-line bg-white", className)} {...props}>{children}</div>;
 }
 
 export function CardHeader({ title, description, action }: { title: React.ReactNode; description?: React.ReactNode; action?: React.ReactNode }) {
