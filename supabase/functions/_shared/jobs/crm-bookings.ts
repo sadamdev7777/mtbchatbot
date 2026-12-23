@@ -48,10 +48,12 @@ export async function saveBooking(crm: TravelCrmBookings, companyId: string, con
   const paid = PAID.includes(b.status);
   const money = await crm.money(b.id);
   const now = new Date().toISOString();
-  const value = bookingValue(b.pax, await adultPrice(b.group_id), money.discounts?.total);
+  const received = Number(money.approved_payment_total ?? 0);
+  // Fully paid: what was received is the sale. Before that an estimate; a date no longer on sale has no price in the feed.
+  const value = b.status === "full_payment" && received > 0 ? received : bookingValue(b.pax, await adultPrice(b.group_id), money.discounts?.total);
   const { error } = await db().from("crm_bookings").upsert({
     company_id: companyId, conversation_id: conversationId, code: b.code, crm_id: b.id, status: b.status, package: (b.package_name ?? "").replace(/^\d+\.\s*/, "") || null,
-    departure_date: b.departure_date ?? null, pax: b.pax ?? null, value: value ?? old?.value ?? null, paid: Number(money.approved_payment_total ?? 0), booked_on: b.created_at?.slice(0, 10) ?? null,
+    departure_date: b.departure_date ?? null, pax: b.pax ?? null, value: value ?? old?.value ?? null, paid: received, booked_on: b.created_at?.slice(0, 10) ?? null,
     // Seen unpaid before: it was paid between two checks. First seen already paid: the booking date is the closest we know.
     confirmed_at: !paid ? null : old?.confirmed_at ?? (old || !b.created_at ? now : `${b.created_at.slice(0, 10)}T12:00:00+08:00`),
     linked_by: linkedBy ?? old?.linked_by ?? null, checked_at: now,
