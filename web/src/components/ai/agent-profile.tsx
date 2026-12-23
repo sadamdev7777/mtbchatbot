@@ -75,7 +75,7 @@ export function AgentProfile({ id }: { id: string }) {
             <Link href={`/inbox?tab=all`} className="inline-flex h-10 items-center rounded-lg border border-input bg-white px-4 text-sm font-semibold text-body no-underline">View chats</Link>
           </div>
         </div>
-        <div role="tablist" aria-label="Profile sections" className="flex gap-1 overflow-x-auto border-b border-line">
+        <div role="tablist" aria-label="Profile sections" className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]">
           {TABS.map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
               className={cn("-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-sm", tab === k ? "border-brand font-semibold text-brand-darker" : "border-transparent font-medium text-muted")}>{l}</button>
