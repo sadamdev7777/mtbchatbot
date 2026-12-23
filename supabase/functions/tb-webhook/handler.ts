@@ -4,9 +4,10 @@
 //  • GET ?mock_lock=ID: the mock seat-lock form (mock mode only)
 import { hmacSha256Hex, safeEqual } from "../_shared/crypto.ts";
 import { normalizePhone } from "../_shared/core/rules.ts";
-import { db } from "../_shared/db.ts";
+import { db, userDb } from "../_shared/db.ts";
 import { getCaller, handle, HttpError, json } from "../_shared/http.ts";
 import { getSecret, useReal } from "../_shared/integrations.ts";
+import { bookingsFor, runCrmBookings, saveBooking } from "../_shared/jobs/crm-bookings.ts";
 import { MockTravelBoost, travelBoostFor } from "../_shared/providers/travelboost.ts";
 import { TravelCrmSource } from "../_shared/providers/travelcrm.ts";
 import { handleTravelBoostEvent } from "./events.ts";
@@ -84,6 +85,30 @@ export const handler = handle(async (req) => {
     const tb = await travelBoostFor(caller.me.company_id);
     const customer = await tb.findCustomer(normalizePhone(contact.wa_id));
     return json({ ok: true, mode: tb.mode, bookings: customer?.bookings ?? [] });
+  }
+  if (body.action === "crm_check") {
+    // "Check now" on the dashboard. Each press spends lookups, so not more than once in 10 minutes.
+    if (!["owner", "admin"].includes(caller.me.role)) throw new HttpError(403, "forbidden");
+    const { data: last } = await db().from("crm_checks").select("checked_at").order("checked_at", { ascending: false }).limit(1).maybeSingle();
+    if (last && Date.now() - Date.parse(last.checked_at) < 10 * 60_000) return json({ ok: true, recent: true });
+    const r = await runCrmBookings(caller.me.company_id);
+    if (!r) throw new HttpError(400, "not_connected", "Connect TravelCRM bookings in Settings › Integrations first");
+    return json({ ok: true, ...r });
+  }
+  if (body.action === "crm_booking") {
+    // Staff link a booking made under another phone number. Without confirm it only shows the booking.
+    const code = String(body.code ?? "").trim().toUpperCase();
+    if (!/^[A-Z0-9]{4,16}$/.test(code)) throw new HttpError(400, "bad_request", "Type the booking code from TravelCRM, for example ABCDEFGH");
+    if (caller.me.role === "accounts") throw new HttpError(403, "forbidden");
+    // Read as the caller, so only a chat they can open.
+    const { data: conv } = await userDb(caller.jwt).from("conversations").select("id").eq("id", body.conversation_id).maybeSingle();
+    if (!conv) throw new HttpError(404, "not_found");
+    const crm = await bookingsFor(caller.me.company_id);
+    if (!crm) throw new HttpError(400, "not_connected", "Connect TravelCRM bookings in Settings › Integrations first");
+    const b = await crm.byCode(code);
+    if (!b) throw new HttpError(404, "not_found", "TravelCRM has no booking with this code");
+    if (body.confirm && !(await saveBooking(crm, caller.me.company_id, conv.id, b, caller.me.member_id))) throw new HttpError(409, "taken", "This booking is already linked to another chat");
+    return json({ ok: true, booking: { code: b.code, status: b.status, customer: b.customer_name ?? null, package: b.package_name ?? null, pax: b.pax ?? null, departure_date: b.departure_date ?? null } });
   }
   if (body.action === "packages") {
     // Every package with future dates, for the package picker when hiring an agent.

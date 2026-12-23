@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { AgentAvatar } from "@/components/ai/common";
 import { Card, CardHeader } from "@/components/ui/misc";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { cn, timeAgo, ago } from "@/lib/utils";
+import { cn, ago } from "@/lib/utils";
 
 interface AgentStatus {
   id: string; name: string; avatar_color: string; subtitle: string | null;
