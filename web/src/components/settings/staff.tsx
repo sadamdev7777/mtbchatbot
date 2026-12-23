@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/shell/me-context";
 import { Button } from "@/components/ui/button";
@@ -10,7 +9,7 @@ import { invalidateDirectory } from "@/lib/directory";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import type { Member, Team } from "@/lib/types";
-import { cn, timeAgo, ago } from "@/lib/utils";
+import { cn, ago } from "@/lib/utils";
 
 const MATRIX: [string, string, string, string, string, string][] = [
   ["Inbox", "All", "All", "Own team", "Own chats + own team", "–"],
@@ -37,6 +36,7 @@ export function StaffSettings() {
   const [teamEdit, setTeamEdit] = useState<Team | "new" | null>(null);
   const [msg, setMsg] = useState("");
   const [q, setQ] = useState("");
+  const [now, setNow] = useState(0);
 
   const load = useCallback(async () => {
     const [m, t, x] = await Promise.all([
@@ -45,6 +45,7 @@ export function StaffSettings() {
     setMembers((m.data ?? []) as never);
     setTeams((t.data ?? []) as Team[]);
     setTm(x.data ?? []);
+    setNow(Date.now());
     invalidateDirectory();
   }, [sb]);
   useEffect(() => { load(); }, [load]);
@@ -89,8 +90,8 @@ export function StaffSettings() {
         <CardHeader title={`Staff (${members.length - off})`}
           description={[`${active} active`, waiting ? `${waiting} not joined yet` : "", away ? `${away} on leave` : ""].filter(Boolean).join(" · ")}
           action={canManage ? <Button onClick={() => setInvite(true)}>Add staff</Button> : null} />
-        <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 md:px-5">
-          <Input aria-label="Search staff" type="search" placeholder="Search name or email" className="h-9 w-full sm:w-64" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className={cn("flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 md:px-6", members.length <= 8 && !off && "hidden")}>
+          {members.length > 8 ? <Input aria-label="Search staff" type="search" placeholder="Search name or email" className="h-10 w-full sm:w-64" value={q} onChange={(e) => setQ(e.target.value)} /> : null}
           {off ? <label className="inline-flex items-center gap-1.5 text-sm text-muted"><input type="checkbox" checked={showOff} onChange={() => setShowOff(!showOff)} />Show deactivated ({off})</label> : null}
         </div>
         <ul className="divide-y divide-line">
@@ -99,38 +100,25 @@ export function StaffSettings() {
             const self = m.id === me.member_id;
             const manage = canManage && !self && canChangeRole(m.role as Role);
             const onLeave = m.status === "active" && (m.on_leave_until ?? "") >= today;
+            const online = m.status === "active" && !!m.last_seen_at && now - Date.parse(m.last_seen_at) < 5 * 60_000;
             return (
-              <li key={m.id} className={cn("flex flex-col gap-2 px-4 py-3 text-sm md:flex-row md:items-center md:gap-4 md:px-5", m.status === "disabled" && "bg-panel")}>
-                <div className="flex min-w-0 items-center gap-3 md:w-[28%]">
-                  <Avatar name={m.display_name} colour={m.status === "disabled" ? "#9AA5A1" : m.avatar_color} size={36} />
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold text-ink">{m.display_name}{self ? <span className="ml-1.5 text-xs font-normal text-muted">you</span> : null}</p>
-                    <p className="truncate text-xs text-muted">{m.email}</p>
+              <li key={m.id} className={cn("flex items-center gap-3.5 px-4 py-3.5 text-sm md:px-6", m.status === "disabled" && "opacity-60")}>
+                <span className="relative shrink-0"><Avatar name={m.display_name} size={42} light />{online ? <span title="Online now" className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-success" /> : null}</span>
+                <div className="min-w-0 flex-1 md:flex md:items-center md:gap-4">
+                  <div className="min-w-0 md:w-[38%]">
+                    <p className="truncate text-[15px] font-semibold text-ink">{m.display_name}{self ? <span className="ml-1.5 text-[13px] font-normal text-muted">you</span> : null}</p>
+                    <p className="truncate text-[13px] text-muted">{ROLE_LABEL[m.role as Role]}{m.status === "invited" ? null : online ? ", online now" : m.last_seen_at ? `, seen ${ago(m.last_seen_at)}` : ", never signed in"}</p>
                   </div>
-                </div>
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                  <Badge tone={["owner", "admin"].includes(m.role) ? "brand" : "neutral"}>{ROLE_LABEL[m.role as Role]}</Badge>
-                  {mine.map((t) => <span key={t.id} className="rounded-full border border-line px-2 py-0.5 text-xs text-body">{t.name}</span>)}
-                  {!mine.length && m.status === "active" && m.role !== "accounts" ? <span className="text-xs text-muted">No team yet</span> : null}
-                </div>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted md:w-44">
+                  <p className="mt-0.5 min-w-0 truncate text-[13px] text-body md:mt-0 md:flex-1 md:text-sm" title={mine.map((t) => t.name).join(", ")}>{mine.length > 3 ? `${mine.slice(0, 3).map((t) => t.name).join(", ")} and ${mine.length - 3} more` : mine.length ? mine.map((t) => t.name).join(", ") : m.status === "active" && m.role !== "accounts" ? <span className="text-muted">No team yet</span> : null}</p>
                   {m.status === "invited" ? <Badge tone="warn">Not joined yet</Badge> : m.status === "disabled" ? <Badge tone="neutral">Deactivated</Badge>
-                    : onLeave ? <Badge tone="info">On leave until {new Date(`${m.on_leave_until}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</Badge> : <Badge tone="success">Active</Badge>}
-                  {m.status === "invited" ? null : <span>{m.last_seen_at ? `Seen ${ago(m.last_seen_at)}` : "Never signed in"}</span>}
+                    : onLeave ? <Badge tone="info">On leave until {new Date(`${m.on_leave_until}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</Badge> : null}
                 </div>
-                <div className="flex flex-wrap items-center gap-1 md:w-64 md:justify-end">
-                  {canManage && (self || canChangeRole(m.role as Role)) ? <Button size="sm" variant="secondary" onClick={() => setEdit(m)}>Edit</Button> : null}
-                  {!manage ? null : m.status === "active" ? (
-                    <><Button size="sm" variant="ghost" onClick={() => ask(m, "deactivate")}>Deactivate</Button>
-                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => ask(m, "delete")}>Delete</Button></>
-                  ) : m.status === "disabled" ? (
-                    <><Button size="sm" variant="ghost" onClick={() => setStatus(m, "reactivate")}>Reactivate</Button>
-                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => ask(m, "delete")}>Delete</Button></>
-                  ) : (
-                    <><Button size="sm" variant="ghost" onClick={() => newLink(m)}>Get link</Button>
-                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirm({ m, action: "remove_invite", chats: 0 })}>Delete</Button></>
-                  )}
-                </div>
+                {canManage && (self || canChangeRole(m.role as Role)) ? <Button variant="secondary" className="h-9 px-3.5" onClick={() => setEdit(m)}>Edit</Button> : null}
+                {manage ? (
+                  <RowMenu name={m.display_name} items={m.status === "active" ? [["Deactivate", () => ask(m, "deactivate")], ["Delete", () => ask(m, "delete"), true]]
+                    : m.status === "disabled" ? [["Reactivate", () => setStatus(m, "reactivate")], ["Delete", () => ask(m, "delete"), true]]
+                    : [["Get setup link", () => newLink(m)], ["Delete", () => setConfirm({ m, action: "remove_invite", chats: 0 }), true]]} />
+                ) : canManage ? <span className="w-9 shrink-0" aria-hidden /> : null}
               </li>
             );
           })}
@@ -141,31 +129,22 @@ export function StaffSettings() {
         <CardHeader title={`Teams (${teams.length})`}
           description={empty ? `${empty} ${empty === 1 ? "team has" : "teams have"} no staff yet. Their chats go to the fallback team until you add someone.` : "A new chat is shared out to the staff in its team."}
           action={canManage ? <Button variant="secondary" onClick={() => setTeamEdit("new")}>New team</Button> : null} />
-        <ul className="grid gap-3 p-4 sm:grid-cols-2 md:p-5 xl:grid-cols-3">
+        <ul className="grid sm:grid-cols-2">
           {teams.map((t) => {
             const people = peopleOf(t.id);
             const lead = t.lead_member_id ? members.find((m) => m.id === t.lead_member_id) : null;
-            return (
-              <li key={t.id} className={cn("flex flex-col gap-2.5 rounded-xl border p-3.5 text-sm", people.length || t.is_general ? "border-line" : "border-dashed border-warn-line bg-warn-soft/40")}>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold text-ink">{t.name}</p>
-                    <p className="text-xs text-muted">{people.length ? `${people.length} staff` : "No staff yet"}{lead ? ` · lead ${lead.display_name}` : ""}</p>
-                  </div>
-                  {t.is_general ? <Badge tone="brand">Fallback</Badge> : null}
-                </div>
-                <div className="flex min-h-7 items-center">
-                  {people.length ? (
-                    <><span className="flex -space-x-1.5">{people.slice(0, 6).map((m) => <span key={m.id} title={m.display_name} className="rounded-full ring-2 ring-white"><Avatar name={m.display_name} colour={m.avatar_color} size={26} /></span>)}</span>
-                      <span className="ml-2 truncate text-xs text-muted">{people.length > 6 ? `+${people.length - 6} more` : people.map((m) => m.display_name.split(" ")[0]).join(", ")}</span></>
-                  ) : <span className="text-xs text-warn-ink">{t.is_general ? "Add at least one person: this team catches every chat without a team." : "Chats go to the fallback team for now."}</span>}
-                </div>
-                {canManage ? <Button size="sm" variant="secondary" className="self-start" onClick={() => setTeamEdit(t)}>{people.length ? "Manage" : "Add staff"}</Button> : null}
-              </li>
+            const names = people.map((m) => m.display_name.split(" ")[0]);
+            const inner = (
+              <>
+                <span className="min-w-0 flex-1"><strong className="block truncate text-[15px] font-semibold">{t.name}{t.is_general ? <span className="ml-1.5 text-[13px] font-normal text-muted">gets every other chat</span> : null}</strong>
+                  <span className={cn("block truncate text-[13px]", people.length ? "text-muted" : "font-semibold text-warn-ink")}>{people.length ? `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}${lead ? `, led by ${lead.display_name}` : ""}` : "Nobody yet"}</span></span>
+                <span className="flex shrink-0 -space-x-2">{people.slice(0, 3).map((m) => <span key={m.id} className="rounded-full ring-2 ring-white"><Avatar name={m.display_name} size={30} light /></span>)}</span>
+              </>
             );
+            const row = "flex w-full min-h-[68px] items-center gap-3 px-4 py-3 text-left md:px-6";
+            return <li key={t.id} className="border-b border-line sm:odd:border-r">{canManage ? <button type="button" aria-label={`Manage ${t.name}`} onClick={() => setTeamEdit(t)} className={cn(row, "hover:bg-panel")}>{inner}</button> : <div className={row}>{inner}</div>}</li>;
           })}
         </ul>
-        <p className="border-t border-line px-4 py-3 text-xs text-muted md:px-5">Every member added or removed is recorded in the <Link className="underline" href="/settings/activity">activity log</Link>.</p>
       </Card>
       <Card>
         <details className="group">
@@ -190,6 +169,25 @@ export function StaffSettings() {
       ) : null}
       {teamEdit ? <TeamDialog team={teamEdit === "new" ? null : teamEdit} members={members} tm={tm} onClose={() => { setTeamEdit(null); load(); }} /> : null}
     </div>
+  );
+}
+
+/** The less common actions for one person, behind three dots, so Delete is never next to Edit. */
+function RowMenu({ name, items }: { name: string; items: [string, () => void, boolean?][] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="relative shrink-0">
+      <button type="button" aria-label={`More for ${name}`} aria-expanded={open} onClick={() => setOpen(!open)} className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-chip">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg></button>
+      {open ? (
+        <>
+          <button type="button" aria-label="Close menu" className="fixed inset-0 z-10 cursor-default" onClick={() => setOpen(false)} />
+          <span className="absolute right-0 top-10 z-20 flex w-44 flex-col overflow-hidden rounded-xl border border-line bg-white py-1 shadow-xl">
+            {items.map(([label, run, danger]) => <button key={label} type="button" onClick={() => { setOpen(false); run(); }} className={cn("px-4 py-2.5 text-left text-sm font-semibold hover:bg-panel", danger ? "text-danger" : "text-body")}>{label}</button>)}
+          </span>
+        </>
+      ) : null}
+    </span>
   );
 }
 
