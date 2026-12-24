@@ -149,7 +149,7 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
         chain = chain.then(() => i.onPart!(part)).catch(() => {});
       }
     } : undefined;
-    const res = await i.model.call({ purpose: "agent", model: i.modelName, system: prompt.system, messages, tools: TOOL_DEFS, maxTokens: 8000, effort: "low", ...(onText ? { onText } : {}) });
+    const res = await i.model.call({ purpose: "agent", model: i.modelName, system: prompt.system, messages, tools: TOOL_DEFS, maxTokens: 8000, effort: "low", cacheConversation: true, ...(onText ? { onText } : {}) });
     await chain;
     for (const k of Object.keys(usage) as (keyof Usage)[]) usage[k] += res.usage[k];
     cost += res.costUsd;

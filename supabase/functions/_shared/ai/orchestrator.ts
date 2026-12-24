@@ -335,7 +335,15 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   if (agent.status === "resting") mode = "off";
   // An agent in training only drafts, except for the owner's test numbers, where it answers so it can be tried on real WhatsApp.
   if (agent.status === "training") mode = tester && conv.holder_type === "ai" ? "auto" : mode === "auto" ? "assist" : mode;
-  if (conv.holder_type !== "ai" && mode === "auto") mode = "assist"; // staff holds, or handed over: drafts only
+  // Staff hold the chat, or it waits for them: a draft is written only when they press "AI draft". One written after
+  // every customer message cost a third of the budget and was not used.
+  if (conv.holder_type !== "ai" && !opts.forceDraft) {
+    if (conv.holder_type === "none" && !conv.needs_staff && model && mode !== "off") {
+      const asked = (lately ?? []).find((m) => m.direction === "in" && m.body)?.body ?? "";
+      await db().rpc("set_needs_staff", { p_conv: conv.id, p_reason: asked ? asked.replace(/\s+/g, " ").slice(0, 110) : "The customer wrote again" });
+    }
+    return { decision: "none", reason: "staff_holds" };
+  }
   if (opts.forceDraft && model && agent.status !== "resting") mode = "assist";
   if (mode === "off" || !model) return { decision: "none", reason: "agent_off" };
 

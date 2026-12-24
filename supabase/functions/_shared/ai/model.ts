@@ -27,6 +27,8 @@ export interface ModelCall {
   jsonSchema?: Record<string, unknown>;
   /** When set, the reply is streamed and each piece of text is passed here as it arrives (the full result is still returned). */
   onText?: (delta: string) => void;
+  /** Cache the whole conversation so far: worth it when the same call is repeated with more added (tool rounds). */
+  cacheConversation?: boolean;
 }
 
 export interface Usage { input: number; output: number; cacheRead: number; cacheWrite: number }
@@ -77,6 +79,7 @@ export class RealModel implements ChatModel {
       max_tokens: c.maxTokens ?? 16000,
       system: c.system,
       messages: c.messages,
+      ...(c.cacheConversation ? { cache_control: { type: "ephemeral" } } : {}),
       ...(c.tools?.length ? { tools: c.tools } : {}),
       output_config: {
         ...(c.effort ? { effort: c.effort } : {}),
