@@ -27,7 +27,7 @@ export function packagePrices(rows: { product_id: string; product_name: string; 
 export const TOOL_DEFS: ToolDef[] = [
   {
     name: "search_products", strict: true,
-    description: "Live departure dates, prices and seats from the booking system. Each row is one date of one tour (the `tour` field names it; a package can hold more than one tour). When a date has more than one group, the row is already the best group for this customer, so never mention groups. The ONLY source for dates, prices and seat counts. Returns at most 8 dates: dates with available >= pax first, then the nearest alternatives. `available` means seats still free. Search one month at a time. Each date carries the MTB price table per person: price_adult, price_child_with_bed, price_child_no_bed, price_single_room (one person alone in a room) and price_infant; null means the table has no such price. `deposit` is the deposit per person for that package.",
+    description: "Live departure dates, prices and seats from the booking system. Each row is one date of one tour (named in `tour`), already the best group for this customer. The ONLY source for dates, prices and seat counts. Returns at most 8 dates: dates with available >= pax first, then the nearest alternatives. `available` means seats still free. Search one month at a time. Prices and `deposit` are per person; price_single_room is one person alone in a room; null means the table has no such price.",
     input_schema: { type: "object", additionalProperties: false, required: ["destination", "month", "pax", "airline", "product_id"], properties: {
       product_id: nullable("string", "ID of a DIFFERENT package (from list_packages) when the customer asks about a package that is not yours; null for your own package"),
       destination: { type: "string", description: "Destination or package keyword, e.g. 'Kundasang'" },
@@ -75,7 +75,7 @@ export const TOOL_DEFS: ToolDef[] = [
   },
   {
     name: "handover_to_staff", strict: true,
-    description: "Hand the chat to a human. Use when: the customer asks for a person; the question is not covered by knowledge or an official answer; seats are not enough and the customer insists; a payment issue or complaint; you failed to understand twice; or the customer needs something the tools can't do.",
+    description: "Hand the chat to a human, silently (rule 9 says when).",
     input_schema: { type: "object", additionalProperties: false, required: ["reason", "summary", "team", "suggested_reply"], properties: {
       reason: { type: "string", description: "What staff see in the alert, under 120 characters: the customer's open question in their own words first, then why you cannot answer. Example: \"Ada promo untuk 10 orang? - group price not in knowledge\"" },
       summary: { type: "string", description: "2–3 sentence summary of the chat for staff, in English" },
@@ -105,7 +105,7 @@ export const TOOL_DEFS: ToolDef[] = [
   },
   {
     name: "transfer_to_agent", strict: true,
-    description: "Pass this chat to the AI assistant that looks after a destination (see OTHER ASSISTANTS in the context). Call it as soon as the customer asks about that destination, and write no reply: the other assistant answers the customer.",
+    description: "Pass this chat to the AI assistant that looks after a destination. Only when you are given an OTHER ASSISTANTS list; without one, answer about every package yourself. Call it as soon as the customer asks about that destination, and write no reply: the other assistant answers the customer.",
     input_schema: { type: "object", additionalProperties: false, required: ["agent_id", "reason"], properties: {
       agent_id: { type: "string", description: "id from OTHER ASSISTANTS" }, reason: { type: "string", description: "Short reason, in English" },
     } },
@@ -120,7 +120,7 @@ export const TOOL_DEFS: ToolDef[] = [
   },
   {
     name: "note_customer_signals", strict: true,
-    description: "Report, every turn, what the customer has done so far. The system works out the lead's temperature from it by fixed rules; do not mention it to the customer.",
+    description: "Report, every turn, what the customer has done so far.",
     input_schema: { type: "object", additionalProperties: false, required: ["questions_so_far", "ready_to_book", "lost", "detail"], properties: {
       questions_so_far: { type: "integer", description: "How many real questions the customer has asked about trips in this WHOLE chat: itinerary, hotel, meals, flight, baggage, visa, what is included, the difference between dates or airlines, payment terms, cancellation, and the like. Do NOT count greetings, thanks, 'ok', a bare 'harga?' or 'info', the details of an enquiry form, or the same question asked again." },
       ready_to_book: nullable("string", "The strongest sign in the customer's LATEST messages that they are ready to book, or null: chose_date (picked one departure date), asked_lock_seat, asked_quotation (asked for a formal quotation), gave_booking_details (gave a full name, IC or email to book), asked_payment (how to pay, deposit, bank account), sent_receipt"),
@@ -137,12 +137,12 @@ export const TOOL_DEFS: ToolDef[] = [
   },
   {
     name: "send_itinerary_pdf", strict: true,
-    description: "Attach the itinerary file (PDF) to your reply, so the customer receives the document in WhatsApp. When the customer has a departure date (from the enquiry form or chosen in chat), pass that date's group_id from search_products: the file of exactly that date is sent, which matters because one package can hold different tours. Without a date pass group_id as an empty string and the package's main itinerary is sent. product_id: the package ID, or an empty string for your own package. Each tour's file is sent once per chat: set again=true only when the customer explicitly asks you to send the file again.",
+    description: "Attach the itinerary file (PDF) to your reply, so the customer receives the document in WhatsApp. When the customer has a departure date (form or chat), pass that date's group_id from search_products, so the file of its own tour is sent; without a date pass an empty string for the package's main itinerary. product_id: the package ID, or an empty string for your own package. Each tour's file is sent once per chat: set again=true only when the customer explicitly asks you to send the file again.",
     input_schema: { type: "object", additionalProperties: false, required: ["product_id", "group_id", "again"], properties: { product_id: { type: "string" }, group_id: { type: "string" }, again: { type: "boolean" } } },
   },
   {
     name: "set_travellers", strict: true,
-    description: "Record who is travelling, every time the customer tells you or corrects it (a child turns out to be an infant, a child needs a bed or not, someone is added or dropped). This record replaces the enquiry form and is what totals and the booking link must use. Give the full breakdown each time, not only the change.",
+    description: "Record who is travelling, every time the customer tells you or corrects it (a child turns out to be an infant, a child needs a bed or not, someone is added or dropped). It replaces the enquiry form. Give the full breakdown each time, not only the change.",
     input_schema: { type: "object", additionalProperties: false, required: ["adults", "children_with_bed", "children_no_bed", "children_bed_unknown", "infants", "note"], properties: {
       adults: { type: "integer" }, children_with_bed: { type: "integer" }, children_no_bed: { type: "integer" },
       children_bed_unknown: { type: "integer", description: "Children whose bed choice the customer has not given yet" },
@@ -152,7 +152,7 @@ export const TOOL_DEFS: ToolDef[] = [
   },
   {
     name: "set_trip_date", strict: true,
-    description: "Record the ONE departure date the customer has chosen or is clearly deciding on, so staff see the trip, the date and the total beside the chat. Call it when they pick a date and again when they change it. Not for a list of dates you only showed. Never mention it to the customer.",
+    description: "Record the ONE departure date the customer has chosen or is clearly deciding on. Call it when they pick a date and again when they change it. Not for a list of dates you only showed. Never mention it to the customer.",
     input_schema: { type: "object", additionalProperties: false, required: ["group_id"], properties: {
       group_id: nullable("string", "group_id of that date from search_products; null when the customer drops the date they had chosen"),
     } },

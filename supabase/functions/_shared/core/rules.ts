@@ -283,9 +283,10 @@ export const MODEL_PRICES: Record<string, { input: number; output: number; cache
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
 };
 
-export function runCostUsd(model: string, u: { input: number; output: number; cacheRead: number; cacheWrite: number }): number {
+export function runCostUsd(model: string, u: { input: number; output: number; cacheRead: number; cacheWrite: number }, hourWrite = 0): number {
+  // Writes kept for an hour cost 2x input instead of 1.25x.
   const p = MODEL_PRICES[model] ?? MODEL_PRICES["claude-sonnet-5-5"];
-  return (u.input * p.input + u.output * p.output + u.cacheRead * p.cacheRead + u.cacheWrite * p.cacheWrite) / 1_000_000;
+  return (u.input * p.input + u.output * p.output + u.cacheRead * p.cacheRead + u.cacheWrite * p.cacheWrite + hourWrite * (2 * p.input - p.cacheWrite)) / 1_000_000;
 }
 
 /**

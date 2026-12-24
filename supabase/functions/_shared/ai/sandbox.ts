@@ -29,6 +29,7 @@ export interface SandboxInput {
   catalogue?: TravelBoostProvider;
   /** Try another model (model trials); customers keep the one in the settings. */
   model_override?: string;
+  short_rules?: boolean;
 }
 
 export interface SandboxResult {
@@ -103,7 +104,7 @@ export async function sandboxTurn(companyId: string, input: SandboxInput): Promi
   const turn: TurnResult = await runAgentTurn({
     model, modelName: input.model_override ?? modelName(company?.settings ?? {}, "chat", agent.model_chat), tb: readOnly(input.catalogue ?? live, live instanceof TravelCrmSource), agent,
     conversation: { id: "00000000-0000-0000-0000-000000000000", company_id: companyId, stage: input.stage ?? "lead", booking_ref: null, trip_date: null, ai_summary: null, key_details: {} },
-    contact: { wa_id: "60100000000", name: "Pelanggan Ujian" }, transcript, labels: [], staffName: "Staf MTB", knowledge,
+    contact: { wa_id: "60100000000", name: "Pelanggan Ujian" }, transcript, labels: [], staffName: "Staf MTB", knowledge, shortRules: input.short_rules ?? !!company?.settings?.short_rules,
     ...(input.lesson_override ? { lessons: [...await activeLessons(agent.id), normalizeLesson(input.lesson_override)] } : {}),
   });
   return {

@@ -31,7 +31,7 @@ async function aiFollowup(conv: any, agent: AgentRow, hint: string): Promise<str
     .eq("is_internal_note", false).order("created_at", { ascending: false }).limit(30);
   const tb = await travelBoostFor(conv.company_id);
   const turn = await runAgentTurn({
-    model, modelName: modelName(conv.company.settings, "chat", agent.model_chat), tb, agent, conversation: conv, contact: conv.contact,
+    model, shortRules: !!conv.company.settings?.short_rules, modelName: modelName(conv.company.settings, "chat", agent.model_chat), tb, agent, conversation: conv, contact: conv.contact,
     transcript: (msgs ?? []).reverse() as any, labels: [], staffName: await staffName(conv, agent), maxToolRounds: 2,
     extraUserInstruction: `FOLLOW-UP TASK (from MTB systems, not the customer): the customer has gone quiet. Read the chat first and write ONE short, warm follow-up message (in REPLY LANGUAGE) that fits where the chat stopped. If you already sent a booking form link, remind them gently that the form is ready whenever they are and offer help with it; do not ask how their plans are going as if nothing was agreed. Otherwise check in and offer help with their trip plan. No pressure, no urgency, and do not ask for booking details. Never mention weather. HINT: ${hint}`,
   });
