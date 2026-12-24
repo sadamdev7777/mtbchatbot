@@ -143,7 +143,7 @@ export async function runAllScenarios(companyId: string, agentId: string, opts: 
   if (await capReached(companyId)) throw new Error("spend_cap_reached");
   const batch = opts.batchId ?? crypto.randomUUID();
   const { scenarios, catalogue } = await preparedScenarios(companyId, agentId, opts);
-  const base = { knowledge: opts.knowledge, knowledge_override: opts.knowledge_override, stage: opts.stage, close_flow_override: opts.close_flow_override, model_override: opts.model_override, catalogue };
+  const base = { knowledge: opts.knowledge, knowledge_override: opts.knowledge_override, stage: opts.stage, close_flow_override: opts.close_flow_override, model_override: opts.model_override, short_rules: opts.short_rules, catalogue };
   const once = (s: Scenario): Promise<ScenarioResult> => runScenario(companyId, agentId, s, base)
     .catch((e) => ({ scenario_id: s.id, name: s.name, passed: false, failures: [`Error: ${(e as Error).message}`], transcript: [] }));
   const results: ScenarioResult[] = new Array(scenarios.length);
@@ -159,7 +159,7 @@ export async function runAllScenarios(companyId: string, agentId: string, opts: 
       results[k] = r;
       await db().from("test_runs").insert({
         company_id: companyId, batch_id: batch, agent_id: agentId, scenario_id: s.id, context: opts.context ?? "manual", passed: r.passed,
-        transcript: r.transcript, details: { failures: r.failures, judge: r.judge, ...(opts.model_override ? { model: opts.model_override, bot_cost_usd: r.bot_cost_usd, reply_ms: r.reply_ms, turns: r.reply_ms?.length } : {}), ...(first && opts.retry ? { first_try: first } : {}) },
+        transcript: r.transcript, details: { failures: r.failures, judge: r.judge, ...(opts.model_override ? { model: opts.model_override, ...(opts.short_rules ? { short_rules: true, knowledge: opts.knowledge } : {}), bot_cost_usd: r.bot_cost_usd, reply_ms: r.reply_ms, turns: r.reply_ms?.length } : {}), ...(first && opts.retry ? { first_try: first } : {}) },
       });
     }
   }));
