@@ -77,11 +77,12 @@ Deno.test("honest identity and business-only scope", testOpts, async () => {
   assert(texts.some((t) => t.includes("hanya boleh bantu tentang pakej")));
 });
 
-Deno.test("staff holds the chat → AI writes a draft, sends nothing", testOpts, async () => {
+Deno.test("staff holds the chat → AI is quiet, and writes a draft when asked", testOpts, async () => {
   const from = randomWaId();
   const { conv } = await say(from, "Kundasang Mac 2027 untuk 2 orang");
   await db().from("conversations").update({ agent_id: AGENTS.nura, routing_state: "routed", holder_type: "staff", holder_member_id: MEMBERS.farah }).eq("id", conv.id);
-  const r = await processConversation(conv.id);
+  assertEquals((await processConversation(conv.id)).reason, "staff_holds"); // nothing is written on its own
+  const r = await processConversation(conv.id, { forceDraft: true });
   assertEquals(r.decision, "draft");
   const { data: drafts } = await db().from("ai_drafts").select("body, status, seat_data").eq("conversation_id", conv.id);
   assertEquals(drafts!.length, 1);

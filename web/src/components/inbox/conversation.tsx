@@ -251,7 +251,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
               <p className="truncate text-base font-bold">{contact.name ?? `+${contact.wa_id}`}</p>
               {conv.needs_staff
                 ? <p className="truncate text-[13px] text-danger"><strong>Waiting for staff {waitLabel(conv.needs_staff_since, now)}</strong>{conv.needs_staff_reason ? ` · ${conv.needs_staff_reason}` : ""}</p>
-                : <p className="truncate text-[13px] text-muted">{iHold ? "You are answering. The bot only prepares drafts." : heldByOther ? `${holderName} is answering` : conv.holder_type === "ai" ? `${agent?.name ?? "The bot"} is answering` : "Nobody is answering"}{viewers.length ? ` · ${viewers.map((v) => v.name).join(", ")} viewing` : ""}</p>}
+                : <p className="truncate text-[13px] text-muted">{iHold ? "You are answering. The bot stays quiet." : heldByOther ? `${holderName} is answering` : conv.holder_type === "ai" ? `${agent?.name ?? "The bot"} is answering` : "Nobody is answering"}{viewers.length ? ` · ${viewers.map((v) => v.name).join(", ")} viewing` : ""}</p>}
             </div>
             {conv.holder_type !== "staff" || heldByOther ? <Button className="shrink-0" onClick={() => act("rpc_take_over", { p_conv: conv.id })}>Take over</Button> : null}
             {conv.agent_id && (iHold || conv.holder_type === "none") ? <Button variant="secondary" className="shrink-0" onClick={() => act("rpc_return_to_bot", { p_conv: conv.id })}>Return to bot</Button> : null}
@@ -315,7 +315,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
           </div>
         ) : iHold && agent ? (
           <div role="status" className="hidden flex-wrap justify-between gap-3 border-b border-[#A6D8CB] md:flex bg-brand-soft px-5 py-2.5 text-sm text-brand-darker">
-            <span>You own this chat. {agent.name} is in <strong>Assist mode</strong> here: drafts only, nothing is sent.</span>
+            <span>You own this chat. {agent.name} stays quiet here. Press <strong>AI draft</strong> when you want a suggested reply.</span>
             {viewers.length ? <span className="text-body">{viewers.map((v) => v.name).join(", ")} viewing · notes only</span> : null}
           </div>
         ) : heldByOther ? (
