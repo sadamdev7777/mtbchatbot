@@ -57,11 +57,13 @@ export const handler = handle(async (req) => {
         const batchId = caller.kind === "service" && body.batch_id ? String(body.batch_id) : crypto.randomUUID();
         const { scenarios } = await preparedScenarios(companyId, body.agent_id, { scenarioIds: body.scenario_ids })
           .catch((e) => { throw new HttpError(400, "bad_request", e.message === "no_dates_on_sale" ? "This package has no dates on sale, so there is nothing to test with." : e.message); });
-        const ids = scenarios.map((s) => s.id), context = body.context ?? "manual";
+        // Trying another model is for MTB's own trials only, and never counts as a go-live test.
+        const trial = caller.kind === "service" && body.model ? String(body.model) : undefined;
+        const ids = scenarios.map((s) => s.id), context = trial ? "manual" : body.context ?? "manual";
         background((async () => {
-          if (ids.length) await runAllScenarios(companyId, body.agent_id, { knowledge: "live", context, scenarioIds: ids.slice(0, PER_REQUEST), batchId, retry: true });
+          if (ids.length) await runAllScenarios(companyId, body.agent_id, { knowledge: "live", context, scenarioIds: ids.slice(0, PER_REQUEST), batchId, retry: true, model_override: trial });
           // The rest continues in a new request, under the same batch.
-          if (ids.length > PER_REQUEST) await invokeFunction("ai-orchestrator", { action: "run_scenarios", background: true, company_id: companyId, agent_id: body.agent_id, context, batch_id: batchId, scenario_ids: ids.slice(PER_REQUEST) });
+          if (ids.length > PER_REQUEST) await invokeFunction("ai-orchestrator", { action: "run_scenarios", background: true, company_id: companyId, agent_id: body.agent_id, context, batch_id: batchId, scenario_ids: ids.slice(PER_REQUEST), ...(trial ? { model: trial } : {}) });
         })());
         return json({ ok: true, batch_id: batchId, total: scenarios.length });
       }
