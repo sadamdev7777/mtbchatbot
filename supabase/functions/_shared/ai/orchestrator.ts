@@ -63,7 +63,15 @@ export async function addClaudeSpend(companyId: string, usd: number) {
   const rate = Number(co?.settings?.usd_to_myr ?? 4.4);
   const total = Number((await db().rpc("add_spend", { p_company: companyId, p_provider: "claude", p_amount: usd * rate })).data ?? 0);
   const { data: cap } = await db().rpc("claude_cap_state", { p_company: companyId });
-  if (cap?.cap_rm && total >= Number(cap.cap_rm) && total - usd * rate < Number(cap.cap_rm)) {
+  const crossed = (share: number) => !!cap?.cap_rm && total >= Number(cap.cap_rm) * share && total - usd * rate < Number(cap.cap_rm) * share;
+  if (crossed(0.8)) {
+    const { data: owners } = await db().from("members").select("id").eq("company_id", companyId).eq("role", "owner").eq("status", "active");
+    for (const o of owners ?? []) {
+      await db().rpc("notify_member", { p_member: o.id, p_event: "spend_cap", p_title: "80% of the Claude budget is used",
+        p_body: `RM${total.toFixed(0)} of RM${cap.cap_rm} this month. Check the credit at platform.claude.com, Billing, so the assistants do not stop.`, p_link: "/settings/integrations" });
+    }
+  }
+  if (crossed(1)) {
     const { data: owners } = await db().from("members").select("id").eq("company_id", companyId).eq("role", "owner").eq("status", "active");
     for (const o of owners ?? []) {
       await db().rpc("notify_member", { p_member: o.id, p_event: "spend_cap", p_title: "Claude monthly cap reached",
