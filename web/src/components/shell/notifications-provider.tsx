@@ -1,4 +1,5 @@
 "use client";
+import { live } from "@/lib/live";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useMe } from "@/components/shell/me-context";
@@ -39,11 +40,13 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
     const sb = supabaseBrowser();
-    sb.from("notifications").select("*").order("created_at", { ascending: false }).limit(200).then(({ data }) => setRows((data ?? []) as NotificationRow[]));
+    const refresh = () => { sb.from("notifications").select("*").order("created_at", { ascending: false }).limit(200).then(({ data }) => { if (data) setRows(data as NotificationRow[]); }); };
+    refresh();
     sb.from("notification_prefs").select("event,sound").then(({ data }) => {
       soundOff.current = new Set((data ?? []).filter((p) => !p.sound).map((p) => p.event));
     });
-    const ch = sb.channel(`notif-${me.member_id}`)
+    return live(sb, `notif-${me.member_id}`, { refresh, listen: (channel) => {
+    const ch = channel
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter: `member_id=eq.${me.member_id}` }, (p) => {
         const n = p.new as NotificationRow;
         setRows((r) => [n, ...r].slice(0, 200));
@@ -66,8 +69,8 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
         }
       });
     }
-    ch.subscribe();
-    return () => { sb.removeChannel(ch); };
+    return ch;
+    } });
   }, [me.member_id, me.role, toast]);
 
   const markAll = useCallback(async () => {

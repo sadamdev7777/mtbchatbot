@@ -1,4 +1,5 @@
 "use client";
+import { live } from "@/lib/live";
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { isWindowOpen, windowRemainingMs } from "@core/time.ts";
 import { useMe } from "@/components/shell/me-context";
@@ -82,12 +83,13 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
   const bottom = useRef<HTMLDivElement>(null);
 
   const loadConv = useCallback(async () => {
-    const { data } = await sb.from("conversations").select("*, contact:contacts(*)").eq("id", id).maybeSingle();
-    setConv(data as Conv | null);
+    const { data, error } = await sb.from("conversations").select("*, contact:contacts(*)").eq("id", id).maybeSingle();
+    if (!error) setConv(data as Conv | null);
   }, [id, sb]);
   const loadMessages = useCallback(async () => {
-    const { data } = await sb.from("messages").select("*").eq("conversation_id", id).order("created_at").limit(500);
-    setMessages((data ?? []) as Message[]);
+    const { data } = await sb.from("messages").select("*").eq("conversation_id", id).order("created_at", { ascending: false }).limit(500);
+    // Newest 500: a long chat used to stop at its oldest 500 messages. A failed read keeps what is on screen.
+    if (data) setMessages((data as Message[]).reverse());
   }, [id, sb]);
   const loadLabels = useCallback(async () => {
     const { data } = await sb.from("conversation_labels").select("*").eq("conversation_id", id);
@@ -98,9 +100,22 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
     setDraft((data as Draft | null) ?? null);
   }, [id, sb]);
 
+  const shown = useRef(new Set<string>());
+  useEffect(() => { shown.current = new Set(messages.map((m) => m.id)); }, [messages]);
   useEffect(() => {
     loadConv(); loadMessages(); loadLabels(); loadDraft();
-    const ch = sb.channel(`conv-${id}`, { config: { presence: { key: me.member_id } } })
+    const stop = live(sb, `conv-${id}`, {
+      shared: true, options: { config: { presence: { key: me.member_id } } }, everyMs: 20_000,
+      refresh: async (full) => {
+        if (!full) {
+          // The regular check only asks for the newest message, and reads the chat again when it is not on screen yet.
+          const { data } = await sb.from("messages").select("id").eq("conversation_id", id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+          if (!data || shown.current.has(data.id)) return;
+        }
+        loadConv(); loadMessages(); loadLabels(); loadDraft();
+      },
+      onReady: (ch) => { ch.track({ member_id: me.member_id, name: me.display_name }); },
+      listen: (ch) => ch
       .on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `conversation_id=eq.${id}` }, (p) => {
         const row = p.new as Message;
         setMessages((list) => {
@@ -115,12 +130,10 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
       .on("presence", { event: "sync" }, () => {
         const state = ch.presenceState<{ member_id: string; name: string }>();
         setViewers(Object.values(state).flat().filter((v) => v.member_id !== me.member_id));
-      })
-      .subscribe((status) => {
-        if (status === "SUBSCRIBED") ch.track({ member_id: me.member_id, name: me.display_name });
-      });
+      }),
+    });
     const t = setInterval(() => setNow(Date.now()), 30_000);
-    return () => { sb.removeChannel(ch); clearInterval(t); };
+    return () => { stop(); clearInterval(t); };
   }, [id, sb, me.member_id, me.display_name, loadConv, loadMessages, loadLabels, loadDraft]);
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [messages.length, pending.length]);
