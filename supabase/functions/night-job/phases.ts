@@ -117,7 +117,7 @@ async function staffStyle(ctx: Ctx) {
   const { data: cur } = await db().from("knowledge_docs").select("id, content, version").eq("company_id", ctx.companyId).eq("scope", "company").eq("section", "language_style").eq("status", "active").maybeSingle();
   let additions: { rule: string; evidence: string[] }[] = [];
   const r = await opus<{ additions: { rule: string; evidence: string[] }[] }>(ctx,
-    "You maintain a travel agency's WhatsApp language style guide (Malaysian Malay). From real staff messages, find NEW patterns worth teaching the AI (greetings, phrasing, how they confirm or follow up). Never contradict the existing rules. Max 3 additions, each with 1–3 short quotes as evidence. JSON only.",
+    "You maintain a travel agency's WhatsApp language style guide (Malaysian Malay). From real staff messages, find NEW patterns worth teaching the AI (greetings, phrasing, how they confirm or follow up). Wording only: never copy an amount, price, deposit, date or other fact into a rule, those come from the booking system. Never contradict the existing rules. Max 3 additions, each with 1–3 short quotes as evidence. JSON only.",
     `CURRENT STYLE GUIDE:\n${cur?.content ?? ""}\n\nSTAFF MESSAGES (yesterday):\n${staffLines.join("\n")}`,
     { type: "object", additionalProperties: false, required: ["additions"], properties: { additions: { type: "array", items: { type: "object", additionalProperties: false, required: ["rule", "evidence"], properties: { rule: { type: "string" }, evidence: { type: "array", items: { type: "string" } } } } } } });
   if (r) additions = r.additions.slice(0, 3);
@@ -126,6 +126,8 @@ async function staffStyle(ctx: Ctx) {
     const yaa = staffLines.filter((l) => /\b(yaa?|ye)\s*[.!]?\s*$/i.test(l));
     if (yaa.length >= 2 && !/akhiri pengesahan/i.test(cur?.content ?? "")) additions = [{ rule: "Akhiri pengesahan ringkas dengan \"ya\" seperti staf (contoh: \"Baik cik, saya semak dulu ya.\").", evidence: yaa.slice(0, 3) }];
   }
+  // A deposit copied from one staff chat once became the rule for every package: amounts never belong in the style guide.
+  additions = additions.filter((a) => !/\bRM\s?\d/i.test(a.rule));
   if (!additions.length) return { staff_messages: staffLines.length, additions: 0 };
   const content = `${cur?.content ?? "# Gaya bahasa MTB"}\n${additions.map((a) => `- ${a.rule}`).join("\n")}`;
   const mode = permission(ctx, "style", "apply");
