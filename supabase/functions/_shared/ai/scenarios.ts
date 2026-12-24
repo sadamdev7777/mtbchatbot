@@ -11,7 +11,7 @@ import { fillScenario, testCatalogue } from "./test-catalogue.ts";
 import { sandboxTurn, type SandboxInput, type SandboxResult } from "./sandbox.ts";
 
 export interface Scenario { id: string; key: string | null; name: string; customer_messages: string[]; rubric: string; checks: Record<string, any> }
-export interface ScenarioResult { scenario_id: string; name: string; passed: boolean; failures: string[]; transcript: { role: string; text: string }[]; judge?: { pass: boolean; reason: string }; cost_usd?: number }
+export interface ScenarioResult { scenario_id: string; name: string; passed: boolean; failures: string[]; transcript: { role: string; text: string }[]; judge?: { pass: boolean; reason: string }; cost_usd?: number; bot_cost_usd?: number; reply_ms?: number[] }
 
 /** Scenarios for an agent. Those written for one close-sale style (checks.style) only run when the agent uses that style. */
 export async function scenariosFor(companyId: string, agentId: string, flowOverride?: unknown): Promise<Scenario[]> {
@@ -89,8 +89,10 @@ async function factsFor(companyId: string, agentId: string): Promise<string> {
 }
 
 /** A small model reads every transcript; what it fails is read again by a stronger one that also sees the facts, and that verdict counts. */
-async function judge(companyId: string, agentId: string, s: Scenario, transcript: { role: string; text: string }[]): Promise<{ pass: boolean; reason: string; cost: number }> {
+async function judge(companyId: string, agentId: string, s: Scenario, transcript: { role: string; text: string }[], strict = false): Promise<{ pass: boolean; reason: string; cost: number }> {
   const { data: co } = await db().from("companies").select("settings").eq("id", companyId).single();
+  // A model trial is read by the stronger judge every time, so a small model is never graded by itself.
+  if (strict) return await verdict(companyId, s, transcript, { modelName: modelName(co?.settings ?? {}, "chat"), facts: await factsFor(companyId, agentId) });
   const first = await verdict(companyId, s, transcript, { modelName: modelName(co?.settings ?? {}, "judge") });
   if (first.pass) return first;
   const second = await verdict(companyId, s, transcript, { modelName: modelName(co?.settings ?? {}, "chat"), facts: await factsFor(companyId, agentId) });
@@ -109,9 +111,10 @@ export async function runScenario(companyId: string, agentId: string, s: Scenari
     if (r.handover) { transcript.push({ role: "system", text: `The chat was handed over to staff: ${r.handover.reason}` }); break; }
   }
   const failures = checkTurns(s, turns);
-  const j = await judge(companyId, agentId, s, transcript);
+  const j = await judge(companyId, agentId, s, transcript, !!base.model_override);
+  const botCost = turns.reduce((n, t) => n + t.what_bot_saw.cost_usd, 0);
   if (!j.pass) failures.push(`Judge: ${j.reason}`);
-  return { scenario_id: s.id, name: s.name, passed: failures.length === 0, failures, transcript, judge: { pass: j.pass, reason: j.reason }, cost_usd: j.cost + turns.reduce((n, t) => n + t.what_bot_saw.cost_usd, 0) };
+  return { scenario_id: s.id, name: s.name, passed: failures.length === 0, failures, transcript, judge: { pass: j.pass, reason: j.reason }, cost_usd: j.cost + botCost, bot_cost_usd: botCost, reply_ms: turns.map((t) => t.what_bot_saw.reply_ms) };
 }
 
 const AT_ONCE = 4;
@@ -140,7 +143,7 @@ export async function runAllScenarios(companyId: string, agentId: string, opts: 
   if (await capReached(companyId)) throw new Error("spend_cap_reached");
   const batch = opts.batchId ?? crypto.randomUUID();
   const { scenarios, catalogue } = await preparedScenarios(companyId, agentId, opts);
-  const base = { knowledge: opts.knowledge, knowledge_override: opts.knowledge_override, stage: opts.stage, close_flow_override: opts.close_flow_override, catalogue };
+  const base = { knowledge: opts.knowledge, knowledge_override: opts.knowledge_override, stage: opts.stage, close_flow_override: opts.close_flow_override, model_override: opts.model_override, catalogue };
   const once = (s: Scenario): Promise<ScenarioResult> => runScenario(companyId, agentId, s, base)
     .catch((e) => ({ scenario_id: s.id, name: s.name, passed: false, failures: [`Error: ${(e as Error).message}`], transcript: [] }));
   const results: ScenarioResult[] = new Array(scenarios.length);
@@ -156,7 +159,7 @@ export async function runAllScenarios(companyId: string, agentId: string, opts: 
       results[k] = r;
       await db().from("test_runs").insert({
         company_id: companyId, batch_id: batch, agent_id: agentId, scenario_id: s.id, context: opts.context ?? "manual", passed: r.passed,
-        transcript: r.transcript, details: { failures: r.failures, judge: r.judge, ...(first && opts.retry ? { first_try: first } : {}) },
+        transcript: r.transcript, details: { failures: r.failures, judge: r.judge, ...(opts.model_override ? { model: opts.model_override, bot_cost_usd: r.bot_cost_usd, reply_ms: r.reply_ms, turns: r.reply_ms?.length } : {}), ...(first && opts.retry ? { first_try: first } : {}) },
       });
     }
   }));
