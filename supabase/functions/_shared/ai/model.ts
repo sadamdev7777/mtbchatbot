@@ -4,6 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { runCostUsd } from "../core/rules.ts";
 import { MOCK_PROVIDERS } from "../env.ts";
 import { anthropicFor } from "../providers/claude.ts";
+import { db } from "../db.ts";
 import { mockModelCall } from "./mock-model.ts";
 
 export type MessageParam = Anthropic.Beta.Messages.BetaMessageParam;
@@ -41,10 +42,36 @@ function supportsFallback(model: string): boolean {
   return /^claude-(sonnet|opus)-5-5/.test(model);
 }
 
+/** The Anthropic account has no credit left, or its own monthly limit is reached: no assistant can answer until that is fixed. */
+export function outOfCredit(e: unknown): boolean {
+  return /credit balance is too low|spend(ing)? limit|usage limits?\b|billing_error/i.test(String((e as Error)?.message ?? e)) && !/rate.?limit/i.test(String((e as Error)?.message ?? e));
+}
+
+/** Tells the owner and admins on their phones, at most every three hours while it lasts. */
+async function alertOutOfCredit(companyId: string): Promise<void> {
+  const { data: people } = await db().from("members").select("id").eq("company_id", companyId).in("role", ["owner", "admin"]).eq("status", "active");
+  const { count } = await db().from("notifications").select("id", { count: "exact", head: true }).eq("company_id", companyId).eq("event", "spend_cap")
+    .eq("title", CREDIT_TITLE).gt("created_at", new Date(Date.now() - 3 * 3600_000).toISOString());
+  if (count) return;
+  for (const m of people ?? []) {
+    await db().rpc("notify_member", { p_member: m.id, p_event: "spend_cap", p_title: CREDIT_TITLE,
+      p_body: "Claude credit or its monthly limit has run out. Please answer customers yourself until it is topped up at platform.claude.com, Billing.", p_link: "/inbox" });
+  }
+}
+const CREDIT_TITLE = "AI has stopped answering";
+
 export class RealModel implements ChatModel {
   readonly mode = "real" as const;
-  constructor(private client: Anthropic) {}
+  constructor(private client: Anthropic, private companyId?: string) {}
   async call(c: ModelCall): Promise<ModelResult> {
+    try {
+      return await this.send(c);
+    } catch (e) {
+      if (this.companyId && outOfCredit(e)) await alertOutOfCredit(this.companyId).catch((x) => console.error("credit alert", x));
+      throw e;
+    }
+  }
+  private async send(c: ModelCall): Promise<ModelResult> {
     const params: Record<string, unknown> = {
       model: c.model,
       max_tokens: c.maxTokens ?? 16000,
@@ -97,7 +124,7 @@ export class MockModel implements ChatModel {
 /** Real Claude when connected; the mock model in local dev/tests (MOCK_PROVIDERS); otherwise null (AI inactive). */
 export async function modelFor(companyId: string): Promise<ChatModel | null> {
   const client = await anthropicFor(companyId);
-  if (client) return new RealModel(client);
+  if (client) return new RealModel(client, companyId);
   return MOCK_PROVIDERS() ? new MockModel() : null;
 }
 
