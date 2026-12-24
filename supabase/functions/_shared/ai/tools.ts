@@ -11,13 +11,14 @@ import type { ToolDef } from "./model.ts";
 const nullable = (type: string, description: string) => ({ type: [type, "null"], description });
 
 /** One package's dates as a price list: every date with its adult price, and which dates carry the lowest price. */
-export function packagePrices(rows: { product_id: string; product_name: string; start_date: string; end_date: string; price_adult: number; price_adult_normal?: number; promo_seats_left?: number; promo_until?: string; available: number; airline?: string | null }[]) {
+export function packagePrices(rows: { product_id: string; product_name: string; start_date: string; end_date: string; price_adult: number; price_adult_normal?: number; promo_seats_left?: number; promo_until?: string; available: number; deposit?: number; airline?: string | null }[]) {
   const dates = rows.filter((x) => x.price_adult > 0).sort((a, b) => a.start_date.localeCompare(b.start_date))
     .map((x) => ({ start_date: x.start_date, end_date: x.end_date, price_adult: x.price_adult, ...(x.price_adult_normal ? { price_adult_normal: x.price_adult_normal, promo_seats_left: x.promo_seats_left, promo_until: x.promo_until } : {}), available: x.available, airline: x.airline ?? null }));
   const low = dates.length ? Math.min(...dates.map((d) => d.price_adult)) : null;
   return {
     product_id: rows[0]?.product_id ?? null, package: rows[0] ? customerPackageName(rows[0].product_name) : null,
     lowest: low === null ? null : { price_adult: low, ...(dates.find((d) => d.price_adult === low)?.price_adult_normal ? { price_adult_normal: dates.find((d) => d.price_adult === low)!.price_adult_normal } : {}), dates: dates.filter((d) => d.price_adult === low).map((d) => d.start_date) },
+    deposit: rows[0]?.deposit || null,
     highest_price_adult: dates.length ? Math.max(...dates.map((d) => d.price_adult)) : null,
     dates: dates.slice(0, 60),
   };
@@ -26,7 +27,7 @@ export function packagePrices(rows: { product_id: string; product_name: string; 
 export const TOOL_DEFS: ToolDef[] = [
   {
     name: "search_products", strict: true,
-    description: "Live departure dates, prices and seats from the booking system. Each row is one date of one tour (the `tour` field names it; a package can hold more than one tour). When a date has more than one group, the row is already the best group for this customer, so never mention groups. The ONLY source for dates, prices and seat counts. Returns at most 8 dates: dates with available >= pax first, then the nearest alternatives. `available` means seats still free. Search one month at a time. Each date carries the MTB price table per person: price_adult, price_child_with_bed, price_child_no_bed, price_single_room (one person alone in a room) and price_infant; null means the table has no such price.",
+    description: "Live departure dates, prices and seats from the booking system. Each row is one date of one tour (the `tour` field names it; a package can hold more than one tour). When a date has more than one group, the row is already the best group for this customer, so never mention groups. The ONLY source for dates, prices and seat counts. Returns at most 8 dates: dates with available >= pax first, then the nearest alternatives. `available` means seats still free. Search one month at a time. Each date carries the MTB price table per person: price_adult, price_child_with_bed, price_child_no_bed, price_single_room (one person alone in a room) and price_infant; null means the table has no such price. `deposit` is the deposit per person for that package.",
     input_schema: { type: "object", additionalProperties: false, required: ["destination", "month", "pax", "airline", "product_id"], properties: {
       product_id: nullable("string", "ID of a DIFFERENT package (from list_packages) when the customer asks about a package that is not yours; null for your own package"),
       destination: { type: "string", description: "Destination or package keyword, e.g. 'Kundasang'" },
@@ -37,7 +38,7 @@ export const TOOL_DEFS: ToolDef[] = [
   },
   {
     name: "package_prices", strict: true,
-    description: "Every future date of ONE package with its adult price and seats left, across all months, plus the lowest adult price and the dates that have it. Call it when the customer quotes a price from an ad, a poster, a picture or another person that differs from the price you gave, or asks which date is cheapest. For an ordinary 'what dates are there in <month>' question use search_products instead.",
+    description: "Every future date of ONE package with its adult price and seats left, across all months, plus the lowest adult price, the dates that have it and the deposit per person. Call it when the customer quotes a price from an ad, a poster, a picture or another person that differs from the price you gave, or asks which date is cheapest. For an ordinary 'what dates are there in <month>' question use search_products instead.",
     input_schema: { type: "object", additionalProperties: false, required: ["product_id"], properties: {
       product_id: nullable("string", "Package ID from search_products or list_packages; null for your own package"),
     } },
@@ -298,7 +299,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       const rows = capRows(r.rows, MAX_ROWS).map((x) => ({
         group_id: x.group_id, product_id: x.product_id, package: customerPackageName(x.product_name), start_date: x.start_date, end_date: x.end_date,
         ...offer(x, until), price_child_with_bed: x.price_child, price_child_no_bed: x.price_child_no_bed ?? null, price_single_room: x.price_single ? x.price_single - amountOff(x, until) : null,
-        price_infant: x.price_infant, available: x.available, deposit: x.deposit, tour: tourName(x.destination), airline: x.airline ?? null,
+        price_infant: x.price_infant, available: x.available, deposit: x.deposit || null, tour: tourName(x.destination), airline: x.airline ?? null,
       })).map((x) => { const total = totalFor(party, x); return total === null ? x : { ...x, total_for_travellers: total }; });
       out = { month: input.month, pax, total_dates_in_month: r.total, exact_matches: r.exactMatches, ...discountNote(rows), ...(party && rows.some((x) => "total_for_travellers" in x) ? { total_note: `total_for_travellers is for ${travellersLabel(party)}` } : {}), rows };
       summary = `search_products · ${input.destination || ctx.agent.destination} · ${input.month ? monthLabelMs(input.month) : "any"} · ${rows.length} results`;
