@@ -113,7 +113,7 @@ export class RealModel implements ChatModel {
       cacheRead: res.usage.cache_read_input_tokens ?? 0,
       cacheWrite: res.usage.cache_creation_input_tokens ?? 0,
     };
-    return { content: res.content, stopReason: res.stop_reason, usage, model: res.model, costUsd: runCostUsd(res.model, usage) };
+    return { content: res.content, stopReason: res.stop_reason, usage, model: res.model, costUsd: runCostUsd(res.model, usage, res.usage.cache_creation?.ephemeral_1h_input_tokens ?? 0) };
   }
 }
 

@@ -36,8 +36,11 @@ export interface TurnInput {
   knowledge?: { company: KnowledgeDoc[]; agent: KnowledgeDoc[] };
 /** Called with each finished message while the model is still writing the rest (at most the first three). Must not throw. */
   onPart?: (body: string) => Promise<void>;
+  /** Asked between two steps: what the customer wrote meanwhile (answered in this same reply), or "stop" when the reply is no longer wanted. */
+  onRound?: () => Promise<string[] | "stop">;
     extraUserInstruction?: string;
   maxToolRounds?: number;
+  shortRules?: boolean;
 }
 
 export interface TurnResult {
@@ -119,6 +122,7 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
     },
     transcript: i.transcript,
     extraUserInstruction: i.extraUserInstruction,
+    shortRules: i.shortRules,
     enquiry: latestEnquiry(i.transcript) ?? ((i.conversation.key_details as { enquiry?: EnquiryForm } | null)?.enquiry ?? null),
   });
 
@@ -181,7 +185,14 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
       }
       results.push({ type: "tool_result" as const, tool_use_id: u.id, content: JSON.stringify(out) });
     }
-    messages.push({ role: "user", content: results });
+    const news = i.onRound ? await i.onRound().catch(() => [] as string[]) : [];
+    if (news === "stop") { stopReason = "interrupted"; break; }
+    messages.push({ role: "user", content: news.length ? [...results, { type: "text" as const, text: news.join("\n") }] : results });
+    if (news.length) {
+      const { data: more } = await db().rpc("top_official_answers", { p_company: i.conversation.company_id, p_agent: i.agent.id, p_question: news.join(" "), p_limit: 3 });
+      const fresh = ((more ?? []) as typeof official).filter((o) => !official.some((x) => x.id === o.id));
+      messages.push({ role: "system", content: `The customer wrote the message above while you were working. Answer it together with what they asked before, in one reply.${fresh.length ? `\nOFFICIAL ANSWERS that may apply:\n${fresh.map((o) => `- Q: ${o.question}\n  A: ${o.answer}`).join("\n")}` : ""}` } as MessageParam);
+    }
   }
 
   if (!finalText.trim() && withTools.text.trim() && stopReason !== "refusal") {

@@ -263,6 +263,7 @@ export async function processConversation(conversationId: string, opts: RunOpts 
 async function runConversation(conversationId: string, opts: RunOpts): Promise<RunResult> {
   const depth = opts.depth ?? 0;
   const runStartedAt = new Date().toISOString();
+  let seenUntil = runStartedAt; // customer messages up to here are in this reply
   if (opts.lease) opts.lease.started = runStartedAt;
   const load = async () => (await db().from("conversations").select("*, contact:contacts(*), company:companies(id, settings, office_hours, timezone)").eq("id", conversationId).single()).data;
   let conv = await load();
@@ -357,16 +358,35 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
     const body = withoutHandoverTalk(raw);
     if (!body) return;
     if (repeatsEarlier(body, said)) return; // decided at the end: sent only if there is nothing else to say
-    const check = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: runStartedAt, p_agent: agent.id })).data as string;
+    const check = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: seenUntil, p_agent: agent.id })).data as string;
     if (check !== "ok") { early.stopped = check; return; }
     const r = await sendReply({ conversation_id: conv.id, kind: "text", body, sender_type: "ai", agent_id: agent.id, purpose: "reply" });
     if (!r.ok) early.stopped = `send_failed:${r.error}`;
     else if (r.message_id) early.ids.push(r.message_id);
   };
+  // The customer often adds a line while the reply is being worked out. It used to throw the work away and start again;
+  // plain text now joins the same reply. Anything else (a picture, a form, staff stepping in) stops the run right here.
+  const onRound = mode !== "auto" ? undefined : async (): Promise<string[] | "stop"> => {
+    if (early.stopped) return "stop";
+    const check = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: seenUntil, p_agent: agent.id })).data as string;
+    if (check === "ok") return [];
+    if (check === "newer_inbound") {
+      const { data: news } = await db().from("messages").select("type, body, meta, created_at").eq("conversation_id", conv.id).eq("direction", "in").gt("created_at", seenUntil).order("created_at");
+      const real = (news ?? []).filter((m) => !["reaction", "unsupported"].includes(m.type));
+      if (real.length && real.every((m) => m.type === "text" && m.body && !isAutoReply(m.body) && !parseEnquiryForm(m.body) && !(m.meta as { button_id?: string } | null)?.button_id)) {
+        seenUntil = real.at(-1)!.created_at;
+        if (opts.lease) opts.lease.started = seenUntil;
+        await db().from("conversations").update({ ai_pending_since: null }).eq("id", conv.id);
+        return real.map((m) => m.body as string);
+      }
+    }
+    early.stopped = check;
+    return "stop";
+  };
   const turn = await runAgentTurn({
     model, modelName: modelName(company.settings, "chat", agent.model_chat), tb, agent, conversation: conv, contact: conv.contact,
     transcript: await attachImages(await transcriptFor(conv.id, (conv.key_details as { enquiry_at?: string } | null)?.enquiry_at), conv.company_id), labels: (labelRows ?? []).map((l: any) => l.label.name), staffName: await staffNameFor(conv, agent),
-    onPart,
+    onPart, onRound, shortRules: !!company.settings?.short_rules,
   });
   const runId = await logRun(conv.company_id, conv.id, agent.id, mode === "auto" ? "reply" : "draft", turn, {
     mode, tool_calls: turn.effects.toolCalls, knowledge_versions: turn.knowledgeVersions, official_answer_id: turn.effects.officialAnswerId ?? null,
@@ -390,7 +410,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   }
   // Not a customer: mark the chat and say nothing. Never for a chat a person holds or one with a booking.
   const nc = turn.effects.notCustomer;
-  if (nc && mode === "auto" && conv.stage === "lead" && !conv.booking_ref && !early.ids.length && await notACustomer(conv, model, lately ?? [])) {
+  if (nc && !early.stopped && mode === "auto" && conv.stage === "lead" && !conv.booking_ref && !early.ids.length && await notACustomer(conv, model, lately ?? [])) {
     await db().rpc("set_not_customer", { p_conv: conv.id, p_type: nc.type, p_reason: nc.reason });
     return finish("none", `not_customer:${nc.type}`);
   }
@@ -427,7 +447,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   const rest = early.ids.length ? left.filter((p) => !repeatsEarlier(p, said)) : withoutRepeats(left, said);
   let sentCount = early.ids.length;
   for (const body of rest) {
-    const check = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: runStartedAt, p_agent: agent.id })).data as string;
+    const check = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: seenUntil, p_agent: agent.id })).data as string;
     if (check === "newer_inbound" && !sentCount && depth < 2) {
       await finish("rerun", check);
       return processConversation(conversationId, { depth: depth + 1, lease: opts.lease });
