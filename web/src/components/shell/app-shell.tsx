@@ -1,4 +1,5 @@
 "use client";
+import { live } from "@/lib/live";
 import { GlobalSearch } from "@/components/shell/global-search";
 import { StackTables } from "@/components/shell/stack-tables";
 import Link from "next/link";
@@ -41,16 +42,15 @@ function useBadges(me: Me) {
     // A busy inbox changes many times a second; count once things settle instead of on every change.
     let wait: ReturnType<typeof setTimeout> | null = null;
     const soon = () => { if (wait) clearTimeout(wait); wait = setTimeout(load, 1200); };
-    const ch = sb.channel("badges")
+    const stop = live(sb, "badges", { refresh: soon, everyMs: 120_000, listen: (ch) => ch
       .on("postgres_changes", { event: "*", schema: "public", table: "conversations" }, soon)
-      .on("postgres_changes", { event: "*", schema: "public", table: "payment_verifications" }, soon)
-      .subscribe();
+      .on("postgres_changes", { event: "*", schema: "public", table: "payment_verifications" }, soon) });
     // A Supabase call is only sent once it is awaited or given .then(); without it the staff member never showed as online.
     window.addEventListener("report-reviewed", soon);
     const touch = () => { sb.rpc("rpc_touch_presence").then(() => {}); };
     const t = setInterval(touch, 60_000);
     touch();
-    return () => { alive = false; window.removeEventListener("report-reviewed", soon); clearInterval(t); if (wait) clearTimeout(wait); sb.removeChannel(ch); };
+    return () => { alive = false; window.removeEventListener("report-reviewed", soon); clearInterval(t); if (wait) clearTimeout(wait); stop(); };
   }, [me.role]);
   return badges;
 }

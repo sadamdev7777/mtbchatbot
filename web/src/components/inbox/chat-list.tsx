@@ -1,4 +1,5 @@
 "use client";
+import { live } from "@/lib/live";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMe } from "@/components/shell/me-context";
 import { Avatar } from "@/components/ui/misc";
@@ -102,7 +103,8 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
       const number = digits.length >= 3 && /^[\d\s+\-]+$/.test(s) ? digits : s;
       q = q.or(`name.ilike.%${s}%,wa_id.ilike.%${number}%`, { referencedTable: "contacts" });
     }
-    const { data } = await q;
+    const { data, error } = await q;
+    if (error) return; // keep what is on screen; the next refresh tries again
     // A slower answer for a tab the person has already left must not overwrite the current one.
     if (mine !== seq.current) return;
     // Needs staff on top, the longest wait first; everything else by latest message.
@@ -120,21 +122,17 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
   }, [tab, f, me, key]);
 
   useEffect(() => { load(); }, [load]);
+  // One connection for as long as the list is open; changing the tab or a filter only changes what is loaded.
+  const loadRef = useRef(load);
+  useEffect(() => { loadRef.current = load; }, [load]);
   useEffect(() => {
-    const sb = supabaseBrowser();
-    const ch = sb.channel("inbox-list")
-      .on("postgres_changes", { event: "*", schema: "public", table: "conversations" }, () => {
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(load, 300);
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "conversation_labels" }, () => {
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(load, 300);
-      })
-      .subscribe();
+    const soon = () => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => loadRef.current(), 300); };
+    const stop = live(supabaseBrowser(), "inbox-list", { refresh: () => loadRef.current(), everyMs: 30_000, listen: (ch) => ch
+      .on("postgres_changes", { event: "*", schema: "public", table: "conversations" }, soon)
+      .on("postgres_changes", { event: "*", schema: "public", table: "conversation_labels" }, soon) });
     const t = setInterval(() => setNow(Date.now()), 30_000);
-    return () => { sb.removeChannel(ch); clearInterval(t); };
-  }, [load]);
+    return () => { stop(); clearInterval(t); };
+  }, []);
 
   const labelsById = useMemo(() => new Map(dir.labels.map((l) => [l.id, l])), [dir.labels]);
 

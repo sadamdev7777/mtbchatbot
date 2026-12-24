@@ -1,4 +1,5 @@
 "use client";
+import { live } from "@/lib/live";
 import { useCallback, useEffect, useState } from "react";
 import { ConfirmedPayments } from "./confirmed";
 import { useMe } from "@/components/shell/me-context";
@@ -48,8 +49,7 @@ export function PaymentsApp() {
   }, [sb]);
   useEffect(() => {
     load();
-    const ch = sb.channel("payments").on("postgres_changes", { event: "*", schema: "public", table: "payment_verifications" }, load).subscribe();
-    return () => { sb.removeChannel(ch); };
+    return live(sb, "payments", { refresh: load, listen: (ch) => ch.on("postgres_changes", { event: "*", schema: "public", table: "payment_verifications" }, load) });
   }, [load, sb]);
 
   async function decide(p: PV, decision: "verify" | "ask" | "reject") {
