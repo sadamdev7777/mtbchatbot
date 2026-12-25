@@ -77,7 +77,7 @@ export function MoreScreen() {
         ))}
       </Card>
 
-      {me.role === "owner" ? <Button variant="secondary" className="h-12 text-[15px]" onClick={() => switchDesign(!me.new_design)}>{me.new_design ? "Back to the old design" : "Try the new design"}</Button> : null}
+      <Button variant="secondary" className="h-12 text-[15px]" onClick={() => switchDesign(!me.new_design)}>{me.new_design ? "Switch to classic view" : "Switch to the new view"}</Button>
       <Card className="p-4 text-sm text-muted">
         <p className="font-semibold text-ink">On a computer</p>
         <p className="mt-1">{me.new_design ? "Making a broadcast, training an agent and importing contacts are done on a computer." : "The phone is for replying to customers. Open MTB Inbox on a computer for the dashboard, broadcasts, AI Team, the morning report and settings."}</p>

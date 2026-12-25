@@ -24,8 +24,8 @@ const SHORT: Record<string, string> = { inbox: "Chats", morning: "Report", payme
 export const MenuIcon = ({ k }: { k: string }) => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{ICON[k]}</svg>;
 
 /** New design: the main menu as a narrow strip of icons, which leaves more room for the chat. */
-export function NavRail({ me, items, active, badges, onOldDesign, onLogout }: {
-  me: Me; items: NavItem[]; active?: string; badges: Record<string, number>; onOldDesign?: () => void; onLogout: () => void;
+export function NavRail({ me, items, active, badges, onClassic, onLogout }: {
+  me: Me; items: NavItem[]; active?: string; badges: Record<string, number>; onClassic: () => void; onLogout: () => void;
 }) {
   const [open, setOpen] = useState<"" | "search" | "bell" | "me">("");
   const { rows, unread, markAll } = useNotifications();
@@ -63,7 +63,7 @@ export function NavRail({ me, items, active, badges, onOldDesign, onLogout }: {
       {open === "me" ? (
         <div className="fixed bottom-3 left-[84px] z-50 w-60 overflow-hidden rounded-xl border border-line bg-white text-sm text-ink shadow-2xl">
           <div className="border-b border-line px-4 py-3"><p className="font-bold">{me.display_name}</p><p className="text-[13px] text-muted">{ROLE_LABEL[me.role]}</p></div>
-          {onOldDesign ? <button type="button" onClick={onOldDesign} className="block min-h-11 w-full px-4 text-left hover:bg-panel">Back to the old design</button> : null}
+          <button type="button" onClick={onClassic} className="block min-h-11 w-full px-4 text-left hover:bg-panel">Switch to classic view</button>
           <button type="button" onClick={onLogout} className="block min-h-11 w-full px-4 text-left hover:bg-panel">Log out</button>
         </div>
       ) : null}
@@ -75,5 +75,6 @@ export function NavRail({ me, items, active, badges, onOldDesign, onLogout }: {
 export async function switchDesign(on: boolean) {
   const { supabaseBrowser } = await import("@/lib/supabase/client");
   const { error } = await supabaseBrowser().rpc("rpc_set_new_design", { p_on: on });
-  if (!error) window.location.reload();
+  if (error) return window.alert("The view could not be changed. Please try again.");
+  window.location.reload();
 }
