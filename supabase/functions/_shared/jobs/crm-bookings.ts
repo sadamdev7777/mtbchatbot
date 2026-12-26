@@ -66,7 +66,26 @@ export async function saveBooking(crm: TravelCrmBookings, companyId: string, con
     await db().from("conversations").update({ ...(stage ? { stage } : {}), ...(b.departure_date ? { trip_date: b.departure_date } : {}), booking_ref: conv?.booking_ref ?? b.code }).eq("id", conversationId);
     if (stage) await db().rpc("add_system_event", { p_conv: conversationId, p_body: `Stage changed to ${stage} from TravelCRM · ${b.code}`, p_meta: { kind: "stage", stage, source: "travelcrm" } });
   }
+  // Newly paid (not an old booking met for the first time): the after-deposit steps start.
+  if (paid && (old ? !PAID.includes(old.status) : (b.created_at ?? "") >= new Date(Date.now() - 3 * 86400_000).toISOString().slice(0, 10))) await startAfterDeposit(companyId, conversationId, b);
+  // Everything is paid: nothing is left to remind.
+  if (b.status === "full_payment") {
+    await db().from("followup_jobs").update({ status: "cancelled", result: "paid_in_full" }).eq("conversation_id", conversationId).eq("status", "pending").in("step_key", ["aftersales:d50_balance", "aftersales:d45_deadline"]);
+  }
   return true;
+}
+
+/** Thanks and passports now, the balance reminder 50 days before the trip, a staff alert at 45. Steps switched off in the schedule are left out. */
+async function startAfterDeposit(companyId: string, conversationId: string, b: FoundBooking): Promise<void> {
+  const { data: steps } = await db().from("aftersales_schedule").select("key, action, days_before_trip").eq("company_id", companyId).eq("enabled", true).is("agent_id", null).in("key", ["on_deposit", "d50_balance", "d45_deadline"]);
+  for (const s of steps ?? []) {
+    if (s.days_before_trip !== null && (b.status === "full_payment" || !b.departure_date)) continue;
+    const due = s.days_before_trip === null ? Date.now() : Date.parse(`${b.departure_date}T10:00:00+08:00`) - s.days_before_trip * 86400_000;
+    if (due < Date.now() - 86400_000) continue; // booked later than this step
+    const { error } = await db().from("followup_jobs").insert({ company_id: companyId, conversation_id: conversationId, kind: "aftersales", step_key: `aftersales:${s.key}`,
+      payload: { action: s.action, code: b.code }, due_at: new Date(due).toISOString() });
+    if (error && error.code !== "23505") throw new Error(error.message);
+  }
 }
 
 /** Looks up the phones that are due, then refreshes every booking that is not finished yet. */
