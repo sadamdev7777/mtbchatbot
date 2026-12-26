@@ -12,13 +12,21 @@ export interface BankEmailProvider {
   fetchSince(since: Date): Promise<RawBankEmail[]>;
 }
 
+/** imapflow only says "Command failed"; the mail server's own words tell what is wrong. */
+async function login(client: { connect(): Promise<void> }): Promise<void> {
+  try { await client.connect(); } catch (e) {
+    const x = e as Error & { authenticationFailed?: boolean; responseText?: string };
+    throw new Error(x.authenticationFailed ? `The mail server refused the email or password${x.responseText ? ` (${x.responseText})` : ""}` : x.responseText || x.message);
+  }
+}
+
 export class ImapBankProvider implements BankEmailProvider {
   readonly mode = "real" as const;
   constructor(private cfg: { host: string; port: number; email: string; password: string; senders: string[] }) {}
   async fetchSince(since: Date): Promise<RawBankEmail[]> {
     const { ImapFlow } = await import("imapflow");
     const client = new ImapFlow({ host: this.cfg.host, port: this.cfg.port, secure: this.cfg.port === 993, auth: { user: this.cfg.email, pass: this.cfg.password }, logger: false });
-    await client.connect();
+    await login(client);
     const out: RawBankEmail[] = [];
     const lock = await client.getMailboxLock("INBOX", { readOnly: true });
     try {
@@ -44,7 +52,7 @@ export class ImapBankProvider implements BankEmailProvider {
   async test(): Promise<string> {
     const { ImapFlow } = await import("imapflow");
     const client = new ImapFlow({ host: this.cfg.host, port: this.cfg.port, secure: this.cfg.port === 993, auth: { user: this.cfg.email, pass: this.cfg.password }, logger: false });
-    await client.connect();
+    await login(client);
     const status = await client.status("INBOX", { messages: true });
     await client.logout();
     return `Logged in; INBOX has ${status.messages} messages`;
@@ -101,7 +109,7 @@ export async function realBankFor(companyId: string): Promise<ImapBankProvider> 
   const i = await getIntegration(companyId, "bank_email");
   const pw = await getSecret(companyId, "bank_email", "app_password");
   if (!i.config.host || !i.config.email || !pw) throw new Error("IMAP host, email and app password are required");
-  return new ImapBankProvider({ host: i.config.host, port: Number(i.config.port ?? 993), email: i.config.email, password: pw,
+  return new ImapBankProvider({ host: i.config.host, port: Number(i.config.port ?? 993), email: String(i.config.email).trim().toLowerCase(), password: pw,
     senders: String(i.config.trusted_senders ?? "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean) });
 }
 
