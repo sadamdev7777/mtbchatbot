@@ -1,6 +1,6 @@
 // AI orchestration: debounce → route → decide mode → run agent → re-check → send / draft / discard.
 import { customerWritesEnglish } from "../core/lang.ts";
-import { isAutoReply, asksForHuman, effectiveMode, routeFirstMessage, type RoutingRule, temperatureFrom, type Temperature } from "../core/rules.ts";
+import { isAutoReply, asksForHuman, effectiveMode, routeFirstMessage, type RoutingRule, stageMode, temperatureFrom, type Temperature } from "../core/rules.ts";
 import { isWithinOfficeHours, type OfficeHours } from "../core/time.ts";
 import { db } from "../db.ts";
 import { type SendRequest, sendViaGateway } from "../functions.ts";
@@ -14,6 +14,7 @@ import { type ChatModel, jsonOf, modelFor, textOf } from "./model.ts";
 import { mergeReplies, type TranscriptMessage } from "./prompt.ts";
 import { attachImages } from "./images.ts";
 import { closedLine, closedSince, hideHandover, hoursToday, withoutHandoverTalk } from "../core/silent.ts";
+import { passportContext } from "../passports.ts";
 import { needsAnswer, repeatsEarlier, sameText, withoutRepeats } from "../core/quiet.ts";
 
 export const DEFAULT_MODELS = { router: "claude-haiku-5-5", chat: "claude-sonnet-5-5", night: "claude-opus-5-5", judge: "claude-haiku-5-5" };
@@ -391,7 +392,9 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
     early.stopped = check;
     return "stop";
   };
+  const passports = stageMode(conv.stage) === "after_sales" ? await passportContext(conv.id).catch((e) => { console.error("passports", (e as Error).message); return null; }) : null;
   const turn = await runAgentTurn({
+    passports,
     model, modelName: modelName(company.settings, "chat", agent.model_chat), tb, agent, conversation: conv, contact: conv.contact,
     transcript: await attachImages(await transcriptFor(conv.id, (conv.key_details as { enquiry_at?: string } | null)?.enquiry_at), conv.company_id), labels: (labelRows ?? []).map((l: any) => l.label.name), staffName: await staffNameFor(conv, agent),
     waitingStaff: mode === "auto" && conv.needs_staff ? conv.needs_staff_reason : null,
