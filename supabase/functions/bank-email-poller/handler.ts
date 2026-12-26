@@ -1,4 +1,4 @@
-// Payments: bank email polling every 5 minutes (IMAP read-only), receipt reading, verify/ask/reject.
+// Payments: bank inbox check (IMAP read-only, when a receipt comes in), receipt reading, verify/ask/reject.
 import { db } from "../_shared/db.ts";
 import { getCaller, handle, HttpError, json, requireRole } from "../_shared/http.ts";
 import { pollBankEmails, receiptFromMessage, rejectPayment, verifyPayment } from "../_shared/payments.ts";
