@@ -9,17 +9,19 @@ export function balanceDue(departure: string): string {
   d.setUTCDate(d.getUTCDate() - FULL_PAYMENT_DAYS);
   return d.toISOString().slice(0, 10);
 }
+const doc = (t: PaidTrip) => (t.abroad ? "passport" : "IC (bahagian depan)");
 const everyone = (pax: number | null) => (pax && pax > 1 ? `semua ${pax} peserta` : pax === 1 ? "cik" : "semua peserta");
 const rm = (n: number) => `RM${n.toLocaleString("en-MY")}`;
 
-/** Right after TravelCRM approves the payment. Passports are only needed abroad. */
+/** Right after TravelCRM approves the payment. Abroad every passport is needed, in Malaysia every IC. */
 export function paymentReceived(t: PaidTrip, today: string): string {
   const amount = t.paid ? ` ${rm(t.paid)}` : "";
   const due = balanceDue(t.departure);
   return [
     `Terima kasih cik, ${t.full ? "bayaran penuh" : "deposit"}${amount} untuk ${t.package} (${longDateMs(t.departure)}) dah kami terima 😊`,
     `Invois dan resit cik ada di sini:\n${invoiceUrl(t.code)}`,
-    t.abroad && t.passportsLeft !== 0 ? `Seterusnya, mohon hantar ${t.passportsLeft && t.pax && t.passportsLeft < t.pax ? `${t.passportsLeft} lagi salinan passport` : `salinan passport ${everyone(t.pax)}`} dalam chat ni ya. Pastikan passport sah sekurang-kurangnya 6 bulan dari tarikh pulang.` : "",
+    t.passportsLeft === 0 ? "" : `Seterusnya, mohon hantar ${t.passportsLeft && t.pax && t.passportsLeft < t.pax ? `${t.passportsLeft} lagi salinan ${doc(t)}` : `salinan ${doc(t)} ${everyone(t.pax)}`} dalam chat ni ya. ` +
+      (t.abroad ? "Pastikan passport sah sekurang-kurangnya 6 bulan dari tarikh pulang." : "Kami perlukan nama penuh dan no. IC untuk masukkan nama dalam tiket, supaya tak ada kesilapan."),
     !t.full && due >= today ? `Baki boleh dibayar sikit-sikit, asalkan selesai selewat-lewatnya ${longDateMs(due)}.` : "",
   ].filter(Boolean).join("\n\n");
 }
@@ -29,7 +31,7 @@ export function balanceReminder(t: PaidTrip): string {
   return [
     `Salam cik, peringatan mesra untuk trip ${t.package} pada ${longDateMs(t.departure)}.`,
     `Baki bayaran perlu dijelaskan selewat-lewatnya *${longDateMs(balanceDue(t.departure))}*. Jumlah baki boleh disemak di invois:\n${invoiceUrl(t.code)}`,
-    !t.abroad || t.passportsLeft === 0 ? "" : t.passportsLeft ? `Kami juga masih tunggu ${t.passportsLeft} lagi salinan passport. Boleh hantar sekali di sini ya.` : "Kalau ada salinan passport peserta yang belum dihantar, boleh hantar sekali di sini ya.",
+    t.passportsLeft === 0 ? "" : t.passportsLeft ? `Kami juga masih tunggu ${t.passportsLeft} lagi salinan ${doc(t)}. Boleh hantar sekali di sini ya.` : `Kalau ada salinan ${doc(t)} peserta yang belum dihantar, boleh hantar sekali di sini ya.`,
     "Dah bayar nanti, hantar resit dalam chat ni ya cik.",
   ].filter(Boolean).join("\n\n");
 }

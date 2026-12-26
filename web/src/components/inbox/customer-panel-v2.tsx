@@ -119,7 +119,7 @@ export function CustomerPanelV2({ conv, dir, labels }: { conv: Conversation; dir
             </>
           ) : trip.name ? <p className="text-xs text-muted">No date chosen yet.</p> : null}
           {conv.booking_ref ? <Row k="Booking" v={conv.booking_ref} /> : <button type="button" onClick={() => setLinking(true)} className="self-start text-[13px] font-semibold text-brand-darker underline underline-offset-2">Link a TravelCRM booking</button>}
-          {passports ? <Row k="Passports" v={passports} /> : null}
+          {passports ? <Row k={passports.name} v={passports.label} /> : null}
         </div>
       )}
 
