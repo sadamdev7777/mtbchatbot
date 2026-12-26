@@ -10,7 +10,7 @@ import { activeKnowledge, type AgentRow, runAgentTurn, type TurnResult } from ".
 import { activeLessons, normalizeLesson } from "./lessons.ts";
 import { modelFor } from "./model.ts";
 import { modelName } from "./orchestrator.ts";
-import type { KnowledgeDoc, TranscriptMessage } from "./prompt.ts";
+import { type KnowledgeDoc, mergeReplies, type TranscriptMessage } from "./prompt.ts";
 import { attachImages } from "./images.ts";
 
 export interface SandboxInput {
@@ -114,7 +114,7 @@ export async function sandboxTurn(companyId: string, input: SandboxInput): Promi
   });
   return {
     // As the customer would get them: "staff will reply" lines are never sent.
-    replies: turn.replies.map(withoutHandoverTalk).filter(Boolean),
+    replies: ((r: string[]) => company?.settings?.one_message === true ? mergeReplies(r) : r)(turn.replies.map(withoutHandoverTalk).filter(Boolean)),
     handover: turn.effects.handover ?? null,
     what_bot_saw: {
       knowledge: kind, knowledge_versions: turn.knowledgeVersions, official_answers: turn.officialAnswersShown, tools: turn.effects.toolCalls, stop_reason: turn.stopReason,

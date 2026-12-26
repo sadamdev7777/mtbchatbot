@@ -11,8 +11,8 @@ import { modelFor } from "../ai/model.ts";
 import { addClaudeSpend, capReached, modelName } from "../ai/orchestrator.ts";
 import { scheduleAftersales } from "../ai/lifecycle.ts";
 import { customerPackageName } from "../ai/tools.ts";
-import { BALANCE_TEMPLATE, balanceDue, balanceReminder, type PaidTrip, paymentReceived } from "../core/after-deposit.ts";
-import { invoiceUrl, longDateMs, mustPayInFull } from "../core/deposit.ts";
+import { BALANCE_TEMPLATE, balanceDue, balanceReminder, depositReminder, type PaidTrip, paymentReceived } from "../core/after-deposit.ts";
+import { depositDeadline, invoiceUrl, longDateMs, mustPayInFull } from "../core/deposit.ts";
 import { bookingsFor } from "./crm-bookings.ts";
 import type { FoundBooking } from "../providers/travelcrm-bookings.ts";
 
@@ -114,6 +114,7 @@ async function runPaidJob(job: any, conv: any, agent: any, now: Date): Promise<s
     return "waited";
   }
   if (!b?.departure_date) throw new Error("booking not found in TravelCRM");
+  if (String(job.payload.action).startsWith("deposit_")) return await runUnpaidJob(job, conv, agent, now, b);
   if (!["paid_deposit", "full_payment"].includes(b.status)) return done("cancelled", `booking_${b.status}`);
   const full = b.status === "full_payment", action = job.payload.action as string;
   if (full && action !== "thank_receipt_itinerary") return done("cancelled", "paid_in_full");
@@ -148,6 +149,32 @@ async function runPaidJob(job: any, conv: any, agent: any, now: Date): Promise<s
     r = await sendViaGateway({ conversation_id: conv.id, kind: "template", sender_type: "system", purpose: "aftersales", template: { name, params: params[name] } });
   }
   if (!r.data.ok) { await alert(`The message after payment could not be sent · ${b.code}`); return done("failed", String(r.data.message ?? r.data.error ?? "send failed").slice(0, 300), "skipped"); }
+  return done("done", "sent", "sent");
+}
+
+/** The hold is about to end, or has ended, and TravelCRM still shows nothing paid. */
+async function runUnpaidJob(job: any, conv: any, agent: any, now: Date, b: FoundBooking): Promise<string> {
+  const done = async (status: string, result: string, as = "cancelled") => { await finish(job.id, status, result); return as; };
+  if (!["lock_seat", "unpaid_deposit"].includes(b.status)) return done("cancelled", `booking_${b.status}`);
+  const alert = (reason: string) => db().rpc("set_needs_staff", { p_conv: conv.id, p_reason: reason });
+  if (job.payload.action === "deposit_late") { await alert(`Hold ended and no payment in TravelCRM · ${b.code}`); return done("done", "staff_alerted", "reminded"); }
+  // A picture or file from the customer after booking is most likely the receipt, still being checked.
+  const { count } = await db().from("messages").select("id", { count: "exact", head: true }).eq("conversation_id", conv.id).eq("direction", "in").in("type", ["image", "document"]).gte("created_at", `${job.payload.booked_on}T00:00:00+08:00`);
+  if (count) return done("cancelled", "receipt_may_be_in");
+  const q = conv.company?.settings?.quiet_hours as QuietHours | undefined;
+  if (isQuietHours(now, q, conv.company?.timezone)) {
+    await db().from("followup_jobs").update({ due_at: nextAllowedSendTime(now, q, conv.company?.timezone).toISOString() }).eq("id", job.id);
+    return "waited";
+  }
+  const today = new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 10), full = mustPayInFull(b.departure_date!, today);
+  const per = b.package_id && !full ? (await (await travelBoostFor(conv.company_id)).searchProducts({ product_ids: [String(b.package_id)], limit: 1 })).rows[0]?.deposit || 0 : 0;
+  const amount = per && b.pax ? per * b.pax : null;
+  if (!isWindowOpen(conv.last_inbound_at, now) && (full || !amount)) { await alert(`Remind the customer to pay before ${depositDeadline(job.payload.booked_on)} · ${b.code}`); return done("done", "staff_alerted", "reminded"); }
+  const r = isWindowOpen(conv.last_inbound_at, now)
+    ? await sendViaGateway({ conversation_id: conv.id, kind: "text", sender_type: agent && conv.holder_type !== "staff" ? "ai" : "system", agent_id: agent?.id ?? null, purpose: "aftersales",
+      body: depositReminder({ code: b.code, package: customerPackageName(b.package_name) || "trip cik", departure: b.departure_date!, bookedOn: job.payload.booked_on, amount, full }, conv.company?.settings?.bank_account ?? null) })
+    : await sendViaGateway({ conversation_id: conv.id, kind: "template", sender_type: "system", purpose: "aftersales", template: { name: "peringatan_deposit_v1", params: [conv.contact?.name ?? "Cik", amount!.toLocaleString("en-MY"), b.code, longDateMs(depositDeadline(job.payload.booked_on))] } });
+  if (!r.data.ok) { await alert(`The deposit reminder could not be sent · ${b.code}`); return done("failed", String(r.data.message ?? r.data.error ?? "send failed").slice(0, 300), "skipped"); }
   return done("done", "sent", "sent");
 }
 

@@ -1,5 +1,5 @@
 // From the deposit to the full payment: what the customer is told, in fixed words with TravelCRM's own figures.
-import { FULL_PAYMENT_DAYS, invoiceUrl, longDateMs } from "./deposit.ts";
+import { type BankAccount, depositDeadline, FULL_PAYMENT_DAYS, invoiceUrl, longDateMs } from "./deposit.ts";
 
 export const BALANCE_TEMPLATE = "peringatan_bayaran_penuh_v1";
 export interface PaidTrip { code: string; package: string; departure: string; pax: number | null; abroad: boolean; full: boolean; paid: number | null }
@@ -31,5 +31,21 @@ export function balanceReminder(t: PaidTrip): string {
     `Baki bayaran perlu dijelaskan selewat-lewatnya *${longDateMs(balanceDue(t.departure))}*. Jumlah baki boleh disemak di invois:\n${invoiceUrl(t.code)}`,
     t.abroad ? "Kalau ada salinan passport peserta yang belum dihantar, boleh hantar sekali di sini ya." : "",
     "Dah bayar nanti, hantar resit dalam chat ni ya cik.",
+  ].filter(Boolean).join("\n\n");
+}
+
+/** The two moments of an unpaid booking: a reminder the morning before the last day, and a staff alert the morning after it. */
+export function holdMoments(bookedOn: string): { remind: Date; late: Date } {
+  const last = Date.parse(`${depositDeadline(bookedOn)}T10:00:00+08:00`);
+  return { remind: new Date(last - 86400_000), late: new Date(last + 86400_000) };
+}
+
+/** Seats are held but nothing is paid yet. */
+export function depositReminder(t: { code: string; package: string; departure: string; bookedOn: string; amount: number | null; full: boolean }, bank: BankAccount | null): string {
+  return [
+    `Salam cik, peringatan mesra. ${t.full ? "Bayaran penuh" : `Deposit${t.amount ? ` ${rm(t.amount)}` : ""}`} untuk ${t.package} (${longDateMs(t.departure)}) belum kami terima. Seat cik di-hold sampai *${longDateMs(depositDeadline(t.bookedOn))}*.`,
+    `Invois: ${invoiceUrl(t.code)}`,
+    bank ? `${bank.bank}\n${bank.name}\n${bank.number}` : "",
+    "Kalau dah bayar, hantar resit dalam chat ni ya.",
   ].filter(Boolean).join("\n\n");
 }

@@ -23,7 +23,8 @@ export async function scheduleAftersales(conversationId: string) {
     .or(`agent_id.is.null,agent_id.eq.${conv.agent_id ?? "00000000-0000-0000-0000-000000000000"}`);
   // agent-specific rows override company defaults with the same key
   const byKey = new Map<string, any>();
-  for (const s of steps ?? []) if (!byKey.has(s.key) || s.agent_id) byKey.set(s.key, s);
+  // The steps up to the full payment follow TravelCRM (jobs/crm-bookings.ts); started here too, they would go out twice.
+  for (const s of steps ?? []) if (!["on_deposit", "d50_balance", "d45_deadline"].includes(s.key) && (!byKey.has(s.key) || s.agent_id)) byKey.set(s.key, s);
   let n = 0;
   for (const s of byKey.values()) {
     let due: Date;
