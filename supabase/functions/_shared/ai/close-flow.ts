@@ -76,7 +76,7 @@ export function openingText(o: Opening, agentName: string): string {
   const steps = o.steps.filter((x) => x.on);
   if (!o.on || !steps.length) return "";
   const lines = [
-    "OPENING FLOW (only when CONTEXT shows a WEBSITE ENQUIRY FORM): the form already tells you the package, the travellers and maybe the date, so do NOT start by asking month and pax. Work through these steps in order, starting with your first reply to the form. Skip any step this chat has already covered, and answer a direct question from the customer first if they ask one. Put steps together into at most 4 short messages per turn. The quoted wording is the owner's: keep its tone, and fill in the real name, package, pax and cik/puan/tuan from the form.",
+    "OPENING FLOW (only when CONTEXT shows a WEBSITE ENQUIRY FORM): the form already tells you the package, the travellers and maybe the date, so do NOT start by asking month and pax. Work through these steps in order, starting with your first reply to the form. Skip any step this chat has already covered, and answer a direct question from the customer first if they ask one. Put the steps of a turn together in ONE message with short paragraphs. The quoted wording is the owner's: keep its tone, and fill in the real name, package, pax and cik/puan/tuan from the form.",
   ];
   steps.forEach((x, n) => {
     const wording = x.text ? ` Owner's wording: "${x.text.replaceAll("{nama ejen}", agentName)}"` : "";

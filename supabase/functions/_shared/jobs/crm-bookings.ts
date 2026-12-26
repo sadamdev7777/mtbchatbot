@@ -1,6 +1,7 @@
 // Keeps each chat's TravelCRM booking up to date, so "confirmed deposit" means TravelCRM has the payment.
 import { db } from "../db.ts";
 import { getIntegration, getSecret } from "../integrations.ts";
+import { holdMoments } from "../core/after-deposit.ts";
 import { type FoundBooking, TravelCrmBookings } from "../providers/travelcrm-bookings.ts";
 
 /** Malaysian hours at which bookings are checked. Six runs of 45 phones, plus the bookings they find, stay under the 500 records a day the connector allows. */
@@ -65,6 +66,15 @@ export async function saveBooking(crm: TravelCrmBookings, companyId: string, con
     // Moving to a paid stage cancels the sales follow-ups (database trigger). No message goes to the customer.
     await db().from("conversations").update({ ...(stage ? { stage } : {}), ...(b.departure_date ? { trip_date: b.departure_date } : {}), booking_ref: conv?.booking_ref ?? b.code }).eq("id", conversationId);
     if (stage) await db().rpc("add_system_event", { p_conv: conversationId, p_body: `Stage changed to ${stage} from TravelCRM · ${b.code}`, p_meta: { kind: "stage", stage, source: "travelcrm" } });
+  }
+  // A new booking that is not paid: one reminder before the hold ends, and a staff alert when it has ended.
+  if (!old && ["lock_seat", "unpaid_deposit"].includes(b.status) && b.created_at) {
+    const at = holdMoments(b.created_at.slice(0, 10));
+    for (const [key, due] of [["deposit_reminder", at.remind], ["deposit_late", at.late]] as const) {
+      if (due.getTime() < Date.now()) continue;
+      const { error: e } = await db().from("followup_jobs").insert({ company_id: companyId, conversation_id: conversationId, kind: "aftersales", step_key: `aftersales:${key}`, payload: { action: key, code: b.code, booked_on: b.created_at.slice(0, 10) }, due_at: due.toISOString() });
+      if (e && e.code !== "23505") throw new Error(e.message);
+    }
   }
   // Newly paid (not an old booking met for the first time): the after-deposit steps start.
   if (paid && (old ? !PAID.includes(old.status) : (b.created_at ?? "") >= new Date(Date.now() - 3 * 86400_000).toISOString().slice(0, 10))) await startAfterDeposit(companyId, conversationId, b);

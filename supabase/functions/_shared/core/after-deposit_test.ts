@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "@std/assert";
-import { balanceDue, balanceReminder, type PaidTrip, paymentReceived } from "./after-deposit.ts";
+import { balanceDue, balanceReminder, depositReminder, holdMoments, type PaidTrip, paymentReceived } from "./after-deposit.ts";
 
 const T: PaidTrip = { code: "ABC123XY", package: "Yunnan", departure: "2027-05-19", pax: 3, abroad: true, full: false, paid: 1500 };
 
@@ -19,4 +19,14 @@ Deno.test("no passport for a trip in Malaysia, no balance once all is paid or it
 Deno.test("the reminder names the day and never an amount", () => {
   const m = balanceReminder(T);
   assert(m.includes("*Ahad, 4 April 2027*") && !/RM\s?\d/.test(m));
+});
+
+Deno.test("an unpaid booking is reminded the morning before the last day, and staff hear the morning after", () => {
+  // form on Saturday 26 Dec: held until Tuesday 29 Dec
+  const m = holdMoments("2026-12-26");
+  assertEquals([m.remind.toISOString(), m.late.toISOString()], ["2026-12-28T02:00:00.000Z", "2026-12-30T02:00:00.000Z"]);
+  const t = { code: "ABC123XY", package: "Yunnan", departure: "2027-05-19", bookedOn: "2026-12-26", amount: 1000, full: false };
+  const text = depositReminder(t, null);
+  assert(text.includes("Deposit RM1,000") && text.includes("*Selasa, 29 Disember 2026*") && !text.includes("Bank"));
+  assert(depositReminder({ ...t, full: true, amount: null }, { bank: "Bank X", name: "N", number: "1" }).includes("Bayaran penuh untuk Yunnan"));
 });

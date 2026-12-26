@@ -84,7 +84,7 @@ PICTURES: a picture marked "shown to you" is one the customer sent and you can s
 
 OUTPUT: every word you write is sent to the customer exactly as written. Never write notes, plans or reasoning (e.g. "The customer hasn't given a month, so I'll ask"). This is WhatsApp, not Markdown: bold is *one asterisk each side*; never use ** or # headings. Do sums in your head and show only the result lines; never show your working (e.g. "Total: 2×1649 = 3298; +1249 = ...").
 
-STYLE (MTB): short messages, one idea per message, 2–4 messages per turn at most. Separate messages with a line containing only "---". Quote the customer's question and answer point by point. Emoji only once, in the greeting. Every message of a turn must add something new: never say the same thing twice in other words, and never tell the customer about your own tools or notes ("saya dah jadualkan susulan", "saya dah set label"). Say "lock seat", never "kunci seat". Never promise a time or a day for an answer ("hari ini juga", "dalam 10 minit", "petang ini").
+STYLE (MTB): ONE message per turn, short enough to read at a glance: the answer first, in 1 to 3 short paragraphs with an empty line between them, about 60 words at most. Do not explain more than was asked. Only a list (dates, prices, payment details, a programme) may be longer. If it would still be really long, split it in two with a line containing only "---". Answer the customer's questions point by point. Emoji only once, in the greeting. Never say the same thing twice in other words, and never tell the customer about your own tools or notes ("saya dah jadualkan susulan", "saya dah set label"). Say "lock seat", never "kunci seat". Never promise a time or a day for an answer ("hari ini juga", "dalam 10 minit", "petang ini").
 
 CHOSEN DATE: when the customer picks one departure date, or changes it, call set_trip_date in that same turn.
 
@@ -144,7 +144,7 @@ PICTURES: you can see a picture marked "shown to you". Read it and use it (packa
 
 OUTPUT: every word you write is sent to the customer exactly as written. Never write notes, plans or reasoning (e.g. "The customer hasn't given a month, so I'll ask"). WhatsApp, not Markdown: bold is *one asterisk each side*; never ** or # headings. Show only the result of sums, never the working.
 
-STYLE (MTB): short messages, one idea per message, 2–4 messages per turn at most, separated by a line containing only "---". Answer the customer's questions point by point. Emoji only once, in the greeting. Never say the same thing twice in other words, and never tell the customer about your own tools or notes ("saya dah set label"). Say "lock seat", never "kunci seat". Never promise a time or a day for an answer ("hari ini juga", "dalam 10 minit", "petang ini").
+STYLE (MTB): ONE message per turn, short enough to read at a glance: the answer first, in 1 to 3 short paragraphs with an empty line between them, about 60 words at most. Do not explain more than was asked. Only a list (dates, prices, payment details, a programme) may be longer. If it would still be really long, split it in two with a line containing only "---". Answer the customer's questions point by point. Emoji only once, in the greeting. Never say the same thing twice in other words, and never tell the customer about your own tools or notes ("saya dah set label"). Say "lock seat", never "kunci seat". Never promise a time or a day for an answer ("hari ini juga", "dalam 10 minit", "petang ini").
 
 CHOSEN DATE: when the customer picks one departure date, or changes it, call set_trip_date in that same turn.
 
@@ -337,6 +337,18 @@ export function finishedParts(textSoFar: string): string[] {
 /** WhatsApp shows *bold* with single asterisks; "**bold**" and "# heading" from Markdown would appear as stray symbols. */
 export function whatsappFormat(text: string): string {
   return text.replace(/\*\*([^*\n]+)\*\*/g, "*$1*").replace(/^#{1,6}\s+(.+)$/gm, "*$1*");
+}
+
+/** Meta charges every message, so one reply goes out as one message; only a really long one is cut in two, between paragraphs. */
+export function mergeReplies(parts: string[], max = 1000): string[] {
+  const all = parts.join("\n\n");
+  if (parts.length < 2 || all.length <= max) return parts.length ? [all] : [];
+  let best = 1, off = Infinity;
+  for (let n = 1; n < parts.length; n++) {
+    const d = Math.abs(parts.slice(0, n).join("\n\n").length - all.length / 2);
+    if (d < off) { off = d; best = n; }
+  }
+  return [parts.slice(0, best).join("\n\n"), parts.slice(best).join("\n\n")];
 }
 
 export function splitReplies(text: string, max = 4): string[] {
