@@ -9,7 +9,7 @@ Deno.test("after a deposit: thanks, invoice, every passport, and the last day fo
   for (const x of ["deposit RM1,500", "order-invoice/ABC123XY", "salinan passport semua 3 peserta", "Ahad, 4 April 2027"]) assert(m.includes(x), x);
 });
 
-Deno.test("no passport for a trip in Malaysia, no balance once all is paid or its last day has passed", () => {
+Deno.test("the IC instead of the passport for a trip in Malaysia, no balance once all is paid or its last day has passed", () => {
   assert(!/passport/i.test(paymentReceived({ ...T, abroad: false }, "2026-12-28")));
   const full = paymentReceived({ ...T, full: true, paid: 13770 }, "2026-12-28");
   assert(full.includes("bayaran penuh RM13,770") && !full.includes("Baki"));

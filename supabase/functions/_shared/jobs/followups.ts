@@ -134,7 +134,7 @@ async function runPaidJob(job: any, conv: any, agent: any, now: Date): Promise<s
   const first = action === "thank_receipt_itinerary";
   const { data: list } = await db().from("crm_bookings").select("passports_done_at").eq("company_id", conv.company_id).eq("code", b.code).maybeSingle();
   const trip: PaidTrip = { code: b.code, package: customerPackageName(b.package_name) || "trip cik", departure: b.departure_date, pax: b.pax ?? null, abroad: b.destination !== "domestic", full, paid: received,
-    passportsLeft: passportsLeft(await passportCount(conv.id, b.pax ?? null, !!list?.passports_done_at)) };
+    passportsLeft: passportsLeft(await passportCount(conv.id, b.destination === "domestic" ? "ic" : "passport", b.pax ?? null, !!list?.passports_done_at)) };
   if (first && !full && mustPayInFull(b.departure_date, today)) await alert(`Only a deposit is paid and the trip on ${b.departure_date} is fewer than 45 days away · ${b.code}`);
   let r;
   if (isWindowOpen(conv.last_inbound_at, now)) {

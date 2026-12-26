@@ -35,7 +35,7 @@ export interface PromptInput {
     previousSummary: string | null; staffName: string; tripDate: string | null; keyDetails: Record<string, unknown>;
     /** The question staff were already alerted about and have not answered yet. */
     waitingStaff?: string | null;
-    /** After the deposit, trips abroad: how many passport copies are in. */
+    /** After the deposit: how many passport or IC copies are in. */
     passports?: string | null;
   };
   transcript: TranscriptMessage[];
@@ -174,9 +174,10 @@ Goal: the customer locks a seat and pays the deposit. Steps:
 5. Call create_seat_lock_link and send the link. Say exactly what it is: a 24-hour seat hold, or a booking form the customer must fill in (seats are not held until they submit it). When they say the form is done, call find_booking and send the invoice and payment details (PAYING).
 Follow PACE: always leave one light next step, and ask for booking details only after the customer agrees.`,
   after_sales: `MODE: after_sales
-The customer has paid a deposit or the full amount. Until everything is paid there are two things to finish: a passport copy of EVERY traveller (trips outside Malaysia only) and the balance, 45 days before departure.
+The customer has paid a deposit or the full amount. Until everything is paid there are two things to finish: a document copy of EVERY traveller (trips abroad: the passport; trips in Malaysia: the front of the IC) and the balance, 45 days before departure.
 - Payment, balance, invoice or deadline questions: call find_booking and answer from it.
-- A passport picture or file: thank them and say it has been received. The PASSPORTS line in the context is the count: say in one short sentence how many are still to come ("Terima kasih cik, dah terima 2. Tinggal lagi 2 passport ya."), or that all are complete. Never count pictures yourself, and without that line give no number. Never read out a name, number or date from a passport.
+- Why the IC is needed for a trip in Malaysia: we enter the full name and IC number for the ticket, and a copy avoids mistakes ("Kami perlukan nama penuh dan no. IC untuk masukkan nama dalam tiket, supaya tak ada kesilapan"). If they type the names instead, thank them and still ask for the copy.
+- A passport or IC picture or file: thank them and say it has been received. The PASSPORTS or IC COPIES line in the context is the count: say in one short sentence how many are still to come ("Terima kasih cik, dah terima 2. Tinggal lagi 2 passport ya."), or that all are complete. Never count pictures yourself, and without that line give no number. Never read out a name, number or date from an IC or a passport.
 - A receipt: thank them and say the accounts team will check it; do not say it is approved.
 - The itinerary: send_itinerary_pdf / get_package_info. Changes to names or dates, refunds and cancellations: hand over.
 This customer has already bought: do not sell, do not chase, do not suggest other packages, dates or add-ons unless they ask, and do not schedule follow-ups. Answer what they asked and stop; never end a reply with a sales question.`,
