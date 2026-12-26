@@ -3,20 +3,20 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Avatar, Badge, Card, CardHeader } from "@/components/ui/misc";
-import { type Passport, passportState } from "@/lib/passports";
+import { docName, type Passport, passportState } from "@/lib/passports";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { shortPackage } from "@/lib/trip";
 import { formatPhone } from "@/lib/types";
 import { fmtDate } from "@/lib/utils";
 
 interface Booking {
-  id: string; conversation_id: string; code: string; package: string | null; departure_date: string | null; pax: number | null; passports_done_at: string | null;
+  id: string; conversation_id: string; code: string; package: string | null; departure_date: string | null; abroad: boolean; pax: number | null; passports_done_at: string | null;
   conversation: { contact: { name: string | null; wa_id: string } | null } | null;
 }
-const SEL = "id, conversation_id, code, package, departure_date, pax, passports_done_at, conversation:conversations(contact:contacts(name, wa_id))";
+const SEL = "id, conversation_id, code, package, departure_date, abroad, pax, passports_done_at, conversation:conversations(contact:contacts(name, wa_id))";
 const today = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
 
-/** Paid trips abroad that have not left yet, and whose passport copies are still to come. Hidden while there is none. */
+/** Paid trips that have not left yet: passport copies for trips abroad, IC copies for trips in Malaysia. Hidden while there is none. */
 export function PassportList() {
   const [rows, setRows] = useState<Booking[]>([]);
   const [copies, setCopies] = useState<Passport[]>([]);
@@ -24,10 +24,10 @@ export function PassportList() {
   const [msg, setMsg] = useState("");
   const load = useCallback(async () => {
     const sb = supabaseBrowser();
-    const { data, error } = await sb.from("crm_bookings").select(SEL).eq("abroad", true).in("status", ["paid_deposit", "full_payment"]).gte("departure_date", today()).order("departure_date").limit(300);
-    if (error) { setMsg("The passport list could not be loaded. Open the page again."); return; }
+    const { data, error } = await sb.from("crm_bookings").select(SEL).not("abroad", "is", null).in("status", ["paid_deposit", "full_payment"]).gte("departure_date", today()).order("departure_date").limit(300);
+    if (error) { setMsg("The document list could not be loaded. Open the page again."); return; }
     const list = (data ?? []) as unknown as Booking[];
-    const { data: p } = list.length ? await sb.from("passports").select("id, conversation_id, name, expires_on, readable").in("conversation_id", list.map((r) => r.conversation_id)) : { data: [] };
+    const { data: p } = list.length ? await sb.from("passports").select("id, conversation_id, doc_type, name, expires_on, readable").in("conversation_id", list.map((r) => r.conversation_id)) : { data: [] };
     setRows(list);
     setCopies((p ?? []) as Passport[]);
   }, []);
@@ -46,7 +46,7 @@ export function PassportList() {
   const sorted = [...missing, ...all.filter((x) => x.s.left === 0)]; // nearest trip first within each
   return (
     <Card>
-      <CardHeader title="Passports" description={`${missing.length} still to collect · ${ready} complete. Paid trips abroad, nearest first.`} />
+      <CardHeader title="Passports and IC" description={`${missing.length} still to collect · ${ready} complete. Passport for trips abroad, IC for trips in Malaysia.`} />
       {msg ? <p role="alert" className="px-5 pt-3 text-sm text-danger">{msg}</p> : null}
       <ul className="divide-y divide-line">{sorted.map(({ b, list, s }) => {
         const c = b.conversation?.contact;
@@ -61,7 +61,7 @@ export function PassportList() {
                 <span className="block truncate text-[13px] text-muted">{[b.package ? shortPackage(b.package) || b.package : null, b.departure_date ? fmtDate(b.departure_date) : null].filter(Boolean).join(" · ")}</span>
               </span>
               <span className="flex shrink-0 flex-col items-end gap-1">
-                <Badge tone={s.left === 0 ? "success" : "warn"}>{s.label}</Badge>
+                <Badge tone={s.left === 0 ? "success" : "warn"}>{docName(b.abroad)} · {s.label}</Badge>
                 {s.early.length ? <Badge tone="danger">Expires early</Badge> : s.left ? <span className="text-xs text-muted">{s.left} to come</span> : null}
               </span>
             </button>
@@ -71,7 +71,7 @@ export function PassportList() {
                   <ul className="flex flex-col gap-1.5">{list.map((p) => (
                     <li key={p.id} className="flex flex-wrap justify-between gap-x-4">
                       <span className="font-medium">{p.readable ? p.name : "Picture not clear"}</span>
-                      <span className={s.early.includes(p) ? "font-semibold text-danger" : "text-muted"}>{!p.readable ? "ask for a clearer one" : p.expires_on ? `expires ${fmtDate(p.expires_on)}${s.early.includes(p) ? ", within 6 months of the trip" : ""}` : "expiry date not read"}</span>
+                      <span className={s.early.includes(p) ? "font-semibold text-danger" : "text-muted"}>{!p.readable ? "ask for a clearer one" : p.doc_type === "ic" ? "IC received" : p.expires_on ? `expires ${fmtDate(p.expires_on)}${s.early.includes(p) ? ", within 6 months of the trip" : ""}` : "expiry date not read"}</span>
                     </li>))}</ul>
                 ) : <p className="text-muted">No copy in this chat yet.</p>}
                 <div className="flex flex-wrap gap-2">
@@ -88,19 +88,19 @@ export function PassportList() {
   );
 }
 
-/** "Passports 2 of 4" in the chat's customer panel, for a coming trip abroad. */
-export function usePassports(conversationId: string): string | null {
-  const [text, setText] = useState<{ id: string; label: string } | null>(null);
+/** "Passport 2 of 4" (or "IC 1 of 2") in the chat's customer panel, for a coming paid trip. */
+export function usePassports(conversationId: string): { name: string; label: string } | null {
+  const [text, setText] = useState<{ id: string; name: string; label: string } | null>(null);
   useEffect(() => {
     let on = true;
     const sb = supabaseBrowser();
-    void sb.from("crm_bookings").select("pax, departure_date, passports_done_at").eq("conversation_id", conversationId).eq("abroad", true).in("status", ["paid_deposit", "full_payment"]).gte("departure_date", today()).order("departure_date").limit(1).then(async ({ data }) => {
+    void sb.from("crm_bookings").select("abroad, pax, departure_date, passports_done_at").eq("conversation_id", conversationId).not("abroad", "is", null).in("status", ["paid_deposit", "full_payment"]).gte("departure_date", today()).order("departure_date").limit(1).then(async ({ data }) => {
       const b = data?.[0];
       if (!b) return;
-      const { data: p } = await sb.from("passports").select("id, conversation_id, name, expires_on, readable").eq("conversation_id", conversationId);
-      if (on) setText({ id: conversationId, label: passportState((p ?? []) as Passport[], b).label });
+      const { data: p } = await sb.from("passports").select("id, conversation_id, doc_type, name, expires_on, readable").eq("conversation_id", conversationId);
+      if (on) setText({ id: conversationId, name: docName(b.abroad), label: passportState((p ?? []) as Passport[], b).label });
     });
     return () => { on = false; };
   }, [conversationId]);
-  return text?.id === conversationId ? text.label : null;
+  return text?.id === conversationId ? text : null;
 }

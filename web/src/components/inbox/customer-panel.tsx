@@ -134,7 +134,7 @@ export function CustomerPanel({ conv, dir, labels, stageEditable }: { conv: Conv
         <Row k="Destination" v={kd.destination ?? "–"} />
         <Row k="Pax" v={pax} />
         {conv.booking_ref ? <Row k="Booking" v={conv.booking_ref} /> : null}
-        {passports ? <Row k="Passports" v={passports} /> : null}
+        {passports ? <Row k={passports.name} v={passports.label} /> : null}
         {conv.referral?.headline ? <Row k="Ad" v={conv.referral.headline} /> : null}
       </div>
       <div className="flex flex-col gap-2 border-t border-line pt-3.5 text-[13px]">
