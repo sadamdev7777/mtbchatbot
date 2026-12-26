@@ -1,5 +1,5 @@
 // Payment verification (section 9): receipt reading, bank email parsing, auto-verify, verify/reject.
-import { autoVerify, type BankEmailFacts, type ReceiptFacts } from "./core/rules.ts";
+import { autoVerify, type BankEmailFacts, type ReceiptFacts, sameMoment } from "./core/rules.ts";
 import { mustPayInFull } from "./core/deposit.ts";
 import { receiptProblems, recheckDue } from "./core/receipt.ts";
 import { db } from "./db.ts";
@@ -50,21 +50,24 @@ export async function readReceipt(companyId: string, mediaPath: string, mime: st
     purpose: "receipt", model: modelName(co?.settings ?? {}, "chat"), maxTokens: 2000, effort: "medium",
     system: [{ type: "text", text: "You read Malaysian bank transfer receipts (DuitNow, IBG, JomPAY, online banking screenshots). Extract facts exactly as shown. Flag signs of editing: inconsistent fonts, misaligned or differently sized digits, amounts that don't match elsewhere on the receipt, missing transaction IDs. JSON only." }],
     messages: [{ role: "user", content: [block as never, { type: "text", text: `Customer caption: ${caption || "(none)"}` }] }],
-    jsonSchema: { type: "object", additionalProperties: false, required: ["is_receipt", "amount", "date", "reference", "sender", "bank", "recipient", "recipient_account", "edited_suspect", "edited_reasons", "opinion"], properties: {
-      is_receipt: { type: "boolean" }, amount: { type: ["number", "null"] }, date: { type: ["string", "null"], description: "YYYY-MM-DD" }, reference: { type: ["string", "null"] },
+    jsonSchema: { type: "object", additionalProperties: false, required: ["is_receipt", "amount", "date", "time", "reference", "sender", "bank", "recipient", "recipient_account", "edited_suspect", "edited_reasons", "opinion"], properties: {
+      is_receipt: { type: "boolean" }, amount: { type: ["number", "null"] }, date: { type: ["string", "null"], description: "YYYY-MM-DD" }, time: { type: ["string", "null"], description: "Time of the transfer as printed, 24-hour HH:MM or HH:MM:SS. null when not shown" }, reference: { type: ["string", "null"] },
       sender: { type: ["string", "null"] }, bank: { type: ["string", "null"] }, recipient: { type: ["string", "null"], description: "Who received the money" }, recipient_account: { type: ["string", "null"], description: "The receiving account number exactly as shown, also when partly hidden" }, edited_suspect: { type: "boolean" }, edited_reasons: { type: "array", items: { type: "string" } }, opinion: { type: "string" } } },
   });
   await addClaudeSpend(companyId, res.costUsd);
   await db().from("ai_runs").insert({ company_id: companyId, purpose: "receipt", model: res.model, input_tokens: res.usage.input, output_tokens: res.usage.output, cost: res.costUsd, decision: "none" });
   const j = jsonOf<any>(res.content) ?? {};
-  return { is_receipt: !!j.is_receipt, amount: j.amount ?? null, date: j.date ?? null, reference: j.reference ?? null, sender: j.sender ?? null, bank: j.bank ?? null, recipient: j.recipient ?? null, recipient_account: j.recipient_account ?? null,
+  return { is_receipt: !!j.is_receipt, amount: j.amount ?? null, date: j.date ?? null, time: /^\d{2}:\d{2}(:\d{2})?$/.test(j.time ?? "") ? j.time : null, reference: j.reference ?? null, sender: j.sender ?? null, bank: j.bank ?? null, recipient: j.recipient ?? null, recipient_account: j.recipient_account ?? null,
     editedSuspect: !!j.edited_suspect, edited_reasons: j.edited_reasons ?? [], opinion: j.opinion ?? "" };
 }
 
 /** Bank notification email → facts (Maybank/CIMB/RHB/Public Bank style alerts). */
 export function parseBankEmail(e: RawBankEmail): BankEmailFacts {
   const t = `${e.subject}\n${e.text}`;
-  const date = t.match(/(\d{4}-\d{2}-\d{2})/)?.[1] ?? (() => {
+  // Maybank: "You have received RM 570.00 in your account ***1234 on 26 Dec 2026 17:13:50."
+  const mb = t.match(/\bon (\d{1,2}) ([A-Za-z]{3})[a-z]* (\d{4}) (\d{2}:\d{2}:\d{2})/);
+  const month = mb ? "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(mb[2].toLowerCase()) / 3 + 1 : 0;
+  const date = mb && Number.isInteger(month) && month > 0 ? `${mb[3]}-${String(month).padStart(2, "0")}-${mb[1].padStart(2, "0")}` : t.match(/(\d{4}-\d{2}-\d{2})/)?.[1] ?? (() => {
     const m = t.match(/(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
     return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : e.received_at.slice(0, 10);
   })();
@@ -72,7 +75,7 @@ export function parseBankEmail(e: RawBankEmail): BankEmailFacts {
     amount: parseAmount(t), date,
     reference: t.match(/(?:reference|ref(?:erence)?\s*(?:no\.?)?|recipient reference|payment details|keterangan)\s*[:\-]\s*([^\n]+)/i)?.[1]?.trim() ?? null,
     senderName: t.match(/(?:from|sender|daripada|pengirim|payer)(?:\s*name)?\s*[:\-]\s*([^\n]+?)(?:\s{2,}|\n|$)/i)?.[1]?.trim() ?? null,
-    fromAddress: e.from,
+    fromAddress: e.from, time: mb?.[4] ?? null, accountTail: t.match(/account \*+(\d{3,})/i)?.[1] ?? null,
   };
 }
 
@@ -114,7 +117,7 @@ export async function receiptFromMessage(messageId: string): Promise<string | nu
     company_id: conv.company_id, conversation_id: conv.id, contact_id: conv.contact_id, message_id: m.id, booking_ref: ref,
     invoice_id: invoice?.id ?? booking?.invoice_id ?? null, invoice_amount: expected, lead_guest_name: booking?.lead_name ?? crm?.customer_name ?? null,
     receipt_media_path: m.media_path, receipt_amount: r.amount, receipt_date: r.date, receipt_reference: r.reference, receipt_sender: r.sender,
-    edited_suspect: r.editedSuspect, ai_opinion: r.opinion, match: { mismatches }, reason: mismatches.join(". ") || null,
+    edited_suspect: r.editedSuspect, ai_opinion: r.opinion, match: { mismatches, receipt_time: r.time ?? null }, reason: mismatches.join(". ") || null,
   }).select("id").single();
   if (error) throw new Error(error.message);
   await db().rpc("add_system_event", { p_conv: conv.id, p_body: `Receipt received · RM${r.amount ?? "?"}${mismatches.length ? ` · check: ${mismatches[0]}` : ""} · waiting for the bank check`, p_meta: { kind: "payment", verification_id: pv!.id } });
@@ -131,22 +134,33 @@ export async function receiptFromMessage(messageId: string): Promise<string | nu
 /** Match a pending verification with stored bank emails. Auto-verifies only when every rule holds. */
 export async function tryAutoVerify(verificationId: string): Promise<boolean> {
   const { data: pv } = await db().from("payment_verifications").select("*").eq("id", verificationId).single();
-  if (!pv || pv.status !== "pending" || pv.invoice_amount === null) return false;
+  if (!pv || pv.status !== "pending") return false;
+  // What must be in the bank is what the receipt says. Less than the deposit is already a problem, so it never gets here.
+  const due = pv.receipt_amount ?? pv.invoice_amount;
+  if (due === null) return false;
   // A receipt with a problem (used before, other account, no booking…) is always for a person.
   if ((pv.match as { mismatches?: string[] } | null)?.mismatches?.length) return false;
   const integ = await getIntegration(pv.company_id, "bank_email");
   const trusted = String(integ.config.trusted_senders ?? Deno.env.get("MOCK_TRUSTED_BANK_SENDER") ?? "alerts@maybank.com.my").split(",").map((s) => s.trim()).filter(Boolean);
   const { data: emails } = await db().from("bank_emails").select("*").eq("company_id", pv.company_id).is("matched_verification_id", null).order("received_at", { ascending: false }).limit(200);
-  const receipt: ReceiptFacts = { amount: pv.receipt_amount, date: pv.receipt_date, reference: pv.receipt_reference, sender: pv.receipt_sender, editedSuspect: pv.edited_suspect };
+  const receipt: ReceiptFacts = { amount: pv.receipt_amount, date: pv.receipt_date, reference: pv.receipt_reference, sender: pv.receipt_sender, editedSuspect: pv.edited_suspect, time: pv.match?.receipt_time ?? null };
+  const { data: co } = await db().from("companies").select("settings").eq("id", pv.company_id).single();
+  const account = String(co?.settings?.bank_account?.number ?? "").replace(/\D/g, "");
   let best: { email: any; result: ReturnType<typeof autoVerify> } | null = null;
   for (const e of emails ?? []) {
     const facts = e.parsed as BankEmailFacts;
-    if (facts.amount === null || Math.abs(facts.amount - Number(pv.invoice_amount)) > 0.005) continue;
-    const result = autoVerify({ amount: Number(pv.invoice_amount), bookingRef: pv.booking_ref ?? "", leadGuestName: pv.lead_guest_name }, receipt, facts, trusted);
+    if (facts.accountTail && account && !account.endsWith(facts.accountTail)) continue; // money into another account of the company
+    if (facts.amount === null || Math.abs(facts.amount - Number(due)) > 0.005) continue;
+    const result = autoVerify({ amount: Number(due), bookingRef: pv.booking_ref ?? "", leadGuestName: pv.lead_guest_name }, receipt, facts, trusted);
     if (!best || Object.values(result.checks).filter(Boolean).length > Object.values(best.result.checks).filter(Boolean).length) best = { email: e, result };
     if (result.ok) break;
   }
   if (!best) return false;
+  // Two transfers of the same amount in the same minutes: nobody can tell which one is this customer's.
+  if (best.result.ok && !best.email.parsed.reference && !best.email.parsed.senderName) {
+    const same = (emails ?? []).filter((e) => (e.parsed as BankEmailFacts).amount === best!.email.parsed.amount && sameMoment(receipt, e.parsed as BankEmailFacts));
+    if (same.length > 1) { best.result.ok = false; best.result.reasons.push(`${same.length} transfers of the same amount came in at that time`); }
+  }
   await db().from("payment_verifications").update({ bank_email: best.email.parsed, match: { ...pv.match, checks: best.result.checks, reasons: best.result.reasons },
     reason: best.result.ok ? null : best.result.reasons.join("; ") }).eq("id", pv.id);
   if (!best.result.ok) return false;
@@ -178,6 +192,11 @@ export async function verifyPayment(verificationId: string, memberId: string | n
   }
   await db().from("events").insert({ company_id: pv.company_id, actor_type: memberId ? "staff" : "ai", actor_member_id: memberId, action: status === "auto_verified" ? "payment_auto_verified" : "payment_verified",
     entity: "payment_verifications", entity_id: pv.id, after: { booking_ref: pv.booking_ref, amount, invoice_balance: invoice?.balance ?? null } });
+  // Nobody pressed a button, so tell the people who record it in TravelCRM.
+  if (status === "auto_verified" && !invoice) {
+    const { data: accounts } = await db().from("members").select("id").eq("company_id", pv.company_id).in("role", ["owner", "accounts"]).eq("status", "active");
+    for (const a of accounts ?? []) await db().rpc("notify_member", { p_member: a.id, p_event: "receipt_review", p_title: "Money is in the bank", p_body: `RM${amount.toLocaleString("en-MY")}${pv.booking_ref ? ` · ${pv.booking_ref}` : ""} · record it in TravelCRM`, p_link: "/payments" });
+  }
 }
 
 export async function rejectPayment(verificationId: string, memberId: string, decision: "rejected" | "asked_customer", note: string) {

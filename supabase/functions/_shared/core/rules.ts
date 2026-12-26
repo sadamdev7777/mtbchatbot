@@ -203,6 +203,7 @@ export interface ReceiptFacts {
   reference: string | null;
   sender: string | null;
   editedSuspect: boolean;
+  time?: string | null; // HH:MM or HH:MM:SS, Malaysian time as printed
 }
 export interface BankEmailFacts {
   amount: number | null;
@@ -210,6 +211,16 @@ export interface BankEmailFacts {
   reference: string | null;
   senderName: string | null;
   fromAddress: string;
+  time?: string | null; // HH:MM:SS, Malaysian time
+  accountTail?: string | null; // last digits of the account the money went into
+}
+/** Maybank's "You've received money" email names no sender and no reference: then the exact time of the transfer is the proof. */
+export const TIME_MATCH_MINUTES = 3;
+export function sameMoment(receipt: ReceiptFacts, email: BankEmailFacts): boolean {
+  if (!receipt.date || !receipt.time || !email.date || !email.time) return false;
+  const at = (d: string, t: string) => Date.parse(`${d}T${t.length === 5 ? `${t}:00` : t}Z`);
+  const diff = Math.abs(at(receipt.date, receipt.time) - at(email.date, email.time));
+  return diff <= TIME_MATCH_MINUTES * 60_000; // NaN is false
 }
 export interface AutoVerifyResult {
   ok: boolean;
@@ -240,8 +251,9 @@ export function autoVerify(
   const ref = (email.reference ?? "").toUpperCase().replace(/\s/g, "");
   const refOk = !!invoice.bookingRef && ref.includes(invoice.bookingRef.toUpperCase().replace(/\s/g, ""));
   const nameOk = !!invoice.leadGuestName && !!email.senderName && normName(email.senderName) === normName(invoice.leadGuestName);
-  const reference_or_name = refOk || nameOk;
-  if (!reference_or_name) reasons.push("Reference does not contain the booking number and sender name does not match the lead guest");
+  const anonymous = !email.reference && !email.senderName;
+  const reference_or_name = refOk || nameOk || (anonymous && sameMoment(receipt, email));
+  if (!reference_or_name) reasons.push(anonymous ? "The time on the receipt and in the bank email are not the same" : "Reference does not contain the booking number and sender name does not match the lead guest");
   const trusted_sender = trustedSenders.map((s) => s.toLowerCase().trim()).includes(email.fromAddress.toLowerCase().trim());
   if (!trusted_sender) reasons.push(`Email sender ${email.fromAddress} is not a trusted address`);
   const not_edited = !receipt.editedSuspect;
