@@ -95,7 +95,7 @@ export const INTEGRATIONS: IntegrationDef[] = [
       { name: "app_password", label: "App password", secret: true },
       { name: "trusted_senders", label: "Trusted sender addresses", placeholder: "alerts@maybank.com.my, cimbclicks@cimb.com", hint: "Comma separated. Only emails from these addresses can auto-verify." },
     ],
-    howTo: ["Use a mailbox that only receives bank notifications.", "Turn on IMAP and create an app password. Access is read-only."],
+    howTo: ["Use the mailbox that receives the bank notifications. Only emails from the trusted addresses are read, and only when a customer sends a receipt.", "Turn on IMAP and create an app password. Access is read-only."],
   },
   {
     key: "hrboost", name: "HRBoost", group: "optional", testable: true,

@@ -14,7 +14,7 @@ export interface BankEmailProvider {
 
 export class ImapBankProvider implements BankEmailProvider {
   readonly mode = "real" as const;
-  constructor(private cfg: { host: string; port: number; email: string; password: string }) {}
+  constructor(private cfg: { host: string; port: number; email: string; password: string; senders: string[] }) {}
   async fetchSince(since: Date): Promise<RawBankEmail[]> {
     const { ImapFlow } = await import("imapflow");
     const client = new ImapFlow({ host: this.cfg.host, port: this.cfg.port, secure: this.cfg.port === 993, auth: { user: this.cfg.email, pass: this.cfg.password }, logger: false });
@@ -22,7 +22,9 @@ export class ImapBankProvider implements BankEmailProvider {
     const out: RawBankEmail[] = [];
     const lock = await client.getMailboxLock("INBOX", { readOnly: true });
     try {
-      for await (const msg of client.fetch({ since }, { envelope: true, source: true, uid: true, internalDate: true })) {
+      // Only emails from the bank addresses are read: the inbox may hold other mail.
+      for (const sender of this.cfg.senders) for await (const msg of client.fetch({ since, from: sender }, { envelope: true, source: true, uid: true, internalDate: true })) {
+        if ((msg.envelope?.from?.[0]?.address ?? "").toLowerCase() !== sender) continue;
         const source = new TextDecoder().decode(msg.source as Uint8Array);
         out.push({
           raw_id: msg.envelope?.messageId ?? `uid-${msg.uid}`,
@@ -83,7 +85,8 @@ export async function realBankFor(companyId: string): Promise<ImapBankProvider> 
   const i = await getIntegration(companyId, "bank_email");
   const pw = await getSecret(companyId, "bank_email", "app_password");
   if (!i.config.host || !i.config.email || !pw) throw new Error("IMAP host, email and app password are required");
-  return new ImapBankProvider({ host: i.config.host, port: Number(i.config.port ?? 993), email: i.config.email, password: pw });
+  return new ImapBankProvider({ host: i.config.host, port: Number(i.config.port ?? 993), email: i.config.email, password: pw,
+    senders: String(i.config.trusted_senders ?? "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean) });
 }
 
 // ---------------------------------------------------------------------------

@@ -28,3 +28,9 @@ export function receiptProblems(r: ReceiptFactsRead, o: { expected: number | nul
   if (r.editedSuspect) out.push(`May be edited: ${(r.edited_reasons ?? []).join("; ") || "looks suspicious"}`);
   return out;
 }
+
+/** A bank email can arrive after the receipt: look again 5, 30 and 120 minutes later, then leave it to a person. */
+export const RECHECK_MINUTES = [5, 30, 120];
+export function recheckDue(receivedAt: string, now: Date): boolean {
+  return RECHECK_MINUTES.includes(Math.floor((now.getTime() - Date.parse(receivedAt)) / 60_000));
+}

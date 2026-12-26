@@ -150,7 +150,7 @@ See `.env.example` (web + functions, every variable explained). Integration cred
    select vault.create_secret('<the project anon key>', 'edge_anon_key'); -- passes the gateway's JWT check
    ```
 
-   Schedules (already created by the migration): followup-runner and the AI sweeper every minute, templates-sync every 15 minutes, bank-email-poller every 5 minutes, night-job hourly from 00:00 to 06:00 Malaysia time.
+   Schedules (already created by the migration): followup-runner and the AI sweeper every minute, templates-sync every 15 minutes, night-job hourly from 00:00 to 06:00 Malaysia time.
 5. Auth: in Authentication › URL configuration, set the Site URL to the Netlify URL and add `https://<site>/invite/accept` to the redirect URLs. Configure SMTP for Auth emails (invites).
 
 ### Netlify
