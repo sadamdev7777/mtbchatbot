@@ -1,6 +1,8 @@
 // Syncs template status from Meta (every 15 min via pg_cron), submits new templates, checks number quality.
 import { db } from "../_shared/db.ts";
 import { getCaller, handle, HttpError, json, requireRole } from "../_shared/http.ts";
+import { getIntegration, getSecret } from "../_shared/integrations.ts";
+import { META_GRAPH_VERSION } from "../_shared/env.ts";
 import { metaFor, type MetaTemplate } from "../_shared/providers/meta.ts";
 
 async function companyChannel(companyId: string) {
@@ -48,9 +50,31 @@ function rank(q: string): number {
   return ({ RED: 0, YELLOW: 1, GREEN: 2 } as Record<string, number>)[q] ?? 2;
 }
 
+/** What Meta charges for WhatsApp messages, per day, by kind of message and free or paid. Read-only. */
+async function bill(companyId: string, days: number) {
+  const channel = await companyChannel(companyId);
+  const token = await getSecret(companyId, "meta_whatsapp", "token");
+  if (!channel?.waba_id || !token) throw new HttpError(400, "no_channel", "Connect a WhatsApp number first");
+  const version = (await getIntegration(companyId, "meta_whatsapp")).config.graph_version || META_GRAPH_VERSION();
+  const end = Math.floor(Date.now() / 1000), start = end - days * 86400;
+  const read = async (fields: string) => {
+    const r = await fetch(`https://graph.facebook.com/${version}/${channel.waba_id}?fields=${encodeURIComponent(fields)}`, { headers: { authorization: `Bearer ${token}` } });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? j : { error: String(j?.error?.message ?? r.status).slice(0, 300) };
+  };
+  const account = await read("name,currency,timezone_id");
+  const pricing = await read(`pricing_analytics.start(${start}).end(${end}).granularity(DAILY).metric_types(["COST","VOLUME"]).dimensions(["PRICING_CATEGORY","PRICING_TYPE"])`);
+  return { currency: account.currency ?? null, name: account.name ?? null, account_error: account.error ?? null, error: pricing.error ?? null, points: pricing.pricing_analytics?.data?.flatMap((d: { data_points?: unknown[] }) => d.data_points ?? []) ?? [] };
+}
+
 export const handler = handle(async (req) => {
   const caller = await getCaller(req);
   const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
+  if (body.action === "bill") {
+    requireRole(caller, ["owner", "admin"]);
+    const companyId = caller.kind === "user" ? caller.me.company_id : String(body.company_id ?? "");
+    return json(await bill(companyId, Math.min(Math.max(Number(body.days) || 31, 1), 90)));
+  }
   if (body.action === "submit") {
     requireRole(caller, ["owner", "admin"]);
     const { data: t } = await db().from("templates").select("*").eq("id", body.template_id).maybeSingle();
