@@ -8,7 +8,7 @@ import { normalizeFlow } from "./close-flow.ts";
 import { activeLessons, type Lesson, lessonsText } from "./lessons.ts";
 import { type EnquiryForm, parseEnquiryForm } from "./enquiry-form.ts";
 import { buildPrompt, finishedParts, splitReplies, type KnowledgeDoc, type StageMode, type TranscriptMessage } from "./prompt.ts";
-import { type Effects, executeTool, newEffects, TOOL_DEFS } from "./tools.ts";
+import { type Effects, executeTool, newEffects, TOOL_DEFS, type ToolContext } from "./tools.ts";
 
 export interface AgentRow {
   id: string; company_id: string; name: string; persona: string; team_id: string | null; mode: string; status: string;
@@ -38,6 +38,8 @@ export interface TurnInput {
   onPart?: (body: string) => Promise<void>;
   /** A question staff were alerted about and have not answered. Not set for a draft: staff may want one about that very question. */
   waitingStaff?: string | null;
+  /** Sandbox only: the booking to pretend this customer has. */
+  bookingStub?: ToolContext["bookingStub"];
   /** Asked between two steps: what the customer wrote meanwhile (answered in this same reply), or "stop" when the reply is no longer wanted. */
   onRound?: () => Promise<string[] | "stop">;
     extraUserInstruction?: string;
@@ -137,7 +139,7 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
   let cost = 0, model = i.modelName, stopReason: string | null = null, finalText = "";
   const messages: MessageParam[] = [...prompt.messages];
   const ctx = {
-    companyId: i.conversation.company_id, conversation: i.conversation, contact: i.contact, tb: i.tb, effects,
+    companyId: i.conversation.company_id, conversation: i.conversation, contact: i.contact, tb: i.tb, bookingStub: i.bookingStub, effects,
     agent: { id: i.agent.id, name: i.agent.name, travelboost_product_ids: i.agent.travelboost_product_ids, destination: agentDestination(i.agent) },
   };
 

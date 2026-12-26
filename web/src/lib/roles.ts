@@ -70,6 +70,7 @@ export const SETTINGS_TABS = [
   { key: "labels", label: "Labels", href: "/settings/labels", roles: ["owner", "admin"] as Role[] },
   { key: "channel", label: "WhatsApp number", href: "/settings/channel", roles: ["owner", "admin"] as Role[] },
   { key: "integrations", label: "Integrations", href: "/settings/integrations", roles: ["owner", "admin"] as Role[] },
+  { key: "bank", label: "Bank account", href: "/settings/bank", roles: ["owner"] as Role[] },
   { key: "automation", label: "Automation", href: "/settings/automation", roles: ["owner", "admin"] as Role[] },
   { key: "notifications", label: "My notifications", href: "/settings/notifications", roles: ["owner", "admin", "team_lead", "staff", "accounts"] as Role[] },
 ];

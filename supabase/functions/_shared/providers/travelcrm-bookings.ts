@@ -5,7 +5,7 @@ export const BOOKINGS_URL = "https://mcp.travelcrm.co/mcp";
 
 export interface MatchedBooking { order_code: string; status: string; package?: string | null; departure_date?: string | null; created_at?: string | null }
 export interface PhoneMatch { phone_normalized: string; conversion_status: string; bookings?: MatchedBooking[] }
-export interface FoundBooking { id: number; code: string; status: string; customer_name?: string | null; group_id?: number | null; pax?: number | null; created_at?: string | null; package_name?: string | null; departure_date?: string | null }
+export interface FoundBooking { id: number; code: string; status: string; customer_name?: string | null; group_id?: number | null; pax?: number | null; created_at?: string | null; package_id?: number | null; package_name?: string | null; departure_date?: string | null }
 export interface BookingMoney { approved_payment_total?: number | null; discounts?: { total?: number | null } | null }
 
 /** Accepts the whole connector link TravelCRM's Copy button gives, or only the key. */

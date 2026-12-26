@@ -107,7 +107,7 @@ insert into public.knowledge_docs (company_id, scope, section, version, status, 
 '# Bayaran
 - Deposit dibayar selepas seat dikunci melalui pautan TravelBoost (pegangan 24 jam).
 - Staf akan hantar pautan bayaran atau maklumat akaun bank selepas seat dikunci.
-- Akaun bank: Muslimtravelbug Sdn Bhd, Maybank 5141 2345 6789.
+- Akaun bank: Muslimtravelbug Sdn Bhd, [nombor akaun belum diisi].
 - Pelanggan hantar resit dalam chat; pasukan akaun akan sahkan.
 - Baki perlu dijelaskan 45 hari sebelum tarikh trip.', now()),
 ('00000000-0000-0000-0000-000000000001','company','cancellation',1,'active','seed',
@@ -227,7 +227,7 @@ insert into public.templates (company_id, name, category, language, status, comp
 -- ---------------------------------------------------------------------------
 insert into public.quick_replies (company_id, shortcut, body) values
 ('00000000-0000-0000-0000-000000000001','salam','Waalaikumussalam cik. Terima kasih kerana menghubungi Muslimtravelbug. Boleh saya bantu?'),
-('00000000-0000-0000-0000-000000000001','bank','Akaun bank: Muslimtravelbug Sdn Bhd, Maybank 5141 2345 6789. Mohon hantar resit dalam chat ini ya cik.'),
+('00000000-0000-0000-0000-000000000001','bank','Akaun bank: Muslimtravelbug Sdn Bhd, [nombor akaun belum diisi]. Mohon hantar resit dalam chat ini ya cik.'),
 ('00000000-0000-0000-0000-000000000001','semak','Baik cik, saya semak dan maklumkan semula dalam 15 minit.');
 
 -- ---------------------------------------------------------------------------
