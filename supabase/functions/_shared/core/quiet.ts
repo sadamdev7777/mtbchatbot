@@ -65,6 +65,9 @@ export function needsAnswer(history: QuietMsg[]): boolean {
 const norm = (s: string) => words(s.replace(/^\*[^*\n]+\*\n/, "")).join(" ");
 const digits = (s: string) => new Set(s.match(/\d+/g) ?? []);
 
+/** The same words, whatever the punctuation, capitals or the name line above it. */
+export const sameText = (a: string, b: string): boolean => !!norm(a) && norm(a) === norm(b);
+
 /** Says nothing the customer has not just been told: same words, and no date, price or number that is new. */
 export function repeatsEarlier(body: string, earlier: string[]): boolean {
   const n = norm(body);
