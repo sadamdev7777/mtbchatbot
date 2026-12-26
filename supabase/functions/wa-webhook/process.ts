@@ -169,8 +169,8 @@ async function handleInbound(channel: any, m: any, profileName: string | null): 
     }
   }
 
-  // A receipt in a chat with a booking → payment verification (read in the background)
-  if (mapped.mediaId && conv.booking_ref && ["image", "document"].includes(mapped.type)) {
+  // It may be a receipt → payment verification (payments.ts decides whether a payment can be expected here)
+  if (mapped.mediaId && !conv.not_customer && ["image", "document"].includes(mapped.type)) {
     background(invokeFunction("bank-email-poller", { action: "receipt", message_id: msg.id }));
   }
 
