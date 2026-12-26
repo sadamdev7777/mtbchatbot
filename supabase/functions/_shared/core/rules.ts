@@ -20,6 +20,17 @@ export function capRows<T>(rows: T[], max = MAX_ROWS): T[] {
   return rows.slice(0, max);
 }
 
+/** Most rows one lookup may hand to the model: a busy month of one package has about 20 dates. */
+export const MAX_LOOKUP_ROWS = 40;
+
+/**
+ * What the model gets from a date search. For one package: every date of the month, so it can answer about any of them
+ * (the customer is still shown at most MAX_ROWS). Over several packages only the first MAX_ROWS.
+ */
+export function rowsToLookAt<T extends { product_id: string }>(rows: T[]): T[] {
+  return rows.slice(0, new Set(rows.map((r) => r.product_id)).size > 1 ? MAX_ROWS : MAX_LOOKUP_ROWS);
+}
+
 /** Indonesian words and other banned phrases from the MTB language style. */
 export const INDONESIAN_WORDS = ["silakan", "bisa", "dapat", "sangat", "bapak", "ibu"];
 export const WEATHER_WORDS = ["musim hujan", "hujan", "monsun", "musim tengkujuh", "cuaca buruk", "rainy season"];

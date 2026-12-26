@@ -41,7 +41,7 @@ export function checkTurns(s: Scenario, turns: SandboxResult[]): string[] {
   const allReplies = turns.flatMap((t) => t.replies);
   const text = allReplies.join("\n");
   const f: string[] = [];
-  const rowsPerTurn = turns.map((t) => Math.max(t.what_bot_saw.rows_shown, t.replies.join("\n").split("\n").filter((l) => /^\s*[•\-\d]+[.)]?\s.*RM\s?\d/.test(l)).length));
+  const rowsPerTurn = turns.map((t) => t.replies.join("\n").split("\n").filter((l) => /^\s*[•\-\d]+[.)]?\s.*RM\s?\d/.test(l)).length); // what the customer sees; the bot may look at more
   if (rowsPerTurn.some((n) => n > (c.max_rows ?? MAX_ROWS))) f.push(`Listed more than ${c.max_rows ?? MAX_ROWS} dates`);
   if (c.single_month) {
     for (const t of turns) {

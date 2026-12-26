@@ -233,7 +233,7 @@ export function TestBot() {
                 <dt className="text-muted">Knowledge</dt><dd>{saw.knowledge} · {Object.entries(saw.knowledge_versions).map(([k, v]) => `${k} v${v}`).join(", ")}</dd>
                 <dt className="text-muted">Official answers</dt><dd>{saw.official_answers.length ? saw.official_answers.join("; ") : "None matched"}</dd>
                 <dt className="text-muted">Tools called</dt><dd>{saw.tools.length ? saw.tools.map((t) => t.summary).join("; ") : "None"}</dd>
-                <dt className="text-muted">Dates shown</dt><dd>{saw.rows_shown} (max 8)</dd>
+                <dt className="text-muted">Dates looked up</dt><dd>{saw.rows_shown}</dd>
                 <dt className="text-muted">Reply time</dt><dd>{(saw.reply_ms / 1000).toFixed(1)} seconds</dd>
                 <dt className="text-muted">Handover</dt><dd>{chat.some((c) => c.role === "handover") ? "Yes" : "Not needed"}</dd>
                 <dt className="text-muted">Labels</dt><dd>{saw.labels.map((l) => l.name).join(", ") || "–"}</dd>

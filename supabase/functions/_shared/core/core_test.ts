@@ -1,6 +1,6 @@
 import { assert, assertEquals } from "@std/assert";
 import {
-  aiPrefix, asksForHuman, asksIfBot, autoVerify, capRows, decayTemperature, effectiveMode, findBannedWords, temperatureFrom, type CustomerSignals,
+  aiPrefix, asksForHuman, asksIfBot, autoVerify, capRows, rowsToLookAt, decayTemperature, effectiveMode, findBannedWords, temperatureFrom, type CustomerSignals,
   asksDataDeletion, followupVerdict, INDONESIAN_WORDS, isOptOut, normalizePhone, routeFirstMessage, runCostUsd, stageMode, withPrefix,
   type FollowupContext, type RoutingRule,
 } from "./rules.ts";
@@ -155,4 +155,11 @@ Deno.test("lead temperature rules", () => {
 Deno.test("data deletion requests", () => {
   for (const t of ["PADAM DATA", "padam data saya", "Delete my data", "hapus maklumat saya."]) assert(asksDataDeletion(t), t);
   for (const t of ["padam", "nak tanya pasal data plan", "tolong padam gambar tadi", null]) assert(!asksDataDeletion(t), String(t));
+});
+
+Deno.test("the bot sees every date of one package, but only 8 over several packages", () => {
+  const april = Array.from({ length: 19 }, () => ({ product_id: "289" }));
+  assertEquals(rowsToLookAt(april).length, 19);
+  assertEquals(rowsToLookAt([...april, { product_id: "272" }]).length, 8);
+  assertEquals(rowsToLookAt([]).length, 0);
 });
