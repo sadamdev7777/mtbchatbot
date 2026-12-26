@@ -13,8 +13,8 @@ import { cn, fmtDate, fmtTime, rm } from "@/lib/utils";
 interface PV {
   id: string; booking_ref: string | null; invoice_id: string | null; invoice_amount: number | null; lead_guest_name: string | null; receipt_media_path: string | null;
   receipt_amount: number | null; receipt_date: string | null; receipt_reference: string | null; receipt_sender: string | null; edited_suspect: boolean;
-  bank_email: { amount: number | null; date: string | null; reference: string | null; senderName: string | null; fromAddress: string } | null;
-  match: { checks?: Record<string, boolean>; reasons?: string[]; mismatches?: string[] }; ai_opinion: string | null; reason: string | null; status: string;
+  bank_email: { amount: number | null; date: string | null; reference: string | null; senderName: string | null; fromAddress: string; time?: string | null } | null;
+  match: { checks?: Record<string, boolean>; reasons?: string[]; mismatches?: string[]; receipt_time?: string | null }; ai_opinion: string | null; reason: string | null; status: string;
   created_at: string; verified_at: string | null; conversation_id: string | null; contact: { name: string | null; wa_id: string } | null;
 }
 
@@ -91,9 +91,9 @@ export function PaymentsApp() {
                       <thead className="text-xs text-muted"><tr><th className="px-3 py-1" /><th className="px-3 py-1">Expected</th><th className="px-3 py-1">Receipt</th><th className="px-3 py-1">Bank email</th></tr></thead>
                       <tbody className="divide-y divide-line">
                         <tr><td className="px-3 py-2 text-muted">Amount</td><td className="px-3 py-2">{rm(p.invoice_amount)}</td>{cell(amountOk, rm(p.receipt_amount))}{cell(p.bank_email ? c.amount : undefined, p.bank_email ? rm(p.bank_email.amount) : null)}</tr>
-                        <tr><td className="px-3 py-2 text-muted">Name</td><td className="px-3 py-2">{p.lead_guest_name ?? "–"}</td>{cell(undefined, p.receipt_sender)}{cell(p.bank_email ? c.reference_or_name : undefined, p.bank_email?.senderName)}</tr>
-                        <tr><td className="px-3 py-2 text-muted">Reference</td><td className="px-3 py-2">{p.booking_ref ?? "–"}</td>{cell(undefined, p.receipt_reference)}{cell(p.bank_email ? c.reference_or_name : undefined, p.bank_email?.reference)}</tr>
-                        <tr><td className="px-3 py-2 text-muted">Date</td><td className="px-3 py-2">–</td>{cell(undefined, p.receipt_date)}{cell(p.bank_email ? c.date : undefined, p.bank_email?.date)}</tr>
+                        <tr><td className="px-3 py-2 text-muted">Name</td><td className="px-3 py-2">{p.lead_guest_name ?? "–"}</td>{cell(undefined, p.receipt_sender)}{cell(p.bank_email?.senderName ? c.reference_or_name : undefined, p.bank_email?.senderName)}</tr>
+                        <tr><td className="px-3 py-2 text-muted">Reference</td><td className="px-3 py-2">{p.booking_ref ?? "–"}</td>{cell(undefined, p.receipt_reference)}{cell(p.bank_email?.reference ? c.reference_or_name : undefined, p.bank_email?.reference)}</tr>
+                        <tr><td className="px-3 py-2 text-muted">Date</td><td className="px-3 py-2">–</td>{cell(undefined, [p.receipt_date, p.match?.receipt_time].filter(Boolean).join(" ") || null)}{cell(p.bank_email ? c.date && (!p.bank_email.time || c.reference_or_name) : undefined, p.bank_email ? [p.bank_email.date, p.bank_email.time].filter(Boolean).join(" ") : null)}</tr>
                         {p.bank_email ? <tr><td className="px-3 py-2 text-muted">Sender</td><td /><td />{cell(c.trusted_sender, p.bank_email.fromAddress)}</tr> : null}
                       </tbody>
                     </table>
