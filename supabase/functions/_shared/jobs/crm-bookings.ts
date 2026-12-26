@@ -32,6 +32,19 @@ export async function bookingsFor(companyId: string): Promise<TravelCrmBookings 
   return link ? new TravelCrmBookings(link) : null;
 }
 
+/** This phone's booking right now, saved to the chat. The regular check runs six times a day; a receipt cannot wait for it. */
+export async function bookingNow(companyId: string, conversationId: string, phone: string): Promise<FoundBooking | null> {
+  const crm = await bookingsFor(companyId);
+  if (!crm) return null;
+  const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10), from = new Date(Date.now() - 60 * 86400_000).toISOString().slice(0, 10);
+  const mine = (await crm.match([{ phone, lead_date: from }])).flatMap((r) => r.bookings ?? []).filter((x) => !x.departure_date || x.departure_date >= today)
+    .sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""));
+  const pick = mine.find((x) => ["lock_seat", "unpaid_deposit"].includes(x.status)) ?? mine.find((x) => PAID.includes(x.status));
+  const b = pick ? await crm.byCode(pick.order_code) : null;
+  if (b) await saveBooking(crm, companyId, conversationId, b);
+  return b;
+}
+
 async function adultPrice(groupId: number | null | undefined): Promise<number | null> {
   if (!groupId) return null;
   const { data } = await db().from("provider_cache").select("data").like("key", "%/api/products").limit(1).maybeSingle();

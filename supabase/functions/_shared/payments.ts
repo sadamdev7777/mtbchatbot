@@ -1,6 +1,9 @@
 // Payment verification (section 9): receipt reading, bank email parsing, auto-verify, verify/reject.
 import { autoVerify, type BankEmailFacts, type ReceiptFacts } from "./core/rules.ts";
+import { mustPayInFull } from "./core/deposit.ts";
+import { receiptProblems } from "./core/receipt.ts";
 import { db } from "./db.ts";
+import { bookingNow } from "./jobs/crm-bookings.ts";
 import { sendViaGateway } from "./functions.ts";
 import { getIntegration } from "./integrations.ts";
 import { onPaymentRecorded } from "./ai/lifecycle.ts";
@@ -15,7 +18,7 @@ const b64 = (bytes: Uint8Array) => {
   return btoa(s);
 };
 
-export interface ReceiptRead extends ReceiptFacts { is_receipt: boolean; bank: string | null; edited_reasons: string[]; opinion: string }
+export interface ReceiptRead extends ReceiptFacts { is_receipt: boolean; bank: string | null; recipient?: string | null; recipient_account?: string | null; edited_reasons: string[]; opinion: string }
 
 /** Parse "RM 1,200.50" / "MYR600" style amounts. */
 export function parseAmount(text: string): number | null {
@@ -47,14 +50,14 @@ export async function readReceipt(companyId: string, mediaPath: string, mime: st
     purpose: "receipt", model: modelName(co?.settings ?? {}, "chat"), maxTokens: 2000, effort: "medium",
     system: [{ type: "text", text: "You read Malaysian bank transfer receipts (DuitNow, IBG, JomPAY, online banking screenshots). Extract facts exactly as shown. Flag signs of editing: inconsistent fonts, misaligned or differently sized digits, amounts that don't match elsewhere on the receipt, missing transaction IDs. JSON only." }],
     messages: [{ role: "user", content: [block as never, { type: "text", text: `Customer caption: ${caption || "(none)"}` }] }],
-    jsonSchema: { type: "object", additionalProperties: false, required: ["is_receipt", "amount", "date", "reference", "sender", "bank", "edited_suspect", "edited_reasons", "opinion"], properties: {
+    jsonSchema: { type: "object", additionalProperties: false, required: ["is_receipt", "amount", "date", "reference", "sender", "bank", "recipient", "recipient_account", "edited_suspect", "edited_reasons", "opinion"], properties: {
       is_receipt: { type: "boolean" }, amount: { type: ["number", "null"] }, date: { type: ["string", "null"], description: "YYYY-MM-DD" }, reference: { type: ["string", "null"] },
-      sender: { type: ["string", "null"] }, bank: { type: ["string", "null"] }, edited_suspect: { type: "boolean" }, edited_reasons: { type: "array", items: { type: "string" } }, opinion: { type: "string" } } },
+      sender: { type: ["string", "null"] }, bank: { type: ["string", "null"] }, recipient: { type: ["string", "null"], description: "Who received the money" }, recipient_account: { type: ["string", "null"], description: "The receiving account number exactly as shown, also when partly hidden" }, edited_suspect: { type: "boolean" }, edited_reasons: { type: "array", items: { type: "string" } }, opinion: { type: "string" } } },
   });
   await addClaudeSpend(companyId, res.costUsd);
   await db().from("ai_runs").insert({ company_id: companyId, purpose: "receipt", model: res.model, input_tokens: res.usage.input, output_tokens: res.usage.output, cost: res.costUsd, decision: "none" });
   const j = jsonOf<any>(res.content) ?? {};
-  return { is_receipt: !!j.is_receipt, amount: j.amount ?? null, date: j.date ?? null, reference: j.reference ?? null, sender: j.sender ?? null, bank: j.bank ?? null,
+  return { is_receipt: !!j.is_receipt, amount: j.amount ?? null, date: j.date ?? null, reference: j.reference ?? null, sender: j.sender ?? null, bank: j.bank ?? null, recipient: j.recipient ?? null, recipient_account: j.recipient_account ?? null,
     editedSuspect: !!j.edited_suspect, edited_reasons: j.edited_reasons ?? [], opinion: j.opinion ?? "" };
 }
 
@@ -73,32 +76,52 @@ export function parseBankEmail(e: RawBankEmail): BankEmailFacts {
   };
 }
 
-/** A customer sent an image/PDF in a chat that has a booking → read it and open a verification. */
+/** A customer sent an image/PDF where a payment can be expected → read it and open a verification for the accounts team. */
 export async function receiptFromMessage(messageId: string): Promise<string | null> {
   const { data: m } = await db().from("messages").select("id, company_id, conversation_id, media_path, media_mime, body").eq("id", messageId).single();
   if (!m?.media_path) return null;
-  const { data: conv } = await db().from("conversations").select("id, company_id, contact_id, booking_ref, stage, holder_member_id").eq("id", m.conversation_id).single();
-  if (!conv?.booking_ref || !["booking", "deposit", "full_payment"].includes(conv.stage)) return null;
+  const { data: conv } = await db().from("conversations").select("id, company_id, contact_id, booking_ref, stage, not_customer, contact:contacts(wa_id, name)").eq("id", m.conversation_id).single();
+  if (!conv || conv.not_customer) return null;
+  const { data: seen } = await db().from("payment_verifications").select("id").eq("message_id", m.id).limit(1);
+  if (seen?.length) return null;
+  if (!conv.booking_ref) {
+    // No booking known yet: only read pictures after the customer got a booking form or an invoice.
+    const { count } = await db().from("messages").select("id", { count: "exact", head: true }).eq("conversation_id", conv.id).eq("direction", "out").eq("is_internal_note", false)
+      .like("body", "%app.travelcrm.co/%").gte("created_at", new Date(Date.now() - 21 * 86400_000).toISOString());
+    if (!count) return null;
+  }
   const tb = await travelBoostFor(conv.company_id);
-  const booking = await tb.getBooking(conv.booking_ref).catch(() => null);
+  const booking = conv.booking_ref ? await tb.getBooking(conv.booking_ref).catch(() => null) : null;
   const invoice = booking ? await tb.getInvoice(booking.invoice_id).catch(() => null) : null;
-  const expected = invoice ? (invoice.paid < invoice.deposit_amount ? invoice.deposit_amount - invoice.paid : invoice.balance) : null;
+  let expected = invoice ? (invoice.paid < invoice.deposit_amount ? invoice.deposit_amount - invoice.paid : invoice.balance) : null;
   const r = await readReceipt(conv.company_id, m.media_path, m.media_mime ?? "image/jpeg", m.body ?? "", expected);
   if (!r.is_receipt) return null;
-  const mismatches: string[] = [];
-  if (expected !== null && r.amount !== null && Math.abs(r.amount - expected) > 0.005) mismatches.push(`Receipt RM${r.amount} vs expected RM${expected}`);
-  if (r.editedSuspect) mismatches.push(`Receipt may be edited: ${r.edited_reasons.join("; ") || "suspicious"}`);
-  const { data: pv } = await db().from("payment_verifications").insert({
-    company_id: conv.company_id, conversation_id: conv.id, contact_id: conv.contact_id, message_id: m.id, booking_ref: conv.booking_ref,
-    invoice_id: invoice?.id ?? booking?.invoice_id ?? null, invoice_amount: expected, lead_guest_name: booking?.lead_name ?? null,
+  const contact = conv.contact as unknown as { wa_id: string; name: string | null } | null;
+  const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+  const crm = !booking && contact ? await bookingNow(conv.company_id, conv.id, contact.wa_id).catch((e) => { console.error("receipt booking", (e as Error).message); return null; }) : null;
+  if (crm && ["lock_seat", "unpaid_deposit"].includes(crm.status) && crm.departure_date && !mustPayInFull(crm.departure_date, today) && crm.package_id && crm.pax) {
+    const per = (await tb.searchProducts({ product_ids: [String(crm.package_id)], limit: 1 })).rows[0]?.deposit;
+    if (per) expected = per * crm.pax;
+  }
+  const ref = crm?.code ?? conv.booking_ref ?? null;
+  const [{ data: earlier }, { data: co }] = await Promise.all([
+    db().from("payment_verifications").select("booking_ref, receipt_amount, receipt_date, receipt_reference, receipt_sender").eq("company_id", conv.company_id).neq("status", "asked_customer").order("created_at", { ascending: false }).limit(2000),
+    db().from("companies").select("settings").eq("id", conv.company_id).single(),
+  ]);
+  const mismatches = receiptProblems(r, { expected, account: co?.settings?.bank_account?.number ?? null, bookedOn: crm?.created_at?.slice(0, 10) ?? null, today, earlier: earlier ?? [] });
+  if (!ref) mismatches.push("No booking found for this phone number");
+  const { data: pv, error } = await db().from("payment_verifications").insert({
+    company_id: conv.company_id, conversation_id: conv.id, contact_id: conv.contact_id, message_id: m.id, booking_ref: ref,
+    invoice_id: invoice?.id ?? booking?.invoice_id ?? null, invoice_amount: expected, lead_guest_name: booking?.lead_name ?? crm?.customer_name ?? null,
     receipt_media_path: m.media_path, receipt_amount: r.amount, receipt_date: r.date, receipt_reference: r.reference, receipt_sender: r.sender,
-    edited_suspect: r.editedSuspect, ai_opinion: r.opinion, match: { mismatches }, reason: mismatches.join("; ") || "Waiting for the bank email",
+    edited_suspect: r.editedSuspect, ai_opinion: r.opinion, match: { mismatches }, reason: mismatches.join(". ") || null,
   }).select("id").single();
-  await db().rpc("add_system_event", { p_conv: conv.id, p_body: `Receipt received · RM${r.amount ?? "?"} · waiting for verification`, p_meta: { kind: "payment", verification_id: pv!.id } });
+  if (error) throw new Error(error.message);
+  await db().rpc("add_system_event", { p_conv: conv.id, p_body: `Receipt received · RM${r.amount ?? "?"}${mismatches.length ? ` · check: ${mismatches[0]}` : ""} · waiting for the bank check`, p_meta: { kind: "payment", verification_id: pv!.id } });
   const ok = await tryAutoVerify(pv!.id);
   if (!ok) {
     const { data: accounts } = await db().from("members").select("id").eq("company_id", conv.company_id).in("role", ["owner", "accounts"]).eq("status", "active");
-    for (const a of accounts ?? []) await db().rpc("notify_member", { p_member: a.id, p_event: "receipt_review", p_title: "A receipt needs review", p_body: `${conv.booking_ref} · RM${r.amount ?? "?"}`, p_link: "/payments" });
+    for (const a of accounts ?? []) await db().rpc("notify_member", { p_member: a.id, p_event: "receipt_review", p_title: mismatches.length ? "A receipt has a problem" : "A receipt to check", p_body: `${contact?.name ?? ref ?? "Customer"} · RM${r.amount ?? "?"}${mismatches.length ? ` · ${mismatches[0]}` : ""}`, p_link: "/payments" });
   }
   return pv!.id;
 }
@@ -137,7 +160,11 @@ export async function verifyPayment(verificationId: string, memberId: string | n
   const invoice = pv.invoice_id ? await tb.recordPayment(pv.invoice_id, { amount, paid_at: new Date().toISOString(), reference: pv.receipt_reference ?? pv.id, method: "bank_transfer" }) : null;
   await db().from("payment_verifications").update({ status, verified_by: memberId, verified_at: new Date().toISOString() }).eq("id", pv.id);
   const booking = pv.booking_ref ? await tb.getBooking(pv.booking_ref) : null;
-  if (pv.conversation_id) {
+  // TravelCRM keeps the payments: staff record it there, and the customer is thanked once TravelCRM approves it
+  // (jobs/crm-bookings.ts). Saying "paid" here would call every deposit a full payment.
+  if (pv.conversation_id && !invoice) {
+    await db().rpc("add_system_event", { p_conv: pv.conversation_id, p_body: `RM${amount.toLocaleString("en-MY")} is in the bank · record it in TravelCRM${pv.booking_ref ? ` for ${pv.booking_ref}` : ""}`, p_meta: { kind: "payment", verification_id: pv.id } });
+  } else if (pv.conversation_id) {
     await onPaymentRecorded(pv.conversation_id, { bookingId: pv.booking_ref, paid: invoice?.paid ?? amount, balance: invoice?.balance ?? 0, amount, startDate: booking?.start_date ?? null });
     const due = invoice?.due_date ? new Date(invoice.due_date).toLocaleDateString("ms-MY", { day: "numeric", month: "long", year: "numeric" }) : null;
     const body = `Terima kasih cik. Bayaran RM${amount.toLocaleString("en-MY", { minimumFractionDigits: 2 })} untuk tempahan ${pv.booking_ref} telah disahkan pada ${new Date().toLocaleDateString("ms-MY", { day: "numeric", month: "long", year: "numeric" })}.` +
@@ -155,8 +182,8 @@ export async function rejectPayment(verificationId: string, memberId: string, de
   await db().from("payment_verifications").update({ status: decision, verified_by: memberId, verified_at: new Date().toISOString(), reason: note || pv.reason }).eq("id", pv.id);
   if (pv.conversation_id) {
     const body = decision === "asked_customer"
-      ? `Terima kasih cik. Untuk sahkan bayaran ${pv.booking_ref}, boleh cik hantar semula resit yang jelas${note ? ` (${note})` : ""}? Pastikan jumlah, tarikh dan nombor rujukan kelihatan.`
-      : `Maaf cik, kami belum dapat mengesahkan resit untuk tempahan ${pv.booking_ref}${note ? `: ${note}` : ""}. Staf kami akan menghubungi cik.`;
+      ? `Terima kasih cik. Untuk sahkan bayaran${pv.booking_ref ? ` ${pv.booking_ref}` : ""}, boleh cik hantar semula resit yang jelas${note ? ` (${note})` : ""}? Pastikan jumlah, tarikh dan nombor rujukan kelihatan.`
+      : `Maaf cik, kami belum dapat mengesahkan resit ini${note ? `: ${note}` : ""}. Staf kami akan menghubungi cik.`;
     await sendViaGateway({ conversation_id: pv.conversation_id, kind: "text", sender_type: "system", purpose: "system", body });
     if (decision === "rejected") await db().rpc("set_needs_staff", { p_conv: pv.conversation_id, p_reason: `Receipt rejected by accounts: ${note || "see payment verification"}` });
   }
