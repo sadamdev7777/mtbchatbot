@@ -36,6 +36,8 @@ export interface TurnInput {
   knowledge?: { company: KnowledgeDoc[]; agent: KnowledgeDoc[] };
 /** Called with each finished message while the model is still writing the rest (at most the first three). Must not throw. */
   onPart?: (body: string) => Promise<void>;
+  /** A question staff were alerted about and have not answered. Not set for a draft: staff may want one about that very question. */
+  waitingStaff?: string | null;
   /** Asked between two steps: what the customer wrote meanwhile (answered in this same reply), or "stop" when the reply is no longer wanted. */
   onRound?: () => Promise<string[] | "stop">;
     extraUserInstruction?: string;
@@ -119,6 +121,7 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
       customerName: i.contact.name, customerPhone: i.contact.wa_id, stage: i.conversation.stage, labels: i.labels,
       booking: i.conversation.booking_ref, previousSummary: i.conversation.ai_summary, staffName: i.staffName,
       tripDate: i.conversation.trip_date, keyDetails: i.conversation.key_details ?? {},
+      waitingStaff: i.waitingStaff ?? null,
     },
     transcript: i.transcript,
     extraUserInstruction: i.extraUserInstruction,

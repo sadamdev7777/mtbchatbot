@@ -76,7 +76,8 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "handover_to_staff", strict: true,
     description: "Hand the chat to a human, silently (rule 9 says when).",
-    input_schema: { type: "object", additionalProperties: false, required: ["reason", "summary", "team", "suggested_reply"], properties: {
+    input_schema: { type: "object", additionalProperties: false, required: ["reason", "summary", "team", "suggested_reply", "person_only"], properties: {
+      person_only: { type: "boolean", description: "true when only a person may go on with this chat: the customer asked for a human, complains, is upset, or has a payment or refund problem. false when you only lack one answer: you then go on helping with everything else while staff find it" },
       reason: { type: "string", description: "What staff see in the alert, under 120 characters: the customer's open question in their own words first, then why you cannot answer. Example: \"Ada promo untuk 10 orang? - group price not in knowledge\"" },
       summary: { type: "string", description: "2–3 sentence summary of the chat for staff, in English" },
       team: nullable("string", "Staff team that should take it, by name from STAFF TEAMS in the context; null for your own team"),
@@ -160,7 +161,7 @@ export const TOOL_DEFS: ToolDef[] = [
 ];
 
 export interface Effects {
-  handover?: { reason: string; summary: string; team?: string | null; suggested_reply?: string | null };
+  handover?: { reason: string; summary: string; team?: string | null; suggested_reply?: string | null; person_only?: boolean };
   /** Not a customer (supplier, advertiser, job seeker): the bot stays out of this chat from now on. */
   notCustomer?: { type: "supplier" | "partner" | "other"; reason: string };
   /** Pass the chat to another assistant (it answers instead of this one). */
@@ -411,7 +412,7 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       summary = `transfer_to_agent · ${input.reason}`;
       break;
     case "handover_to_staff":
-      e.handover = { reason: String(input.reason), summary: String(input.summary), team: input.team ? String(input.team) : null, suggested_reply: input.suggested_reply ? String(input.suggested_reply) : null };
+      e.handover = { reason: String(input.reason), summary: String(input.summary), team: input.team ? String(input.team) : null, suggested_reply: input.suggested_reply ? String(input.suggested_reply) : null, person_only: input.person_only !== false };
       out = { ok: true, note: "Staff have been alerted. Do not mention it to the customer. If you have already answered what you can, or can answer nothing, write nothing more." };
       summary = `handover_to_staff · ${input.reason}`;
       break;

@@ -98,6 +98,8 @@ async function runJob(job: any, now: Date): Promise<string> {
   // Sales follow-ups and seat/date alerts are for leads only. A customer who has paid is never chased.
   if (!isAfter && ["deposit", "full_payment", "trip_done"].includes(conv.stage)) { await finish(job.id, "cancelled", "customer_paid"); return "cancelled"; }
   if (conv.not_customer) { await finish(job.id, "cancelled", "not_customer"); return "cancelled"; }
+  // Their question is still unanswered: no sales nudge until staff have replied.
+  if (!isAfter && conv.needs_staff) { await finish(job.id, "cancelled", "waiting_for_staff"); return "cancelled"; }
   // Staff closed the chat: it is finished, so nobody is chased.
   if (!isAfter && conv.status === "closed") { await finish(job.id, "cancelled", "chat_closed"); return "cancelled"; }
   const step = job.step ?? {};
