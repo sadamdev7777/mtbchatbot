@@ -97,6 +97,12 @@ export async function runFollowups(now = new Date()): Promise<Record<string, num
   return out;
 }
 
+/** The template after a payment: it asks for the documents while some are missing, otherwise it only confirms. null: none is approved. */
+export function paidTemplate(first: boolean, trip: Pick<PaidTrip, "abroad" | "passportsLeft">, approved: string[]): string | null {
+  const wanted = !first ? [BALANCE_TEMPLATE] : trip.passportsLeft === 0 ? ["pengesahan_tempahan_v1"] : trip.abroad ? ["minta_passport_v1"] : ["minta_ic_v1", "pengesahan_tempahan_v1"];
+  return wanted.find((n) => approved.includes(n)) ?? null;
+}
+
 /**
  * After the deposit. The words are fixed and TravelCRM is asked again first, so a customer who has paid is never reminded.
  * These go out while staff hold the chat too: they are about the booking, not a conversation.
@@ -141,14 +147,14 @@ async function runPaidJob(job: any, conv: any, agent: any, now: Date): Promise<s
     r = await sendViaGateway({ conversation_id: conv.id, kind: "text", sender_type: agent && conv.holder_type !== "staff" ? "ai" : "system", agent_id: agent?.id ?? null, purpose: "aftersales", body: first ? paymentReceived(trip, today) : balanceReminder(trip) });
   } else {
     // Outside WhatsApp's 24 hours only an approved template may go out.
-    const name = first ? (trip.abroad ? "minta_passport_v1" : "pengesahan_tempahan_v1") : BALANCE_TEMPLATE;
-    const { data: tpl } = await db().from("templates").select("status").eq("company_id", conv.company_id).eq("name", name).maybeSingle();
-    if (tpl?.status !== "APPROVED") {
-      await alert(first ? `Payment received · ${b.code}: thank the customer and ask for the passports` : `Remind the customer of the balance before ${balanceDue(b.departure_date)} · ${b.code}`);
+    const { data: ok } = await db().from("templates").select("name").eq("company_id", conv.company_id).eq("status", "APPROVED");
+    const name = paidTemplate(first, trip, (ok ?? []).map((t) => t.name));
+    if (!name) {
+      await alert(first ? `Payment received · ${b.code}: thank the customer and ask for the ${trip.abroad ? "passports" : "IC copies"}` : `Remind the customer of the balance before ${balanceDue(b.departure_date)} · ${b.code}`);
       return done("done", "staff_alerted", "reminded");
     }
     const who = conv.contact?.name ?? "Cik", date = longDateMs(b.departure_date);
-    const params: Record<string, string[]> = { minta_passport_v1: [who, trip.package, date], pengesahan_tempahan_v1: [who, String(trip.paid ?? ""), b.code, trip.package, date],
+    const params: Record<string, string[]> = { minta_passport_v1: [who, trip.package, date], minta_ic_v1: [who, trip.package, date], pengesahan_tempahan_v1: [who, String(trip.paid ?? ""), b.code, trip.package, date],
       [BALANCE_TEMPLATE]: [who, trip.package, date, longDateMs(balanceDue(b.departure_date)), invoiceUrl(b.code)] };
     r = await sendViaGateway({ conversation_id: conv.id, kind: "template", sender_type: "system", purpose: "aftersales", template: { name, params: params[name] } });
   }
