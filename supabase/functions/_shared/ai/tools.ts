@@ -1,6 +1,6 @@
 // Claude tool schemas (section 7.4) and their executor. Side effects (handover, labels, follow-ups)
 // are collected as "effects" and only applied when the reply is committed (rule 4).
-import { capRows, MAX_ROWS, normalizePhone } from "../core/rules.ts";
+import { MAX_LOOKUP_ROWS, MAX_ROWS, normalizePhone, rowsToLookAt } from "../core/rules.ts";
 import { dayMonthMs, monthLabelMs } from "../core/nlp.ts";
 import { tourName } from "../providers/travelcrm.ts";
 import { adultsTotal, amountOff, offer, type PromoUntil } from "../core/discount.ts";
@@ -27,7 +27,7 @@ export function packagePrices(rows: { product_id: string; product_name: string; 
 export const TOOL_DEFS: ToolDef[] = [
   {
     name: "search_products", strict: true,
-    description: "Live departure dates, prices and seats from the booking system. Each row is one date of one tour (named in `tour`), already the best group for this customer. The ONLY source for dates, prices and seat counts. Returns at most 8 dates: dates with available >= pax first, then the nearest alternatives. `available` means seats still free. Search one month at a time. Prices and `deposit` are per person; price_single_room is one person alone in a room; null means the table has no such price.",
+    description: "Live departure dates, prices and seats from the booking system. Each row is one date of one tour (named in `tour`), already the best group for this customer. The ONLY source for dates, prices and seat counts. For one package it returns every date of the month that has seats (show the customer at most 8); over several packages only the first 8. Dates with available >= pax come first. `available` means seats still free. Search one month at a time. Prices and `deposit` are per person; price_single_room is one person alone in a room; null means the table has no such price.",
     input_schema: { type: "object", additionalProperties: false, required: ["destination", "month", "pax", "airline", "product_id"], properties: {
       product_id: nullable("string", "ID of a DIFFERENT package (from list_packages) when the customer asks about a package that is not yours; null for your own package"),
       destination: { type: "string", description: "Destination or package keyword, e.g. 'Kundasang'" },
@@ -294,19 +294,23 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       const pax = Math.max(1, Number(input.pax ?? 1));
       // Another package of ours, asked about in passing: looked up by its own ID instead of this agent's packages.
       const otherId = input.product_id && !ctx.agent.travelboost_product_ids.includes(String(input.product_id)) ? String(input.product_id) : null;
-      const r = await ctx.tb.searchProducts({ destination: otherId ? "" : input.destination || ctx.agent.destination, product_ids: otherId ? [otherId] : ctx.agent.travelboost_product_ids, month: input.month, pax, airline: input.airline || undefined });
+      const r = await ctx.tb.searchProducts({ destination: otherId ? "" : input.destination || ctx.agent.destination, product_ids: otherId ? [otherId] : ctx.agent.travelboost_product_ids, month: input.month, pax, airline: input.airline || undefined, limit: MAX_LOOKUP_ROWS + 1 });
       const until = await promoUntil(ctx.companyId);
       const party = (e.keyDetails.travellers ?? ctx.conversation.key_details?.travellers) as Travellers | undefined;
-      const rows = capRows(r.rows, MAX_ROWS).map((x) => ({
+      const seen = rowsToLookAt(r.rows), severalPackages = new Set(r.rows.map((x) => x.product_id)).size > 1;
+      const rows = seen.map((x) => ({
         group_id: x.group_id, product_id: x.product_id, package: customerPackageName(x.product_name), start_date: x.start_date, end_date: x.end_date,
         ...offer(x, until), price_child_with_bed: x.price_child, price_child_no_bed: x.price_child_no_bed ?? null, price_single_room: x.price_single ? x.price_single - amountOff(x, until) : null,
         price_infant: x.price_infant, available: x.available, deposit: x.deposit || null, tour: tourName(x.destination), airline: x.airline ?? null,
       })).map((x) => { const total = totalFor(party, x); return total === null ? x : { ...x, total_for_travellers: total }; });
-      out = { month: input.month, pax, total_dates_in_month: r.total, exact_matches: r.exactMatches, ...discountNote(rows), ...(party && rows.some((x) => "total_for_travellers" in x) ? { total_note: `total_for_travellers is for ${travellersLabel(party)}` } : {}), rows };
+      out = { month: input.month, pax, total_dates_in_month: r.total, exact_matches: r.exactMatches,
+        ...(r.rows.length > rows.length ? { not_all_shown: severalPackages ? "These dates are from several packages and more exist. Before you say a date does not exist, search again with the product_id of the package the customer means." : "More dates exist than these." }
+          : rows.length > MAX_ROWS ? { listing_note: `All ${rows.length} dates of this month are in rows. If the customer named a date, answer about that date. When you list dates, show at most ${MAX_ROWS} that suit them and say the month has other dates too.` } : {}),
+        ...discountNote(rows), ...(party && rows.some((x) => "total_for_travellers" in x) ? { total_note: `total_for_travellers is for ${travellersLabel(party)}` } : {}), rows };
       summary = `search_products · ${input.destination || ctx.agent.destination} · ${input.month ? monthLabelMs(input.month) : "any"} · ${rows.length} results`;
       e.seatData = { checked_at: new Date().toISOString(), summary: rows.slice(0, 3).map((x) => `${dayMonthMs(x.start_date)}: ${x.available} seats`).join(", "), rows };
       e.keyDetails = { ...e.keyDetails, month: input.month, pax, ...(otherId ? {} : { destination: ctx.agent.destination }),
-        asked_group_ids: [...new Set([...((e.keyDetails.asked_group_ids as string[] | undefined) ?? []), ...rows.map((x) => x.group_id)])],
+        asked_group_ids: [...new Set([...((e.keyDetails.asked_group_ids as string[] | undefined) ?? []), ...rows.slice(0, MAX_ROWS).map((x) => x.group_id)])],
         product_ids: [...new Set([...((e.keyDetails.product_ids as string[] | undefined) ?? []), ...rows.map((x) => x.product_id)])] };
       // The package this chat is about, by name (the general assistant has no package of its own).
       if (rows.length && rows.every((x) => x.product_id === rows[0].product_id) && (!otherId || !ctx.agent.travelboost_product_ids.length)) e.keyDetails.package = rows[0].package;
