@@ -11,7 +11,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn, fmtDate, fmtTime, rm } from "@/lib/utils";
 
 interface PV {
-  id: string; booking_ref: string | null; invoice_amount: number | null; lead_guest_name: string | null; receipt_media_path: string | null;
+  id: string; booking_ref: string | null; invoice_id: string | null; invoice_amount: number | null; lead_guest_name: string | null; receipt_media_path: string | null;
   receipt_amount: number | null; receipt_date: string | null; receipt_reference: string | null; receipt_sender: string | null; edited_suspect: boolean;
   bank_email: { amount: number | null; date: string | null; reference: string | null; senderName: string | null; fromAddress: string } | null;
   match: { checks?: Record<string, boolean>; reasons?: string[]; mismatches?: string[] }; ai_opinion: string | null; reason: string | null; status: string;
@@ -57,7 +57,7 @@ export function PaymentsApp() {
     setMsg("");
     try {
       await callFunction("bank-email-poller", { action: "decide", verification_id: p.id, decision, note: notes[p.id] ?? "" });
-      setMsg(decision === "verify" ? `Verified ${p.booking_ref}. The customer got an official receipt.` : decision === "ask" ? "Asked the customer for a clearer receipt." : "Rejected; the chat is flagged for staff.");
+      setMsg(decision === "verify" ? (p.invoice_id ? `Verified ${p.booking_ref}. The customer got an official receipt.` : `Marked as received. Now record it in TravelCRM${p.booking_ref ? ` for ${p.booking_ref}` : ""}: the customer is thanked once TravelCRM approves it.`) : decision === "ask" ? "Asked the customer for a clearer receipt." : "Rejected; the chat is flagged for staff.");
     } catch (e) { setMsg((e as Error).message); }
     setBusy("");
     load();
@@ -74,7 +74,7 @@ export function PaymentsApp() {
       {/* Receipts sent in a chat only show while there are some to check. */}
       {rows.length ? (
         <section className="flex flex-col gap-4">
-          <div><h2 className="text-[17px] font-bold">Receipts to check ({rows.length})</h2><p className="text-[13px] text-muted">{inbox?.status === "connected" ? "These did not fully match a bank email." : "Compare the receipt with your bank before you press Verify."}</p></div>
+          <div><h2 className="text-[17px] font-bold">Receipts to check ({rows.length})</h2><p className="text-[13px] text-muted">{inbox?.status === "connected" ? "These did not fully match a bank email." : "Look for the money in your bank first. A receipt alone is not proof."}</p></div>
           {rows.map((p) => {
             const c = p.match?.checks ?? {};
             const amountOk = p.receipt_amount === null || p.invoice_amount === null ? undefined : Math.abs(Number(p.receipt_amount) - Number(p.invoice_amount)) < 0.005 && (p.bank_email ? c.amount !== false : true);
@@ -83,12 +83,12 @@ export function PaymentsApp() {
                 <div className="flex flex-col gap-2"><p className="text-xs font-semibold text-muted">Receipt from chat · {rm(p.receipt_amount)}</p><Receipt path={p.receipt_media_path} /></div>
                 <div className="flex flex-col gap-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-semibold">{p.contact?.name ?? p.lead_guest_name} · {p.booking_ref}</p>
+                    <p className="font-semibold">{p.contact?.name ?? p.lead_guest_name} · {p.booking_ref ?? "no booking found"}</p>
                     <div className="flex gap-1">{p.edited_suspect ? <Badge tone="danger">Looks edited</Badge> : null}{p.status === "asked_customer" ? <Badge tone="warn">Asked customer</Badge> : null}{!p.bank_email ? <Badge>No bank email yet</Badge> : null}</div>
                   </div>
                   <div className="relative overflow-x-auto">
                     <table className="stack-sm w-full text-left text-sm md:min-w-[480px]">
-                      <thead className="text-xs text-muted"><tr><th className="px-3 py-1" /><th className="px-3 py-1">Invoice</th><th className="px-3 py-1">Receipt</th><th className="px-3 py-1">Bank email</th></tr></thead>
+                      <thead className="text-xs text-muted"><tr><th className="px-3 py-1" /><th className="px-3 py-1">Expected</th><th className="px-3 py-1">Receipt</th><th className="px-3 py-1">Bank email</th></tr></thead>
                       <tbody className="divide-y divide-line">
                         <tr><td className="px-3 py-2 text-muted">Amount</td><td className="px-3 py-2">{rm(p.invoice_amount)}</td>{cell(amountOk, rm(p.receipt_amount))}{cell(p.bank_email ? c.amount : undefined, p.bank_email ? rm(p.bank_email.amount) : null)}</tr>
                         <tr><td className="px-3 py-2 text-muted">Name</td><td className="px-3 py-2">{p.lead_guest_name ?? "–"}</td>{cell(undefined, p.receipt_sender)}{cell(p.bank_email ? c.reference_or_name : undefined, p.bank_email?.senderName)}</tr>
@@ -103,7 +103,7 @@ export function PaymentsApp() {
                   {canAct ? (
                     <div className="flex flex-wrap items-center gap-2">
                       <Input aria-label="Note to the customer (optional)" placeholder="Note (optional)" className="h-10 max-w-64" value={notes[p.id] ?? ""} onChange={(e) => setNotes({ ...notes, [p.id]: e.target.value })} />
-                      <Button onClick={() => decide(p, "verify")} disabled={!!busy}>Verify payment</Button>
+                      <Button onClick={() => decide(p, "verify")} disabled={!!busy}>{p.invoice_id ? "Verify payment" : "Money is in the bank"}</Button>
                       <Button variant="secondary" onClick={() => decide(p, "ask")} disabled={!!busy}>Ask customer</Button>
                       <Button variant="ghost" onClick={() => decide(p, "reject")} disabled={!!busy}>Reject</Button>
                     </div>
