@@ -76,16 +76,18 @@ function IntegrationCard({ def, row, verifyToken, onChange }: { def: Integration
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
-    setValues(Object.fromEntries(def.fields.filter((f) => !f.secret).map((f) => [f.name, row?.config?.[f.name] ?? ""])));
+    // A refresh must not wipe a password that is typed but not saved yet.
+    setValues((v) => Object.fromEntries(def.fields.flatMap((f) => (f.secret ? (v[f.name] ? [[f.name, v[f.name]]] : []) : [[f.name, row?.config?.[f.name] ?? ""]]))));
   }, [row, def.fields]);
 
   const status = row?.status ?? "not_connected";
-  async function save() {
+  const unsaved = def.fields.some((f) => (f.secret ? !!values[f.name] : String(values[f.name] ?? "") !== String(row?.config?.[f.name] ?? "")));
+  async function save(): Promise<boolean> {
     const vals = { ...values };
     if (def.key === "meta_whatsapp") {
       for (const k of ["waba_id", "phone_number_id"]) if (isDemoId(vals[k])) vals[k] = "";
       const problems = checkMetaFields(vals);
-      if (problems.length) { setMsg({ ok: false, text: problems.join(" ") }); return; }
+      if (problems.length) { setMsg({ ok: false, text: problems.join(" ") }); return false; }
     }
     setBusy("save");
     setMsg(null);
@@ -107,13 +109,17 @@ function IntegrationCard({ def, row, verifyToken, onChange }: { def: Integration
       setValues((v) => Object.fromEntries(Object.entries(v).filter(([k]) => !def.fields.find((f) => f.name === k)?.secret)));
       setMsg({ ok: true, text: "Saved. Run Test connection to switch the feature to automatic." });
       onChange();
+      return true;
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message === "only_owner_can_change_secrets" ? "Only the owner can change secrets." : (e as Error).message });
+      return false;
     } finally {
       setBusy("");
     }
   }
   async function test() {
+    // The test runs with what is saved, so save what is on the screen first.
+    if (owner && unsaved && !(await save())) return;
     setBusy("test");
     setMsg(null);
     try {
@@ -172,14 +178,14 @@ function IntegrationCard({ def, row, verifyToken, onChange }: { def: Integration
             {def.key === "meta_whatsapp" && owner && process.env.NEXT_PUBLIC_EMBEDDED_SIGNUP === "1" ? <MetaConnect onDone={onChange} /> : null}
             {def.fields.map((f) => (
               <Field key={f.name} label={f.label} htmlFor={`${def.key}-${f.name}`}
-                hint={f.secret && row?.secret_refs?.[f.name] ? <>Saved ••••{row.secret_refs[f.name].last4}. Type to replace.{f.hint ? ` ${f.hint}` : ""}</> : f.hint}>
+                hint={f.secret && row?.secret_refs?.[f.name] ? <>Saved ••••{row.secret_refs[f.name].last4}{row.secret_refs[f.name].updated_at ? ` on ${fmtDate(row.secret_refs[f.name].updated_at)} ${fmtTime(row.secret_refs[f.name].updated_at)}` : ""}. Type to replace.{f.hint ? ` ${f.hint}` : ""}</> : f.hint}>
                 {f.options ? (
                   <Select id={`${def.key}-${f.name}`} value={values[f.name] || f.options[0].value} disabled={!owner}
                     onChange={(e) => setValues({ ...values, [f.name]: e.target.value })}>
                     {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </Select>
                 ) : (
-                <Input id={`${def.key}-${f.name}`} type={f.secret ? "password" : f.type === "number" ? "number" : "text"} autoComplete="off"
+                <Input id={`${def.key}-${f.name}`} type={f.secret ? "password" : f.type === "number" ? "number" : "text"} autoComplete={f.secret ? "new-password" : "off"}
                   placeholder={f.secret && row?.secret_refs?.[f.name] ? `••••${row.secret_refs[f.name].last4}` : f.placeholder}
                   value={values[f.name] ?? ""} disabled={!owner} onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} />
                 )}
@@ -190,7 +196,7 @@ function IntegrationCard({ def, row, verifyToken, onChange }: { def: Integration
             <div className="flex flex-wrap gap-2">
               {owner && def.fields.length ? <Button onClick={save} disabled={busy !== ""}>{busy === "save" ? "Saving…" : "Save"}</Button> : null}
               {def.key === "web_push" && owner ? <Button variant="secondary" onClick={generate} disabled={busy !== ""}>{row?.config?.public_key ? "Regenerate keys" : "Generate keys"}</Button> : null}
-              {def.testable ? <Button variant="secondary" onClick={test} disabled={busy !== ""}>{busy === "test" ? "Testing…" : "Test connection"}</Button> : null}
+              {def.testable ? <Button variant="secondary" onClick={test} disabled={busy !== ""}>{busy === "test" ? "Testing…" : owner && unsaved ? "Save and test" : "Test connection"}</Button> : null}
               {def.key === "meta_whatsapp" && owner && row?.config?.phone_number_id ? (
                 <Button variant={confirmDereg ? "danger" : "secondary"} onClick={deregister} disabled={busy !== ""} onBlur={() => setConfirmDereg(false)}>
                   {busy === "dereg" ? "Deregistering…" : confirmDereg ? "Click again to deregister" : "Deregister number"}
