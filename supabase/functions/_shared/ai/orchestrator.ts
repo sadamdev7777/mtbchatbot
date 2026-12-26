@@ -386,6 +386,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   const turn = await runAgentTurn({
     model, modelName: modelName(company.settings, "chat", agent.model_chat), tb, agent, conversation: conv, contact: conv.contact,
     transcript: await attachImages(await transcriptFor(conv.id, (conv.key_details as { enquiry_at?: string } | null)?.enquiry_at), conv.company_id), labels: (labelRows ?? []).map((l: any) => l.label.name), staffName: await staffNameFor(conv, agent),
+    waitingStaff: mode === "auto" && conv.needs_staff ? conv.needs_staff_reason : null,
     onPart, onRound, shortRules: !!company.settings?.short_rules,
   });
   const runId = await logRun(conv.company_id, conv.id, agent.id, mode === "auto" ? "reply" : "draft", turn, {
@@ -420,7 +421,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
     const nothing = !turn.replies.some((p) => withoutHandoverTalk(p));
     if (talked || (nothing && !opts.cutOff)) {
       const asked = (lately ?? []).find((m) => m.direction === "in" && m.body)?.body ?? "";
-      turn.effects.handover = { reason: asked ? `${asked.replace(/\s+/g, " ").slice(0, 110)} - bot had no answer` : "The bot had no answer", summary: `Customer's last message: ${asked.slice(0, 300) || "(no text)"}. The bot did not have the answer.` };
+      turn.effects.handover = { reason: asked ? `${asked.replace(/\s+/g, " ").slice(0, 110)} - bot had no answer` : "The bot had no answer", summary: `Customer's last message: ${asked.slice(0, 300) || "(no text)"}. The bot did not have the answer.`, person_only: false };
     }
   }
   if (!turn.replies.length && !turn.effects.handover) return finish("none", "empty_reply");
@@ -504,7 +505,7 @@ async function saveDraft(conv: any, agent: AgentRow, runId: string, body: string
 }
 
 /**
- * The office is closed and nobody will answer until morning: one line says when, once per closed period.
+ * The office is closed and the bot has no answer: one line says we are checking, once per closed period.
  * During office hours nothing is sent; staff are alerted and answer themselves.
  */
 async function sendClosedLine(conv: any, company: any) {
@@ -514,7 +515,7 @@ async function sendClosedLine(conv: any, company: any) {
   const line = closedLine(now, company.office_hours as OfficeHours, company.timezone, { english: customerWritesEnglish((recent ?? []).reverse()), holidays });
   if (!line) return;
   const { count } = await db().from("messages").select("id", { count: "exact", head: true }).eq("conversation_id", conv.id).eq("direction", "out")
-    .or("body.like.*kami balas*pagi*,body.like.*we will reply*morning*").gte("created_at", closedSince(now, hoursToday(company.office_hours as OfficeHours, holidays, now), company.timezone).toISOString());
+    .or("body.like.*kami semak dulu ya*,body.like.*let us check on that*,body.like.*kami balas*pagi*").gte("created_at", closedSince(now, hoursToday(company.office_hours as OfficeHours, holidays, now), company.timezone).toISOString());
   if (!count) await sendReply({ conversation_id: conv.id, kind: "text", sender_type: "system", purpose: "system", body: line });
 }
 
@@ -628,8 +629,10 @@ async function applyEffects(conv: any, agent: AgentRow, turn: TurnResult, o: { s
 }
 
 /** Handover (7.2): Needs staff with reason, team round-robin, AI summary note. The polite Malay reply was already sent. */
-export async function applyHandover(conv: any, agent: AgentRow, h: { reason: string; summary: string; team?: string | null }) {
-  await db().rpc("set_needs_staff", { p_conv: conv.id, p_reason: h.reason });
+export async function applyHandover(conv: any, agent: AgentRow, h: { reason: string; summary: string; team?: string | null; person_only?: boolean }) {
+  // The bot may hand over a second question while the first still waits: staff see both.
+  const earlier = conv.needs_staff && conv.needs_staff_reason && !conv.needs_staff_reason.includes(h.reason) ? ` | Earlier: ${conv.needs_staff_reason}` : "";
+  await db().rpc("set_needs_staff", { p_conv: conv.id, p_reason: `${h.reason}${earlier}`.slice(0, 400) });
   await db().from("messages").insert({
     company_id: conv.company_id, conversation_id: conv.id, direction: "out", sender_type: "ai", sender_agent_id: agent.id,
     type: "note", is_internal_note: true, status: "sent", body: `AI summary: ${h.summary}`,
@@ -640,6 +643,11 @@ export async function applyHandover(conv: any, agent: AgentRow, h: { reason: str
   const team = named ?? agent.team_id ?? conv.team_id ?? (await db().from("teams").select("id").eq("company_id", conv.company_id).eq("is_general", true).limit(1).maybeSingle()).data?.id;
   if (named) await db().from("conversations").update({ team_id: named }).eq("id", conv.id);
   if (team) await db().rpc("assign_round_robin", { p_conv: conv.id, p_team: team });
+  // Nobody is on duty and only one answer is missing: the bot keeps the chat and goes on with everything else.
+  // The chat stays under Needs staff, and the first staff reply takes it over as usual.
+  if (h.person_only === false && conv.company?.settings?.keep_answering === true) {
+    await db().from("conversations").update({ holder_type: "ai", holder_since: new Date().toISOString() }).eq("id", conv.id).eq("holder_type", "none").eq("needs_staff", true);
+  }
 }
 
 /** "Rewrite shorter" on an AI draft (Assist mode). */

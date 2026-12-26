@@ -20,7 +20,7 @@ Deno.test("English replies are sent, notes and handover talk are not", () => {
 Deno.test("closed line in English and on a holiday", () => {
   const H = { thu: ["08:00", "16:30"] as [string, string], fri: ["08:00", "16:30"] as [string, string], sat: ["08:00", "12:30"] as [string, string], sun: null };
   const thu = new Date("2026-12-24T21:00:00+08:00");
-  assertEquals(closedLine(thu, H, undefined, { english: true }), "Thank you, we will reply tomorrow morning.");
-  assertEquals(closedLine(thu, H, undefined, { holidays: ["2026-12-25"] }), "Terima kasih cik, kami balas pagi Sabtu ya.");
-  assertEquals(closedLine(new Date("2026-12-25T10:00:00+08:00"), H, undefined, { holidays: ["2026-12-25"] }), "Terima kasih cik, kami balas esok pagi ya.");
+  assertEquals(closedLine(thu, H, undefined, { english: true }), "Thank you, let us check on that and we will update you here.");
+  assertEquals(closedLine(thu, H, undefined, { holidays: ["2026-12-25"] }), "Baik cik, kami semak dulu ya. Nanti kami maklumkan di sini.");
+  assertEquals(closedLine(new Date("2026-12-25T10:00:00+08:00"), H, undefined, { holidays: ["2026-12-25"] }), "Baik cik, kami semak dulu ya. Nanti kami maklumkan di sini.");
 });

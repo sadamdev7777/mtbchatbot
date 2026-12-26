@@ -239,7 +239,7 @@ async function handleInbound(channel: any, m: any, profileName: string | null): 
 
   // The AI will answer this one itself: show blue ticks and "typing…" right away so the customer
   // knows we're on it during the debounce and the model call.
-  if (conv.agent_id && conv.holder_type !== "staff" && !conv.needs_staff && !["reaction", "sticker", "unsupported"].includes(mapped.type)) {
+  if (conv.agent_id && conv.holder_type !== "staff" && (conv.holder_type === "ai" || !conv.needs_staff) && !["reaction", "sticker", "unsupported"].includes(mapped.type)) {
     const { data: agent } = await db().from("agents").select("mode").eq("id", conv.agent_id).maybeSingle();
     if (agent?.mode === "auto") background(metaFor(companyId, channel).then((meta) => meta.markReadTyping?.(m.id)).catch(() => {}));
   }

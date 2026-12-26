@@ -38,12 +38,11 @@ Deno.test("a promise means staff must be told; a condition does not", () => {
   assertEquals(hideHandover("Cik nak pilih tarikh yang mana? Lepas tu staf kami akan bantu urus tempahan.").promised, false);
 });
 
-Deno.test("closed line names the next working morning", () => {
+Deno.test("closed line never names a day or a time", () => {
   assertEquals(closedLine(at("2026-12-22T10:00"), H), null); // Tue
-  assertEquals(closedLine(at("2026-12-22T21:00"), H), "Terima kasih cik, kami balas esok pagi ya.");
-  assertEquals(closedLine(at("2026-12-23T06:00"), H), "Terima kasih cik, kami balas pagi ni ya.");
-  assertEquals(closedLine(at("2026-12-26T15:00"), H), "Terima kasih cik, kami balas pagi Isnin ya."); // Sat afternoon
-  assertEquals(closedLine(at("2026-12-27T15:00"), H), "Terima kasih cik, kami balas esok pagi ya."); // Sun
+  for (const t of ["2026-12-22T21:00", "2026-12-23T06:00", "2026-12-26T15:00", "2026-12-27T15:00"]) {
+    assertEquals(closedLine(at(t), H), "Baik cik, kami semak dulu ya. Nanti kami maklumkan di sini.");
+  }
 });
 
 Deno.test("one closed period runs from closing time", () => {

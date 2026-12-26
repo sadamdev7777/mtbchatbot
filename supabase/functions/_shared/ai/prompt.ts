@@ -33,6 +33,8 @@ export interface PromptInput {
   context: {
     now: string; customerName: string | null; customerPhone: string; stage: string; labels: string[]; booking: string | null;
     previousSummary: string | null; staffName: string; tripDate: string | null; keyDetails: Record<string, unknown>;
+    /** The question staff were already alerted about and have not answered yet. */
+    waitingStaff?: string | null;
   };
   transcript: TranscriptMessage[];
   extraUserInstruction?: string;
@@ -217,6 +219,7 @@ export function buildPrompt(i: PromptInput): { system: TextBlockParam[]; message
     c.labels.length ? `Labels: ${c.labels.join(", ")}` : "",
     Object.keys(c.keyDetails).length ? `Known details: ${JSON.stringify(c.keyDetails)}` : "",
     c.previousSummary ? `Previous summary: ${c.previousSummary}` : "",
+    c.waitingStaff ? `ALREADY WITH STAFF, not answered yet: "${c.waitingStaff}". Do not answer it, mention it or hand it over again. Answer everything else the customer writes as usual; call handover_to_staff only for a NEW question you cannot answer, or when they ask for a person, complain or have a payment problem.` : "",
     i.teams?.length ? `STAFF TEAMS (for handover_to_staff): ${i.teams.join(", ")}` : "",
     travellers ? `TRAVELLERS CONFIRMED IN THIS CHAT: ${travellers}. Use exactly this for every total and for the booking link. Do not ask about it again.` : "",
     !i.general && i.mode === "close_sale" ? offersSoFar(botTurns(i.transcript), normalizeFlow(i.agent.close_flow)) : "",
