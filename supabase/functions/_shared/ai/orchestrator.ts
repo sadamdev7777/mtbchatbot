@@ -14,7 +14,7 @@ import { type ChatModel, jsonOf, modelFor, textOf } from "./model.ts";
 import type { TranscriptMessage } from "./prompt.ts";
 import { attachImages } from "./images.ts";
 import { closedLine, closedSince, hideHandover, hoursToday, withoutHandoverTalk } from "../core/silent.ts";
-import { needsAnswer, repeatsEarlier, withoutRepeats } from "../core/quiet.ts";
+import { needsAnswer, repeatsEarlier, sameText, withoutRepeats } from "../core/quiet.ts";
 
 export const DEFAULT_MODELS = { router: "claude-haiku-5-5", chat: "claude-sonnet-5-5", night: "claude-opus-5-5", judge: "claude-haiku-5-5" };
 
@@ -353,16 +353,22 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   const tb = await travelBoostFor(conv.company_id);
   // Auto mode: each finished message is sent while the model is still writing the next one.
   const early: { ids: string[]; stopped: string | null } = { ids: [], stopped: null };
+  // What went out in this very reply. After a tool call the model sometimes writes the same message again.
+  const sentNow: string[] = [];
   const onPart = mode !== "auto" ? undefined : async (raw: string) => {
     if (early.stopped) return;
     const body = withoutHandoverTalk(raw);
     if (!body) return;
+    if (repeatsEarlier(body, sentNow)) return;
     if (repeatsEarlier(body, said)) return; // decided at the end: sent only if there is nothing else to say
     const check = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: seenUntil, p_agent: agent.id })).data as string;
     if (check !== "ok") { early.stopped = check; return; }
     const r = await sendReply({ conversation_id: conv.id, kind: "text", body, sender_type: "ai", agent_id: agent.id, purpose: "reply" });
     if (!r.ok) early.stopped = `send_failed:${r.error}`;
-    else if (r.message_id) early.ids.push(r.message_id);
+    else {
+      sentNow.push(body);
+      if (r.message_id) early.ids.push(r.message_id);
+    }
   };
   // The customer often adds a line while the reply is being worked out. It used to throw the work away and start again;
   // plain text now joins the same reply. Anything else (a picture, a form, staff stepping in) stops the run right here.
@@ -448,6 +454,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   const rest = early.ids.length ? left.filter((p) => !repeatsEarlier(p, said)) : withoutRepeats(left, said);
   let sentCount = early.ids.length;
   for (const body of rest) {
+    if (repeatsEarlier(body, sentNow)) continue;
     const check = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: seenUntil, p_agent: agent.id })).data as string;
     if (check === "newer_inbound" && !sentCount && depth < 2) {
       await finish("rerun", check);
@@ -456,6 +463,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
     if (check !== "ok") return finish("discarded", sentCount ? `stopped_after_${sentCount}_messages:${check}` : check);
     const r = await sendReply({ conversation_id: conv.id, kind: "text", body, sender_type: "ai", agent_id: agent.id, ai_run_id: runId, purpose: "reply" });
     if (!r.ok) return finish("discarded", `send_failed:${r.error}`);
+    sentNow.push(body);
     sentCount++;
   }
   // Labels, key details and follow-ups are recorded after the customer has their answer, not before.
@@ -522,6 +530,12 @@ async function sendClosedLine(conv: any, company: any) {
 /** The bot's own replies skip the extra hop to the wa-send function (about a second each) and go through the same gateway code directly. */
 async function sendReply(req: SendRequest): Promise<{ ok: boolean; message_id?: string; error?: string }> {
   try {
+    // Last check at the door, whatever went wrong before it: the same text never reaches a customer twice in a row.
+    if (req.sender_type === "ai" && req.kind === "text" && req.body) {
+      const { data: just } = await db().from("messages").select("body").eq("conversation_id", req.conversation_id).eq("direction", "out").eq("type", "text").neq("status", "failed")
+        .gte("created_at", new Date(Date.now() - 90_000).toISOString()).limit(10);
+      if ((just ?? []).some((m) => sameText(m.body ?? "", req.body!))) return { ok: true };
+    }
     return await gatewaySend(req, { kind: "service" });
   } catch (e) {
     return { ok: false, error: e instanceof HttpError ? e.code : String((e as Error).message ?? e) };

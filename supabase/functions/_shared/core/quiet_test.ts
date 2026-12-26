@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "@std/assert";
-import { asksYesNo, isAcknowledgement, needsAnswer, type QuietMsg, repeatsEarlier, withoutRepeats } from "./quiet.ts";
+import { asksYesNo, isAcknowledgement, needsAnswer, type QuietMsg, repeatsEarlier, sameText, withoutRepeats } from "./quiet.ts";
 
 const c = (body: string | null, type = "text", meta = {}): QuietMsg => ({ direction: "in", type, body, meta });
 const b = (body: string): QuietMsg => ({ direction: "out", type: "text", body });
@@ -44,4 +44,14 @@ Deno.test("repeats are dropped, new figures are not", () => {
   assertEquals(withoutRepeats(["Betul cik, 1 malam sahaja di water chalet.", q], ["*MTB*\n" + q]), ["Betul cik, 1 malam sahaja di water chalet."]);
   assertEquals(withoutRepeats([q], [q]), [q]); // the only answer there is
   assert(!repeatsEarlier("Untuk 15–18 Januari 2027, jumlahnya RM4,197 untuk cik sekeluarga ya.", ["Untuk 15–18 Januari 2027, jumlahnya RM2,998 untuk cik sekeluarga ya."]));
+});
+
+Deno.test("a message written again after a tool call is a repeat; the rest of the reply is not", () => {
+  const date = "Tarikh yang ada dalam sistem kita untuk pakej ni ialah 17–20 Mei 2027 dengan AirAsia ya encik.";
+  assert(repeatsEarlier(date, [date]));
+  assert(sameText("*Aina*\n" + date, date));
+  assert(!sameText("", ""));
+  assert(repeatsEarlier("Betul cik, private trip biasanya lebih tinggi harganya sebab kos tidak dikongsi dengan peserta lain. Trip berkumpulan lebih jimat.",
+    ["Betul cik, private trip biasanya lebih tinggi sebab kos tak dikongsi dengan peserta lain. Trip berkumpulan lebih jimat."]));
+  assert(!repeatsEarlier("Cik ada destinasi yang berkenan, contohnya KK, Phu Quoc atau luar negara lain ke?", ["Boleh cik, private trip untuk 3 orang pada 10–16 Januari 2027 boleh diatur."]));
 });
