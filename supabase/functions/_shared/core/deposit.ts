@@ -25,14 +25,24 @@ export const invoiceUrl = (code: string): string => `https://app.travelcrm.co/or
 
 const OPEN = ["lock_seat", "unpaid_deposit"], PAID = ["paid_deposit", "full_payment"];
 
+/** The newest paid booking of a trip that has not left yet. */
+export function paidBooking(all: MatchedBooking[], today: string): MatchedBooking | undefined {
+  return [...all].sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? "")).find((x) => PAID.includes(x.status) && (!x.departure_date || x.departure_date >= today));
+}
+
 /** What the bot learns about this customer's booking, with every figure and date already worked out. */
-export function bookingForCustomer(all: MatchedBooking[], today: string, o: { pax?: number | null; depositPerPerson?: number | null; bank?: BankAccount | null } = {}): Record<string, unknown> {
+export function bookingForCustomer(all: MatchedBooking[], today: string, o: { pax?: number | null; depositPerPerson?: number | null; bank?: BankAccount | null; paid?: number | null } = {}): Record<string, unknown> {
   const newest = [...all].sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""));
   const open = newest.filter((b) => OPEN.includes(b.status) && (!b.departure_date || b.departure_date >= today));
   const b = open[0];
   if (!b) {
-    const paid = newest.find((x) => PAID.includes(x.status));
-    return paid ? { found: true, status: paid.status, invoice_url: invoiceUrl(paid.order_code), departure_date: paid.departure_date ?? null, note: "TravelCRM already has this payment. Do not ask for a deposit." }
+    const paid = paidBooking(newest, today);
+    const left = !!paid && paid.status !== "full_payment";
+    const by = left && paid.departure_date ? new Date(day(paid.departure_date).getTime() - FULL_PAYMENT_DAYS * 86400_000).toISOString().slice(0, 10) : null;
+    return paid ? { found: true, status: paid.status, invoice_url: invoiceUrl(paid.order_code), departure_date: paid.departure_date ?? null, pax: o.pax ?? null, paid_so_far: o.paid ?? null,
+      ...(left ? { balance_due_by: by ? longDateMs(by) : null, bank: o.bank ?? null, note: `The deposit is approved; do not ask for it again. The balance amount is not known here: never work it out, say it is on the invoice. Instalments are fine until balance_due_by.${o.bank ? "" : " No bank account is set: never write a number, hand over when they want to pay."}` }
+        : { note: "Everything is paid. Do not ask for any payment." }),
+      waiting_note: "A receipt sent after this is still being checked by the accounts team, and shows here only once it is approved." }
       : { found: false, note: "No booking with this WhatsApp number yet: the form may not have been sent, or it has another phone number. Thank the customer, do not say the seats are held, and call handover_to_staff (person_only false) so staff check it." };
   }
   const full = !!b.departure_date && mustPayInFull(b.departure_date, today);

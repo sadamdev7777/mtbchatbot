@@ -30,3 +30,11 @@ Deno.test("no account, a late one, a double, a near trip, a paid one and none", 
   assertEquals(bookingForCustomer([{ ...B, status: "paid_deposit" }], "2026-12-27").status, "paid_deposit");
   assertEquals(bookingForCustomer([{ ...B, status: "cancelled" }], "2026-12-27").found, false);
 });
+
+Deno.test("a paid booking tells what is received and the last day for the balance, never the balance itself", () => {
+  const r = bookingForCustomer([{ ...B, status: "paid_deposit" }], "2026-12-27", { pax: 2, paid: 1000, bank });
+  assertEquals([r.status, r.paid_so_far, r.balance_due_by, "deposit_total" in r], ["paid_deposit", 1000, "Ahad, 4 April 2027", false]);
+  assertEquals("balance_due_by" in bookingForCustomer([{ ...B, status: "full_payment" }], "2026-12-27"), false);
+  // an old trip does not answer for a new one
+  assertEquals(bookingForCustomer([{ ...B, status: "full_payment", departure_date: "2026-05-01" }], "2026-12-27").found, false);
+});

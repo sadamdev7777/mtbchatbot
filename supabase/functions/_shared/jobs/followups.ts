@@ -10,6 +10,11 @@ import { type AgentRow, runAgentTurn } from "../ai/agent.ts";
 import { modelFor } from "../ai/model.ts";
 import { addClaudeSpend, capReached, modelName } from "../ai/orchestrator.ts";
 import { scheduleAftersales } from "../ai/lifecycle.ts";
+import { customerPackageName } from "../ai/tools.ts";
+import { BALANCE_TEMPLATE, balanceDue, balanceReminder, type PaidTrip, paymentReceived } from "../core/after-deposit.ts";
+import { invoiceUrl, longDateMs, mustPayInFull } from "../core/deposit.ts";
+import { bookingsFor } from "./crm-bookings.ts";
+import type { FoundBooking } from "../providers/travelcrm-bookings.ts";
 
 const MARKETING_TEMPLATES_STOP = ["sebab_tak_jadi_v1"];
 
@@ -90,11 +95,68 @@ export async function runFollowups(now = new Date()): Promise<Record<string, num
   return out;
 }
 
+/**
+ * After the deposit. The words are fixed and TravelCRM is asked again first, so a customer who has paid is never reminded.
+ * These go out while staff hold the chat too: they are about the booking, not a conversation.
+ */
+async function runPaidJob(job: any, conv: any, agent: any, now: Date): Promise<string> {
+  const done = async (status: string, result: string, as = "cancelled") => { await finish(job.id, status, result); return as; };
+  const crm = await bookingsFor(conv.company_id);
+  let b: FoundBooking | null = null, received: number | null = null;
+  try {
+    b = crm ? await crm.byCode(String(job.payload.code)) : null;
+    if (crm && b && job.payload.action === "thank_receipt_itinerary") received = Number((await crm.money(b.id)).approved_payment_total) || null;
+  } catch (e) {
+    // TravelCRM did not answer: try again in an hour, for half a day.
+    const tries = Number(job.payload.tries ?? 0) + 1;
+    if (tries > 12) throw e;
+    await db().from("followup_jobs").update({ due_at: new Date(now.getTime() + 3600_000).toISOString(), payload: { ...job.payload, tries } }).eq("id", job.id);
+    return "waited";
+  }
+  if (!b?.departure_date) throw new Error("booking not found in TravelCRM");
+  if (!["paid_deposit", "full_payment"].includes(b.status)) return done("cancelled", `booking_${b.status}`);
+  const full = b.status === "full_payment", action = job.payload.action as string;
+  if (full && action !== "thank_receipt_itinerary") return done("cancelled", "paid_in_full");
+  const alert = (reason: string) => db().rpc("set_needs_staff", { p_conv: conv.id, p_reason: reason });
+  const today = new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
+  if (action === "balance_deadline") {
+    await alert(`Balance not paid 45 days before the trip on ${b.departure_date} · ${b.code}. Call the customer`);
+    return done("done", "staff_alerted", "reminded");
+  }
+  const q = conv.company?.settings?.quiet_hours as QuietHours | undefined;
+  if (isQuietHours(now, q, conv.company?.timezone)) {
+    await db().from("followup_jobs").update({ due_at: nextAllowedSendTime(now, q, conv.company?.timezone).toISOString() }).eq("id", job.id);
+    return "waited";
+  }
+  const first = action === "thank_receipt_itinerary";
+  const trip: PaidTrip = { code: b.code, package: customerPackageName(b.package_name) || "trip cik", departure: b.departure_date, pax: b.pax ?? null, abroad: b.destination !== "domestic", full, paid: received };
+  if (first && !full && mustPayInFull(b.departure_date, today)) await alert(`Only a deposit is paid and the trip on ${b.departure_date} is fewer than 45 days away · ${b.code}`);
+  let r;
+  if (isWindowOpen(conv.last_inbound_at, now)) {
+    r = await sendViaGateway({ conversation_id: conv.id, kind: "text", sender_type: agent && conv.holder_type !== "staff" ? "ai" : "system", agent_id: agent?.id ?? null, purpose: "aftersales", body: first ? paymentReceived(trip, today) : balanceReminder(trip) });
+  } else {
+    // Outside WhatsApp's 24 hours only an approved template may go out.
+    const name = first ? (trip.abroad ? "minta_passport_v1" : "pengesahan_tempahan_v1") : BALANCE_TEMPLATE;
+    const { data: tpl } = await db().from("templates").select("status").eq("company_id", conv.company_id).eq("name", name).maybeSingle();
+    if (tpl?.status !== "APPROVED") {
+      await alert(first ? `Payment received · ${b.code}: thank the customer and ask for the passports` : `Remind the customer of the balance before ${balanceDue(b.departure_date)} · ${b.code}`);
+      return done("done", "staff_alerted", "reminded");
+    }
+    const who = conv.contact?.name ?? "Cik", date = longDateMs(b.departure_date);
+    const params: Record<string, string[]> = { minta_passport_v1: [who, trip.package, date], pengesahan_tempahan_v1: [who, String(trip.paid ?? ""), b.code, trip.package, date],
+      [BALANCE_TEMPLATE]: [who, trip.package, date, longDateMs(balanceDue(b.departure_date)), invoiceUrl(b.code)] };
+    r = await sendViaGateway({ conversation_id: conv.id, kind: "template", sender_type: "system", purpose: "aftersales", template: { name, params: params[name] } });
+  }
+  if (!r.data.ok) { await alert(`The message after payment could not be sent · ${b.code}`); return done("failed", String(r.data.message ?? r.data.error ?? "send failed").slice(0, 300), "skipped"); }
+  return done("done", "sent", "sent");
+}
+
 async function runJob(job: any, now: Date): Promise<string> {
   const { data: conv } = await db().from("conversations").select("*, contact:contacts(*), company:companies(id, settings, timezone)").eq("id", job.conversation_id).single();
   if (!conv) { await finish(job.id, "cancelled", "no_conversation"); return "cancelled"; }
   const { data: agent } = conv.agent_id ? await db().from("agents").select("*").eq("id", conv.agent_id).single() : { data: null };
   const isAfter = job.kind === "aftersales";
+  if (isAfter && job.payload?.code && !conv.not_customer) return await runPaidJob(job, conv, agent, now);
   // Sales follow-ups and seat/date alerts are for leads only. A customer who has paid is never chased.
   if (!isAfter && ["deposit", "full_payment", "trip_done"].includes(conv.stage)) { await finish(job.id, "cancelled", "customer_paid"); return "cancelled"; }
   if (conv.not_customer) { await finish(job.id, "cancelled", "not_customer"); return "cancelled"; }
