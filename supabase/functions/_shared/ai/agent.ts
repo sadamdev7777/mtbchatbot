@@ -8,6 +8,7 @@ import { normalizeFlow } from "./close-flow.ts";
 import { activeLessons, type Lesson, lessonsText } from "./lessons.ts";
 import { type EnquiryForm, parseEnquiryForm } from "./enquiry-form.ts";
 import { buildPrompt, finishedParts, splitReplies, type KnowledgeDoc, type StageMode, type TranscriptMessage } from "./prompt.ts";
+import { repeatsEarlier } from "../core/quiet.ts";
 import { type Effects, executeTool, newEffects, TOOL_DEFS, type ToolContext } from "./tools.ts";
 
 export interface AgentRow {
@@ -147,6 +148,8 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
   // A reply written in the same step as a tool call (for example together with note_customer_signals). If the model then
   // ends its turn with nothing more to say, that text is the reply; without this the customer would get no answer at all.
   let withTools = { text: "", emitted: 0 };
+  // Without streaming nothing has gone out yet: finished parts written before a tool call still belong to the reply.
+  const earlier: string[] = [];
   for (let round = 0; round < (i.maxToolRounds ?? 6); round++) {
     // Streaming: a message is finished once its "---" separator has arrived, so it can go out while the next one is written.
     let buf = "", emitted = 0, chain: Promise<void> = Promise.resolve();
@@ -179,6 +182,7 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
     }
     const said = textOf(res.content);
     if (said.trim()) withTools = { text: said, emitted };
+    if (!i.onPart) earlier.push(...finishedParts(said));
     messages.push({ role: "assistant", content: res.content } as unknown as MessageParam);
     const results = [];
     for (const u of uses) {
@@ -203,6 +207,10 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
   if (!finalText.trim() && withTools.text.trim() && stopReason !== "refusal") {
     finalText = withTools.text;
     streamed = Math.min(withTools.emitted, splitReplies(finalText).length);
+  }
+  if (earlier.length && stopReason !== "refusal") {
+    const last = splitReplies(finalText, 99);
+    finalText = [...earlier.filter((p, n) => !repeatsEarlier(p, [...last, ...earlier.slice(0, n)])), finalText].filter((x) => x.trim()).join("\n---\n");
   }
   const versions: Record<string, number> = {};
   for (const d of [...knowledge.company, ...knowledge.agent]) versions[d.section] = d.version;

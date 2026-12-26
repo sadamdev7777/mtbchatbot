@@ -11,7 +11,7 @@ import { type AgentRow, runAgentTurn, type TurnResult } from "./agent.ts";
 import { type EnquiryForm, matchPackage, parseEnquiryForm } from "./enquiry-form.ts";
 import { scheduleCloseSaleFollowups } from "./lifecycle.ts";
 import { type ChatModel, jsonOf, modelFor, textOf } from "./model.ts";
-import type { TranscriptMessage } from "./prompt.ts";
+import { mergeReplies, type TranscriptMessage } from "./prompt.ts";
 import { attachImages } from "./images.ts";
 import { closedLine, closedSince, hideHandover, hoursToday, withoutHandoverTalk } from "../core/silent.ts";
 import { needsAnswer, repeatsEarlier, sameText, withoutRepeats } from "../core/quiet.ts";
@@ -355,7 +355,9 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   const early: { ids: string[]; stopped: string | null } = { ids: [], stopped: null };
   // What went out in this very reply. After a tool call the model sometimes writes the same message again.
   const sentNow: string[] = [];
-  const onPart = mode !== "auto" ? undefined : async (raw: string) => {
+  // One message per reply: nothing goes out until the whole reply is written.
+  const oneMessage = company.settings?.one_message === true;
+  const onPart = mode !== "auto" || oneMessage ? undefined : async (raw: string) => {
     if (early.stopped) return;
     const body = withoutHandoverTalk(raw);
     if (!body) return;
@@ -453,7 +455,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   const left = turn.replies.slice(early.ids.length ? turn.streamed : 0).map(withoutHandoverTalk).filter(Boolean);
   const rest = early.ids.length ? left.filter((p) => !repeatsEarlier(p, said)) : withoutRepeats(left, said);
   let sentCount = early.ids.length;
-  for (const body of rest) {
+  for (const body of oneMessage ? mergeReplies(rest) : rest) {
     if (repeatsEarlier(body, sentNow)) continue;
     const check = (await db().rpc("ai_try_commit", { p_conv: conv.id, p_run_started_at: seenUntil, p_agent: agent.id })).data as string;
     if (check === "newer_inbound" && !sentCount && depth < 2) {

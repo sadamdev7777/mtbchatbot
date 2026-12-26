@@ -15,7 +15,7 @@ Deno.test("package name as a customer should see it", async () => {
   assertEquals(customerPackageName("24. 6H4M SALAM TAIWAN (1 DAY FREE AND EASY)"), "6H4M Salam Taiwan (1 Day Free And Easy)");
 });
 
-import { malaysianWords, sameMessage, splitReplies } from "./prompt.ts";
+import { malaysianWords, mergeReplies, sameMessage, splitReplies } from "./prompt.ts";
 
 Deno.test("a turn never says the same thing twice", () => {
   const a = "Baik tuan Lan, tak apa, sila bincang dulu dengan family. Tarikh bulan Mei 2027 cuti sekolah tu masih ada seat untuk 4 orang.";
@@ -30,4 +30,11 @@ Deno.test("MTB says lock seat", () => {
   assertEquals(malaysianWords("Boleh saya kunci seat untuk 4 orang?"), "Boleh saya lock seat untuk 4 orang?");
   assertEquals(malaysianWords("Kunci seat sekarang, seat dikunci 24 jam."), "Lock seat sekarang, seat di-lock 24 jam.");
   assertEquals(malaysianWords("kunci pintu"), "kunci pintu");
+});
+
+Deno.test("one reply is one message; a really long one is two", () => {
+  assertEquals(mergeReplies(["a", "b", "c"]), ["a\n\nb\n\nc"]);
+  assertEquals(mergeReplies([]), []);
+  const long = ["x".repeat(500), "y".repeat(400), "z".repeat(300)];
+  assertEquals(mergeReplies(long), [long[0], `${long[1]}\n\n${long[2]}`]);
 });
