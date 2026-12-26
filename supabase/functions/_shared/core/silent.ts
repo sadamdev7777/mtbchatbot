@@ -1,6 +1,6 @@
 // Silent handover. When the bot cannot answer, staff are told and the customer is not: a line such as
 // "staf kami akan balas dalam chat ini" shows that a machine wrote it. The prompt says so; this makes sure of it.
-import { isWithinOfficeHours, localParts, hm, DEFAULT_OFFICE_HOURS, DEFAULT_TZ, type DayKey, type OfficeHours } from "./time.ts";
+import { isWithinOfficeHours, localParts, hm, DEFAULT_OFFICE_HOURS, DEFAULT_TZ, type OfficeHours } from "./time.ts";
 
 const WHO = /\b(staf|staff|pasukan|team|pegawai|konsultan|consultant)\b/i;
 const WILL = /\b(akan|nanti|minta|biar|tunggu|sambung(kan)?|serah(kan)?|maklumkan|will)\b/i;
@@ -38,25 +38,13 @@ export function hideHandover(text: string): { text: string; promised: boolean } 
 
 export const withoutHandoverTalk = (text: string): string => hideHandover(text).text;
 
-const DAYS: DayKey[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-const MALAY: Record<DayKey, string> = { sun: "Ahad", mon: "Isnin", tue: "Selasa", wed: "Rabu", thu: "Khamis", fri: "Jumaat", sat: "Sabtu" };
-
-const ENGLISH: Record<DayKey, string> = { sun: "Sunday", mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday" };
-
-/** Outside office hours: the one line the customer gets, naming the next working morning. null while the office is open. */
+/**
+ * Outside office hours: the one line the customer gets when the bot has no answer; null while the office is open.
+ * It never names a day or a time: "kami balas pagi Isnin" tells a customer to go away for two days.
+ */
 export function closedLine(now: Date, hours: OfficeHours | null | undefined, tz = DEFAULT_TZ, o: { english?: boolean; holidays?: string[] } = {}): string | null {
-  const h = hours ?? DEFAULT_OFFICE_HOURS;
-  const off = (i: number) => (o.holidays ?? []).includes(new Date(now.getTime() + 8 * 3600_000 + i * 86400_000).toISOString().slice(0, 10));
-  if (isWithinOfficeHours(now, h, tz) && !off(0)) return null;
-  const p = localParts(now, tz);
-  const today = DAYS.indexOf(p.weekday);
-  for (let i = 0; i < 15; i++) {
-    const day = DAYS[(today + i) % 7], span = h[day];
-    if (!span || off(i) || (i === 0 && p.minutesOfDay >= hm(span[0]))) continue;
-    if (o.english) return `Thank you, we will reply ${i === 0 ? "this morning" : i === 1 ? "tomorrow morning" : `on ${ENGLISH[day]} morning`}.`;
-    return `Terima kasih cik, kami balas ${i === 0 ? "pagi ni" : i === 1 ? "esok pagi" : `pagi ${MALAY[day]}`} ya.`;
-  }
-  return null;
+  if (isWithinOfficeHours(now, hoursToday(hours, o.holidays, now, tz), tz)) return null;
+  return o.english ? "Thank you, let us check on that and we will update you here." : "Baik cik, kami semak dulu ya. Nanti kami maklumkan di sini.";
 }
 
 /** Office hours with today shut when today is one of the company's holidays (dates as YYYY-MM-DD, Malaysia time). */
