@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ContactFiles } from "@/components/contacts/contact-files";
+import { usePassports } from "@/components/payments/passports";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/misc";
 import { PhoneLink } from "@/components/ui/phone-link";
@@ -30,6 +31,7 @@ export function CustomerPanelV2({ conv, dir, labels }: { conv: Conversation; dir
   const [adding, setAdding] = useState(false);
   const [who, setWho] = useState(false);
   const [linking, setLinking] = useState(false);
+  const passports = usePassports(conv.id);
   const [err, setErr] = useState("");
   const [next, setNext] = useState<string | null>(null);
   useEffect(() => {
@@ -117,6 +119,7 @@ export function CustomerPanelV2({ conv, dir, labels }: { conv: Conversation; dir
             </>
           ) : trip.name ? <p className="text-xs text-muted">No date chosen yet.</p> : null}
           {conv.booking_ref ? <Row k="Booking" v={conv.booking_ref} /> : <button type="button" onClick={() => setLinking(true)} className="self-start text-[13px] font-semibold text-brand-darker underline underline-offset-2">Link a TravelCRM booking</button>}
+          {passports ? <Row k="Passports" v={passports} /> : null}
         </div>
       )}
 

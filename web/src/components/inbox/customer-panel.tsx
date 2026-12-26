@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ContactFiles } from "@/components/contacts/contact-files";
+import { usePassports } from "@/components/payments/passports";
 import { Avatar } from "@/components/ui/misc";
 import { PhoneLink } from "@/components/ui/phone-link";
 import type { Directory } from "@/lib/directory";
@@ -16,6 +17,7 @@ export function CustomerPanel({ conv, dir, labels, stageEditable }: { conv: Conv
   const [now, setNow] = useState(() => Date.now());
   const [adding, setAdding] = useState(false);
   const [who, setWho] = useState(false);
+  const passports = usePassports(conv.id);
   const [err, setErr] = useState("");
   const sb = supabaseBrowser();
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
@@ -132,6 +134,7 @@ export function CustomerPanel({ conv, dir, labels, stageEditable }: { conv: Conv
         <Row k="Destination" v={kd.destination ?? "–"} />
         <Row k="Pax" v={pax} />
         {conv.booking_ref ? <Row k="Booking" v={conv.booking_ref} /> : null}
+        {passports ? <Row k="Passports" v={passports} /> : null}
         {conv.referral?.headline ? <Row k="Ad" v={conv.referral.headline} /> : null}
       </div>
       <div className="flex flex-col gap-2 border-t border-line pt-3.5 text-[13px]">

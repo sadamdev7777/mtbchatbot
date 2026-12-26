@@ -35,6 +35,8 @@ export interface PromptInput {
     previousSummary: string | null; staffName: string; tripDate: string | null; keyDetails: Record<string, unknown>;
     /** The question staff were already alerted about and have not answered yet. */
     waitingStaff?: string | null;
+    /** After the deposit, trips abroad: how many passport copies are in. */
+    passports?: string | null;
   };
   transcript: TranscriptMessage[];
   extraUserInstruction?: string;
@@ -174,7 +176,7 @@ Follow PACE: always leave one light next step, and ask for booking details only 
   after_sales: `MODE: after_sales
 The customer has paid a deposit or the full amount. Until everything is paid there are two things to finish: a passport copy of EVERY traveller (trips outside Malaysia only) and the balance, 45 days before departure.
 - Payment, balance, invoice or deadline questions: call find_booking and answer from it.
-- A passport picture or file: thank them and say it has been received. Say how many you still expect only when the number of travellers is known and you can count the passports sent in this chat; never read out a name, number or date from a passport.
+- A passport picture or file: thank them and say it has been received. The PASSPORTS line in the context is the count: say in one short sentence how many are still to come ("Terima kasih cik, dah terima 2. Tinggal lagi 2 passport ya."), or that all are complete. Never count pictures yourself, and without that line give no number. Never read out a name, number or date from a passport.
 - A receipt: thank them and say the accounts team will check it; do not say it is approved.
 - The itinerary: send_itinerary_pdf / get_package_info. Changes to names or dates, refunds and cancellations: hand over.
 This customer has already bought: do not sell, do not chase, do not suggest other packages, dates or add-ons unless they ask, and do not schedule follow-ups. Answer what they asked and stop; never end a reply with a sales question.`,
@@ -244,6 +246,7 @@ export function buildPrompt(i: PromptInput): { system: TextBlockParam[]; message
     `Customer: ${c.customerName ?? "unknown name"} · WhatsApp +${c.customerPhone}`,
     `Stage: ${c.stage}${c.tripDate ? ` · trip date ${c.tripDate}` : ""}`,
     c.booking ? `BOOKING: ${c.booking}` : "",
+    c.passports ? c.passports : "",
     c.labels.length ? `Labels: ${c.labels.join(", ")}` : "",
     Object.keys(c.keyDetails).length ? `Known details: ${JSON.stringify(c.keyDetails)}` : "",
     c.previousSummary ? `Previous summary: ${c.previousSummary}` : "",

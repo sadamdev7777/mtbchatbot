@@ -2,7 +2,7 @@
 import { type BankAccount, depositDeadline, FULL_PAYMENT_DAYS, invoiceUrl, longDateMs } from "./deposit.ts";
 
 export const BALANCE_TEMPLATE = "peringatan_bayaran_penuh_v1";
-export interface PaidTrip { code: string; package: string; departure: string; pax: number | null; abroad: boolean; full: boolean; paid: number | null }
+export interface PaidTrip { code: string; package: string; departure: string; pax: number | null; abroad: boolean; full: boolean; paid: number | null; /** passports still to come, when known */ passportsLeft?: number | null }
 
 export function balanceDue(departure: string): string {
   const d = new Date(`${departure}T00:00:00Z`);
@@ -19,7 +19,7 @@ export function paymentReceived(t: PaidTrip, today: string): string {
   return [
     `Terima kasih cik, ${t.full ? "bayaran penuh" : "deposit"}${amount} untuk ${t.package} (${longDateMs(t.departure)}) dah kami terima 😊`,
     `Invois dan resit cik ada di sini:\n${invoiceUrl(t.code)}`,
-    t.abroad ? `Seterusnya, mohon hantar salinan passport ${everyone(t.pax)} dalam chat ni ya. Pastikan passport sah sekurang-kurangnya 6 bulan dari tarikh pulang.` : "",
+    t.abroad && t.passportsLeft !== 0 ? `Seterusnya, mohon hantar ${t.passportsLeft && t.pax && t.passportsLeft < t.pax ? `${t.passportsLeft} lagi salinan passport` : `salinan passport ${everyone(t.pax)}`} dalam chat ni ya. Pastikan passport sah sekurang-kurangnya 6 bulan dari tarikh pulang.` : "",
     !t.full && due >= today ? `Baki boleh dibayar sikit-sikit, asalkan selesai selewat-lewatnya ${longDateMs(due)}.` : "",
   ].filter(Boolean).join("\n\n");
 }
@@ -29,7 +29,7 @@ export function balanceReminder(t: PaidTrip): string {
   return [
     `Salam cik, peringatan mesra untuk trip ${t.package} pada ${longDateMs(t.departure)}.`,
     `Baki bayaran perlu dijelaskan selewat-lewatnya *${longDateMs(balanceDue(t.departure))}*. Jumlah baki boleh disemak di invois:\n${invoiceUrl(t.code)}`,
-    t.abroad ? "Kalau ada salinan passport peserta yang belum dihantar, boleh hantar sekali di sini ya." : "",
+    !t.abroad || t.passportsLeft === 0 ? "" : t.passportsLeft ? `Kami juga masih tunggu ${t.passportsLeft} lagi salinan passport. Boleh hantar sekali di sini ya.` : "Kalau ada salinan passport peserta yang belum dihantar, boleh hantar sekali di sini ya.",
     "Dah bayar nanti, hantar resit dalam chat ni ya cik.",
   ].filter(Boolean).join("\n\n");
 }

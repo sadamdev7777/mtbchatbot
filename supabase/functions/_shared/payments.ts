@@ -2,7 +2,9 @@
 import { autoVerify, type BankEmailFacts, type ReceiptFacts, sameMoment } from "./core/rules.ts";
 import { mustPayInFull } from "./core/deposit.ts";
 import { receiptProblems, recheckDue } from "./core/receipt.ts";
+import type { PassportRead } from "./core/passport.ts";
 import { db } from "./db.ts";
+import { savePassports } from "./passports.ts";
 import { bookingNow } from "./jobs/crm-bookings.ts";
 import { sendViaGateway } from "./functions.ts";
 import { getIntegration } from "./integrations.ts";
@@ -18,7 +20,7 @@ const b64 = (bytes: Uint8Array) => {
   return btoa(s);
 };
 
-export interface ReceiptRead extends ReceiptFacts { is_receipt: boolean; bank: string | null; recipient?: string | null; recipient_account?: string | null; edited_reasons: string[]; opinion: string }
+export interface ReceiptRead extends ReceiptFacts { is_receipt: boolean; bank: string | null; recipient?: string | null; recipient_account?: string | null; edited_reasons: string[]; opinion: string; /** passport photo pages on the file */ passports?: PassportRead[] }
 
 /** Parse "RM 1,200.50" / "MYR600" style amounts. */
 export function parseAmount(text: string): number | null {
@@ -48,9 +50,11 @@ export async function readReceipt(companyId: string, mediaPath: string, mime: st
   const { data: co } = await db().from("companies").select("settings").eq("id", companyId).single();
   const res = await model.call({
     purpose: "receipt", model: modelName(co?.settings ?? {}, "chat"), maxTokens: 2000, effort: "medium",
-    system: [{ type: "text", text: "You read Malaysian bank transfer receipts (DuitNow, IBG, JomPAY, online banking screenshots). Extract facts exactly as shown. Flag signs of editing: inconsistent fonts, misaligned or differently sized digits, amounts that don't match elsewhere on the receipt, missing transaction IDs. JSON only." }],
+    system: [{ type: "text", text: "You read Malaysian bank transfer receipts (DuitNow, IBG, JomPAY, online banking screenshots). Extract facts exactly as shown. Flag signs of editing: inconsistent fonts, misaligned or differently sized digits, amounts that don't match elsewhere on the receipt, missing transaction IDs. The file can also be a copy of one or more passports (photo page): then is_receipt is false and passports has one entry per photo page. Give only the name and the expiry date; never write a passport number, IC number or date of birth in any field. JSON only." }],
     messages: [{ role: "user", content: [block as never, { type: "text", text: `Customer caption: ${caption || "(none)"}` }] }],
-    jsonSchema: { type: "object", additionalProperties: false, required: ["is_receipt", "amount", "date", "time", "reference", "sender", "bank", "recipient", "recipient_account", "edited_suspect", "edited_reasons", "opinion"], properties: {
+    jsonSchema: { type: "object", additionalProperties: false, required: ["is_receipt", "amount", "date", "time", "reference", "sender", "bank", "recipient", "recipient_account", "edited_suspect", "edited_reasons", "opinion", "passports"], properties: {
+      passports: { type: "array", description: "Empty unless the file shows a passport photo page", items: { type: "object", additionalProperties: false, required: ["name", "expires_on", "readable"], properties: {
+        name: { type: ["string", "null"], description: "Full name as printed" }, expires_on: { type: ["string", "null"], description: "Date of expiry, YYYY-MM-DD" }, readable: { type: "boolean", description: "false when the page is cut off, blurred or too dark to read the name, number and expiry date" } } } },
       is_receipt: { type: "boolean" }, amount: { type: ["number", "null"] }, date: { type: ["string", "null"], description: "YYYY-MM-DD" }, time: { type: ["string", "null"], description: "Time of the transfer as printed, 24-hour HH:MM or HH:MM:SS. null when not shown" }, reference: { type: ["string", "null"] },
       sender: { type: ["string", "null"] }, bank: { type: ["string", "null"] }, recipient: { type: ["string", "null"], description: "Who received the money" }, recipient_account: { type: ["string", "null"], description: "The receiving account number exactly as shown, also when partly hidden" }, edited_suspect: { type: "boolean" }, edited_reasons: { type: "array", items: { type: "string" } }, opinion: { type: "string" } } },
   });
@@ -58,7 +62,8 @@ export async function readReceipt(companyId: string, mediaPath: string, mime: st
   await db().from("ai_runs").insert({ company_id: companyId, purpose: "receipt", model: res.model, input_tokens: res.usage.input, output_tokens: res.usage.output, cost: res.costUsd, decision: "none" });
   const j = jsonOf<any>(res.content) ?? {};
   return { is_receipt: !!j.is_receipt, amount: j.amount ?? null, date: j.date ?? null, time: /^\d{2}:\d{2}(:\d{2})?$/.test(j.time ?? "") ? j.time : null, reference: j.reference ?? null, sender: j.sender ?? null, bank: j.bank ?? null, recipient: j.recipient ?? null, recipient_account: j.recipient_account ?? null,
-    editedSuspect: !!j.edited_suspect, edited_reasons: j.edited_reasons ?? [], opinion: j.opinion ?? "" };
+    editedSuspect: !!j.edited_suspect, edited_reasons: j.edited_reasons ?? [], opinion: j.opinion ?? "",
+    passports: (Array.isArray(j.passports) ? j.passports : []).slice(0, 20).map((p: any) => ({ name: p.name ? String(p.name).slice(0, 120) : null, expires_on: /^\d{4}-\d{2}-\d{2}$/.test(p.expires_on ?? "") ? p.expires_on : null, readable: !!p.readable })) };
 }
 
 /** Bank notification email → facts (Maybank/CIMB/RHB/Public Bank style alerts). */
@@ -80,7 +85,16 @@ export function parseBankEmail(e: RawBankEmail): BankEmailFacts {
 }
 
 /** A customer sent an image/PDF where a payment can be expected → read it and open a verification for the accounts team. */
+/** Reads a picture or file sent after a booking: a receipt goes to the payment check, passport copies are counted. */
 export async function receiptFromMessage(messageId: string): Promise<string | null> {
+  try { return await readDocument(messageId); } finally {
+    // The reply waits for this mark (passports.ts), also when nothing was found or the reading failed.
+    const { data: m } = await db().from("messages").select("meta").eq("id", messageId).maybeSingle();
+    if (m) await db().from("messages").update({ meta: { ...(m.meta ?? {}), doc_read: true } }).eq("id", messageId);
+  }
+}
+
+async function readDocument(messageId: string): Promise<string | null> {
   const { data: m } = await db().from("messages").select("id, company_id, conversation_id, media_path, media_mime, body").eq("id", messageId).single();
   if (!m?.media_path) return null;
   const { data: conv } = await db().from("conversations").select("id, company_id, contact_id, booking_ref, stage, not_customer, contact:contacts(wa_id, name)").eq("id", m.conversation_id).single();
@@ -98,6 +112,7 @@ export async function receiptFromMessage(messageId: string): Promise<string | nu
   const invoice = booking ? await tb.getInvoice(booking.invoice_id).catch(() => null) : null;
   let expected = invoice ? (invoice.paid < invoice.deposit_amount ? invoice.deposit_amount - invoice.paid : invoice.balance) : null;
   const r = await readReceipt(conv.company_id, m.media_path, m.media_mime ?? "image/jpeg", m.body ?? "", expected);
+  if (r.passports?.length) { await savePassports(conv, m.id, r.passports); return null; }
   if (!r.is_receipt) return null;
   const contact = conv.contact as unknown as { wa_id: string; name: string | null } | null;
   const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
