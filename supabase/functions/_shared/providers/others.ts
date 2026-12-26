@@ -26,6 +26,7 @@ export class ImapBankProvider implements BankEmailProvider {
       for (const sender of this.cfg.senders) for await (const msg of client.fetch({ since, from: sender }, { envelope: true, source: true, uid: true, internalDate: true })) {
         if ((msg.envelope?.from?.[0]?.address ?? "").toLowerCase() !== sender) continue;
         const source = new TextDecoder().decode(msg.source as Uint8Array);
+        if (!cameFrom(source, sender.split("@")[1] ?? "")) { console.error("bank email skipped: not sent by the bank's own server"); continue; }
         out.push({
           raw_id: msg.envelope?.messageId ?? `uid-${msg.uid}`,
           from: msg.envelope?.from?.[0]?.address ?? "",
@@ -51,6 +52,21 @@ export class ImapBankProvider implements BankEmailProvider {
 }
 
 /** Very small MIME text extractor: prefers text/plain, falls back to stripped HTML; decodes quoted-printable/base64. */
+/** A From line can be faked, so check which server really handed the email over. The newest Received lines are written by
+ *  our own host (GBNetwork) and its spam filter; the first server before those must belong to the bank. The host name is only
+ *  there when the receiving server checked it (Exim writes "from [ip] (helo=…)" when the name does not match). */
+export function cameFrom(source: string, domain: string): boolean {
+  const base = domain.toLowerCase().replace(/\.my$/, "");
+  if (!base.includes(".")) return false;
+  const head = source.split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, " ");
+  const hops = [...head.matchAll(/^received: from (\S+) (.*)$/gim)].map((m) => ({ from: m[1].toLowerCase(), by: m[2].match(/\bby (\S+)/)?.[1].toLowerCase() ?? "" }));
+  let i = 0;
+  if (hops[0] && hops[0].from === hops[0].by) i++; // handed over inside our own server
+  if (/(^|\.)antispamcloud\.com$/.test(hops[i]?.from ?? "")) i++;
+  const from = hops[i]?.from ?? "";
+  return [base, `${base}.my`].some((d) => from === d || from.endsWith(`.${d}`));
+}
+
 export function extractText(source: string): string {
   const parts = source.split(/\r?\n--[^\r\n]+/);
   const pick = parts.find((p) => /content-type:\s*text\/plain/i.test(p)) ?? parts.find((p) => /content-type:\s*text\/html/i.test(p)) ?? source;
