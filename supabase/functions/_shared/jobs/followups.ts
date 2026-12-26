@@ -1,4 +1,6 @@
 // Follow-up engine (7.6) and after-sales schedule (7.2), run every minute by followup-runner.
+import { passportsLeft } from "../core/passport.ts";
+import { passportCount } from "../passports.ts";
 import { followupVerdict } from "../core/rules.ts";
 import { isQuietHours, isWindowOpen, nextAllowedSendTime, type QuietHours } from "../core/time.ts";
 import { monthLabelMs } from "../core/nlp.ts";
@@ -130,7 +132,9 @@ async function runPaidJob(job: any, conv: any, agent: any, now: Date): Promise<s
     return "waited";
   }
   const first = action === "thank_receipt_itinerary";
-  const trip: PaidTrip = { code: b.code, package: customerPackageName(b.package_name) || "trip cik", departure: b.departure_date, pax: b.pax ?? null, abroad: b.destination !== "domestic", full, paid: received };
+  const { data: list } = await db().from("crm_bookings").select("passports_done_at").eq("company_id", conv.company_id).eq("code", b.code).maybeSingle();
+  const trip: PaidTrip = { code: b.code, package: customerPackageName(b.package_name) || "trip cik", departure: b.departure_date, pax: b.pax ?? null, abroad: b.destination !== "domestic", full, paid: received,
+    passportsLeft: passportsLeft(await passportCount(conv.id, b.pax ?? null, !!list?.passports_done_at)) };
   if (first && !full && mustPayInFull(b.departure_date, today)) await alert(`Only a deposit is paid and the trip on ${b.departure_date} is fewer than 45 days away · ${b.code}`);
   let r;
   if (isWindowOpen(conv.last_inbound_at, now)) {
@@ -159,8 +163,12 @@ async function runUnpaidJob(job: any, conv: any, agent: any, now: Date, b: Found
   const alert = (reason: string) => db().rpc("set_needs_staff", { p_conv: conv.id, p_reason: reason });
   if (job.payload.action === "deposit_late") { await alert(`Hold ended and no payment in TravelCRM · ${b.code}`); return done("done", "staff_alerted", "reminded"); }
   // A picture or file from the customer after booking is most likely the receipt, still being checked.
-  const { count } = await db().from("messages").select("id", { count: "exact", head: true }).eq("conversation_id", conv.id).eq("direction", "in").in("type", ["image", "document"]).gte("created_at", `${job.payload.booked_on}T00:00:00+08:00`);
-  if (count) return done("cancelled", "receipt_may_be_in");
+  // A passport copy is not a payment.
+  const [{ data: files }, { data: copies }] = await Promise.all([
+    db().from("messages").select("id").eq("conversation_id", conv.id).eq("direction", "in").in("type", ["image", "document"]).gte("created_at", `${job.payload.booked_on}T00:00:00+08:00`),
+    db().from("passports").select("message_id").eq("conversation_id", conv.id),
+  ]);
+  if ((files ?? []).some((f) => !(copies ?? []).some((c) => c.message_id === f.id))) return done("cancelled", "receipt_may_be_in");
   const q = conv.company?.settings?.quiet_hours as QuietHours | undefined;
   if (isQuietHours(now, q, conv.company?.timezone)) {
     await db().from("followup_jobs").update({ due_at: nextAllowedSendTime(now, q, conv.company?.timezone).toISOString() }).eq("id", job.id);

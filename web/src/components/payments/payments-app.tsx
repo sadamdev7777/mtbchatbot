@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, Card, CardHeader } from "@/components/ui/misc";
 import { callFunction } from "@/lib/functions";
+import { PassportList } from "@/components/payments/passports";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn, fmtDate, fmtTime, rm } from "@/lib/utils";
 
@@ -114,6 +115,7 @@ export function PaymentsApp() {
           })}
         </section>
       ) : null}
+      <PassportList />
       <ConfirmedPayments />
       {done.length ? (
           <Card>
