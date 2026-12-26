@@ -64,7 +64,7 @@ export async function readReceipt(companyId: string, mediaPath: string, mime: st
 /** Bank notification email → facts (Maybank/CIMB/RHB/Public Bank style alerts). */
 export function parseBankEmail(e: RawBankEmail): BankEmailFacts {
   const t = `${e.subject}\n${e.text}`;
-  // Maybank: "You have received RM 570.00 in your account ***1234 on 26 Dec 2026 17:13:50."
+  // Maybank: "You have received RM 100.00 in your account ***1234 on 1 Jan 2026 10:00:00."
   const mb = t.match(/\bon (\d{1,2}) ([A-Za-z]{3})[a-z]* (\d{4}) (\d{2}:\d{2}:\d{2})/);
   const month = mb ? "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(mb[2].toLowerCase()) / 3 + 1 : 0;
   const date = mb && Number.isInteger(month) && month > 0 ? `${mb[3]}-${String(month).padStart(2, "0")}-${mb[1].padStart(2, "0")}` : t.match(/(\d{4}-\d{2}-\d{2})/)?.[1] ?? (() => {
