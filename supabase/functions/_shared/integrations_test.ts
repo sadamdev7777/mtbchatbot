@@ -6,5 +6,5 @@ Deno.test("REAL_PROVIDERS lets one integration run for real while the rest stay 
   assert(!realAllowed("claude", true, []), "mock override: mocked");
   assert(realAllowed("meta_whatsapp", true, ["meta_whatsapp"]), "listed: real");
   assert(!realAllowed("claude", true, ["meta_whatsapp"]), "not listed: mocked");
-  assertEquals(realAllowed("bank_email", true, []), true); // a connected bank inbox is always the real one
+  assert(realAllowed("bank_email", true, []), "a connected bank inbox is always the real one");
 });
