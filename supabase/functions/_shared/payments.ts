@@ -1,7 +1,7 @@
 // Payment verification (section 9): receipt reading, bank email parsing, auto-verify, verify/reject.
 import { autoVerify, type BankEmailFacts, type ReceiptFacts } from "./core/rules.ts";
 import { mustPayInFull } from "./core/deposit.ts";
-import { receiptProblems } from "./core/receipt.ts";
+import { receiptProblems, recheckDue } from "./core/receipt.ts";
 import { db } from "./db.ts";
 import { bookingNow } from "./jobs/crm-bookings.ts";
 import { sendViaGateway } from "./functions.ts";
@@ -118,6 +118,8 @@ export async function receiptFromMessage(messageId: string): Promise<string | nu
   }).select("id").single();
   if (error) throw new Error(error.message);
   await db().rpc("add_system_event", { p_conv: conv.id, p_body: `Receipt received · RM${r.amount ?? "?"}${mismatches.length ? ` · check: ${mismatches[0]}` : ""} · waiting for the bank check`, p_meta: { kind: "payment", verification_id: pv!.id } });
+  // The bank inbox is opened now, because a receipt came in; followup-runner looks again a little later if the email is late.
+  await fetchBankEmails(conv.company_id).catch((e) => console.error("bank inbox", (e as Error).message));
   const ok = await tryAutoVerify(pv!.id);
   if (!ok) {
     const { data: accounts } = await db().from("members").select("id").eq("company_id", conv.company_id).in("role", ["owner", "accounts"]).eq("status", "active");
@@ -130,6 +132,8 @@ export async function receiptFromMessage(messageId: string): Promise<string | nu
 export async function tryAutoVerify(verificationId: string): Promise<boolean> {
   const { data: pv } = await db().from("payment_verifications").select("*").eq("id", verificationId).single();
   if (!pv || pv.status !== "pending" || pv.invoice_amount === null) return false;
+  // A receipt with a problem (used before, other account, no booking…) is always for a person.
+  if ((pv.match as { mismatches?: string[] } | null)?.mismatches?.length) return false;
   const integ = await getIntegration(pv.company_id, "bank_email");
   const trusted = String(integ.config.trusted_senders ?? Deno.env.get("MOCK_TRUSTED_BANK_SENDER") ?? "alerts@maybank.com.my").split(",").map((s) => s.trim()).filter(Boolean);
   const { data: emails } = await db().from("bank_emails").select("*").eq("company_id", pv.company_id).is("matched_verification_id", null).order("received_at", { ascending: false }).limit(200);
@@ -191,9 +195,10 @@ export async function rejectPayment(verificationId: string, memberId: string, de
 }
 
 /** IMAP (or mock) poll: store new bank emails exactly once, then try to match pending receipts. */
-export async function pollBankEmails(companyId: string): Promise<{ fetched: number; stored: number; verified: number }> {
+/** Opens the bank inbox once and stores new bank emails. Does nothing when no inbox is connected. */
+async function fetchBankEmails(companyId: string): Promise<{ fetched: number; stored: number }> {
   const provider = await bankProviderFor(companyId);
-  if (!provider) return { fetched: 0, stored: 0, verified: 0 };
+  if (!provider) return { fetched: 0, stored: 0 };
   const emails = await provider.fetchSince(new Date(Date.now() - 4 * 86400000));
   let stored = 0;
   for (const e of emails) {
@@ -201,8 +206,21 @@ export async function pollBankEmails(companyId: string): Promise<{ fetched: numb
     if (!error) stored++;
   }
   await db().from("integrations").update({ last_synced_at: new Date().toISOString() }).eq("company_id", companyId).eq("key", "bank_email");
+  return { fetched: emails.length, stored };
+}
+
+export async function pollBankEmails(companyId: string): Promise<{ fetched: number; stored: number; verified: number }> {
+  const got = await fetchBankEmails(companyId);
   let verified = 0;
   const { data: pending } = await db().from("payment_verifications").select("id").eq("company_id", companyId).eq("status", "pending");
   for (const p of pending ?? []) if (await tryAutoVerify(p.id)) verified++;
-  return { fetched: emails.length, stored, verified };
+  return { ...got, verified };
+}
+
+/** Every minute, database only: the inbox is opened again just for receipts that came in 5, 30 or 120 minutes ago. */
+export async function recheckReceipts(now = new Date()): Promise<number> {
+  const { data } = await db().from("payment_verifications").select("company_id, created_at").eq("status", "pending").gte("created_at", new Date(now.getTime() - 121 * 60_000).toISOString());
+  const companies = new Set((data ?? []).filter((p) => recheckDue(p.created_at, now)).map((p) => p.company_id as string));
+  for (const id of companies) await pollBankEmails(id);
+  return companies.size;
 }
