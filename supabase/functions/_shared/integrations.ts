@@ -34,7 +34,8 @@ export async function useReal(companyId: string, key: IntegrationKey): Promise<b
   return (await getIntegration(companyId, key)).status === "connected";
 }
 
-/** MOCK_PROVIDERS forces mocks, except for integrations listed in REAL_PROVIDERS. */
+/** MOCK_PROVIDERS forces mocks, except for integrations listed in REAL_PROVIDERS and the bank inbox: it only reads, and a
+ *  pretend inbox next to a connected one would hide that no payment is ever found. */
 export function realAllowed(key: IntegrationKey, mock: boolean, realList: string[]): boolean {
-  return !mock || realList.includes(key);
+  return !mock || key === "bank_email" || realList.includes(key);
 }
