@@ -4,6 +4,7 @@ import { withoutHandoverTalk } from "../core/silent.ts";
 import { db } from "../db.ts";
 import type { TravelBoostProvider } from "../providers/travelboost.ts";
 import { travelBoostFor } from "../providers/travelboost.ts";
+import type { ToolContext } from "./tools.ts";
 import { TravelCrmSource } from "../providers/travelcrm.ts";
 import { activeKnowledge, type AgentRow, runAgentTurn, type TurnResult } from "./agent.ts";
 import { activeLessons, normalizeLesson } from "./lessons.ts";
@@ -32,6 +33,8 @@ export interface SandboxInput {
   short_rules?: boolean;
   /** Try a chat in which staff still owe the customer an answer to this question. */
   waiting_staff?: string;
+  /** Pretend this customer has this booking (find_booking). */
+  booking_stub?: ToolContext["bookingStub"];
 }
 
 export interface SandboxResult {
@@ -106,7 +109,7 @@ export async function sandboxTurn(companyId: string, input: SandboxInput): Promi
   const turn: TurnResult = await runAgentTurn({
     model, modelName: input.model_override ?? modelName(company?.settings ?? {}, "chat", agent.model_chat), tb: readOnly(input.catalogue ?? live, live instanceof TravelCrmSource), agent,
     conversation: { id: "00000000-0000-0000-0000-000000000000", company_id: companyId, stage: input.stage ?? "lead", booking_ref: null, trip_date: null, ai_summary: null, key_details: {} },
-    contact: { wa_id: "60100000000", name: "Pelanggan Ujian" }, transcript, waitingStaff: input.waiting_staff ?? null, labels: [], staffName: "Staf MTB", knowledge, shortRules: input.short_rules ?? !!company?.settings?.short_rules,
+    contact: { wa_id: "60100000000", name: "Pelanggan Ujian" }, transcript, waitingStaff: input.waiting_staff ?? null, bookingStub: input.booking_stub ?? { bookings: [] }, labels: [], staffName: "Staf MTB", knowledge, shortRules: input.short_rules ?? !!company?.settings?.short_rules,
     ...(input.lesson_override ? { lessons: [...await activeLessons(agent.id), normalizeLesson(input.lesson_override)] } : {}),
   });
   return {
