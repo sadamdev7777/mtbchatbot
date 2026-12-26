@@ -4,6 +4,9 @@ import { MAX_LOOKUP_ROWS, MAX_ROWS, normalizePhone, rowsToLookAt } from "../core
 import { dayMonthMs, monthLabelMs } from "../core/nlp.ts";
 import { tourName } from "../providers/travelcrm.ts";
 import { adultsTotal, amountOff, offer, type PromoUntil } from "../core/discount.ts";
+import { type BankAccount, bookingForCustomer } from "../core/deposit.ts";
+import { bookingsFor } from "../jobs/crm-bookings.ts";
+import type { MatchedBooking } from "../providers/travelcrm-bookings.ts";
 import { db } from "../db.ts";
 import type { TravelBoostProvider } from "../providers/travelboost.ts";
 import type { ToolDef } from "./model.ts";
@@ -62,6 +65,11 @@ export const TOOL_DEFS: ToolDef[] = [
       group_id: { type: "string" }, pax: { type: "integer" }, lead_name: { type: "string" },
       lead_phone: nullable("string", "Leave null to use the WhatsApp number of this chat"), lead_email: nullable("string", "Email if given"),
     } },
+  },
+  {
+    name: "find_booking", strict: true,
+    description: "This customer's own booking in TravelCRM, found by this chat's WhatsApp number: the invoice link, what to pay now (deposit or full amount), the last day to pay and the bank account. Call it when they say they have filled in the booking form, or ask for the invoice, the account number or the payment deadline.",
+    input_schema: { type: "object", additionalProperties: false, required: [], properties: {} },
   },
   {
     name: "get_booking", strict: true,
@@ -245,6 +253,8 @@ export interface ToolContext {
   contact: { wa_id: string; name: string | null };
   agent: { id: string; name: string; travelboost_product_ids: string[]; destination: string };
   tb: TravelBoostProvider;
+  /** Sandbox only: the booking to pretend this customer has. */
+  bookingStub?: { bookings: MatchedBooking[]; pax?: number; deposit?: number; bank?: BankAccount | null };
   effects: Effects;
 }
 
@@ -377,13 +387,37 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
         await rememberTrip(ctx, String(input.group_id));
         e.labels.push({ group: "temperature", name: "HOT", reason: "Asked to lock seats" });
         out = link.kind === "booking_page"
-          ? { url: link.url, kind: "booking_page", note: "This is the booking form for this date. Seats are NOT held yet. Ask the customer to fill in the form at this link to book the seats; staff will then confirm and send the deposit details. Do not say the seats are locked." }
+          ? { url: link.url, kind: "booking_page", note: "This is the booking form for this date. Seats are NOT held yet. Ask the customer to fill in the form at this link and to tell you when it is done; you then send the invoice (find_booking). Do not say the seats are locked." }
           : { url: link.url, expires_at: link.expires_at, hold_hours: 24 };
         summary = `create_seat_lock_link · ${input.group_id} · ${input.pax} pax`;
       } catch (err) {
         out = { error: (err as Error).message };
         summary = `create_seat_lock_link · failed`;
       }
+      break;
+    }
+    case "find_booking": {
+      const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+      let found: Record<string, unknown>;
+      try {
+        if (ctx.bookingStub) found = bookingForCustomer(ctx.bookingStub.bookings, today, { pax: ctx.bookingStub.pax, depositPerPerson: ctx.bookingStub.deposit, bank: ctx.bookingStub.bank });
+        else {
+          const crm = await bookingsFor(ctx.companyId);
+          if (!crm) throw new Error("TravelCRM bookings are not connected");
+          const from = new Date(Date.now() - 60 * 86400_000).toISOString().slice(0, 10);
+          const mine = (await crm.match([{ phone: normalizePhone(ctx.contact.wa_id), lead_date: from }])).flatMap((r) => r.bookings ?? []);
+          const newest = mine.filter((b) => ["lock_seat", "unpaid_deposit"].includes(b.status)).sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""))[0];
+          const full = newest ? await crm.byCode(newest.order_code) : null;
+          const deposit = full?.package_id ? (await ctx.tb.searchProducts({ product_ids: [String(full.package_id)], limit: 1 })).rows[0]?.deposit || null : null;
+          const { data: co } = await db().from("companies").select("settings").eq("id", ctx.companyId).single();
+          found = bookingForCustomer(mine, today, { pax: full?.pax, depositPerPerson: deposit, bank: co?.settings?.bank_account ?? null });
+        }
+      } catch (err) {
+        console.error("find_booking", (err as Error).message);
+        found = { found: false, error: "TravelCRM did not answer. Do not guess: call handover_to_staff (person_only false) so staff send the invoice." };
+      }
+      out = found;
+      summary = `find_booking · ${found.found ? found.status : "not found"}`;
       break;
     }
     case "get_booking":

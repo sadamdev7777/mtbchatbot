@@ -34,6 +34,7 @@ export function SettingsHome({ items }: { items: SettingsItem[] }) {
         const q = quality(data?.quality_rating ?? null);
         put("channel", { text: q.label, bad: q.bad });
       });
+      if (items.some((i) => i.key === "bank")) sb.from("companies").select("settings").limit(1).maybeSingle().then(({ data }) => put("bank", data?.settings?.bank_account?.number ? { text: "The bot gives this account with the invoice" } : { text: "Not set yet", bad: true }));
       sb.from("labels").select("id", { count: "exact", head: true }).then(({ count }) => put("labels", { text: s(count ?? 0, "label") }));
       sb.from("automation_rules").select("enabled").then(({ data }) => put("automation", { text: `${(data ?? []).filter((r) => r.enabled).length} of ${(data ?? []).length} switched on` }));
       sb.from("integrations").select("key, status").then(({ data }) => {
