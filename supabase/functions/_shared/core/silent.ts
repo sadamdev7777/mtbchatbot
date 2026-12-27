@@ -42,9 +42,12 @@ export const withoutHandoverTalk = (text: string): string => hideHandover(text).
  * Outside office hours: the one line the customer gets when the bot has no answer; null while the office is open.
  * It never names a day or a time: "kami balas pagi Isnin" tells a customer to go away for two days.
  */
-export function closedLine(now: Date, hours: OfficeHours | null | undefined, tz = DEFAULT_TZ, o: { english?: boolean; holidays?: string[] } = {}): string | null {
+export function closedLine(now: Date, hours: OfficeHours | null | undefined, tz = DEFAULT_TZ, o: { english?: boolean; holidays?: string[]; title?: string; /** "question": one answer is missing, the assistant itself asks. "person": the customer wants or needs somebody. null: no assistant on this chat. */ as?: "question" | "person" | null } = {}): string | null {
   if (isWithinOfficeHours(now, hoursToday(hours, o.holidays, now, tz), tz)) return null;
-  return o.english ? "Thank you, let us check on that and we will update you here." : "Baik cik, kami semak dulu ya. Nanti kami maklumkan di sini.";
+  const t = o.title ?? "cik";
+  if (o.as === "question") return o.english ? "Good question, let me check this with my manager first. I'll update you here as soon as I have the answer :)" : `Baik ${t}, soalan ni saya check dengan manager saya dulu ya. Dapat je jawapan, saya update di sini :)`;
+  if (o.as === "person") return o.english ? "Alright, let me pass this to my manager first. I'll update you here :)" : `Baik ${t}, saya bawa hal ni pada manager saya dulu ya. Nanti saya update di sini :)`;
+  return o.english ? "Thank you, let us check on that and we will update you here." : `Baik ${t}, kami semak dulu ya. Nanti kami maklumkan di sini.`;
 }
 
 /** How to address a customer, from the title on their enquiry form; "cik" when it is not known. */
@@ -54,12 +57,13 @@ export function titleOf(name: string | null | undefined): string {
 }
 
 export const CHASE_GAP_MINUTES = 10;
+// Written as one person talking, in the owner's own words: "kami masih semak soalan encik" sounded like a machine.
 const CHASE_LINES = [
-  { ms: (t: string) => `Maaf ${t}, kami masih semak soalan ${t} tadi ya. Nanti kami maklumkan di sini.`, en: "Sorry, we are still checking on your question. We will update you here." },
-  { ms: (t: string) => `Maaf buat ${t} tertunggu. Soalan ${t} masih dalam semakan, nanti kami maklumkan di sini ya.`, en: "Sorry to keep you waiting. Your question is still being checked and we will update you here." },
-  { ms: (t: string) => `Terima kasih sebab sabar menunggu ya ${t}. Kami belum lupa soalan ${t} tadi.`, en: "Thank you for your patience. We have not forgotten your question." },
+  { ms: (_t: string) => "Maaf ya, saya masih check lagi soalan tadi dengan manager saya. Dapat je jawapan, saya update asap :)", en: "Sorry, I'm still checking this with my manager. I'll update you as soon as I have the answer :)" },
+  { ms: (t: string) => `Maaf sangat buat ${t} tertunggu. Saya dah tanya manager saya sekali lagi, dapat je jawapan saya terus bagitahu ya :)`, en: "So sorry to keep you waiting. I've asked my manager again and will tell you the moment I hear back :)" },
+  { ms: (t: string) => `Saya tak lupa soalan ${t} tadi ya :) Tengah tunggu jawapan manager saya. Terima kasih sebab sabar.`, en: "I haven't forgotten your question :) I'm waiting for my manager's answer. Thank you for being patient." },
 ];
-const CHASE_SENT = /masih semak soalan|masih dalam semakan|belum lupa soalan|still checking on your|still being checked|not forgotten your question/i;
+const CHASE_SENT = /masih check lagi soalan|dah tanya manager saya sekali lagi|tak lupa soalan|still checking this with my manager|asked my manager again|haven't forgotten your question|masih semak soalan|masih dalam semakan/i;
 export const isChaseLine = (body: string | null | undefined) => CHASE_SENT.test(body ?? "");
 
 /**

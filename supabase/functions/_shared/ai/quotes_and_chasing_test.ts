@@ -14,8 +14,9 @@ Deno.test("a chasing customer gets one short line, ten minutes apart, three at m
   const sent: { created_at: string }[] = [], lines: string[] = [];
   for (const min of [0, 4, 12, 30, 60]) { const l = chaseLine(sent, at(min), { title: "encik" }); if (l) { lines.push(l); sent.push({ created_at: at(min).toISOString() }); } }
   assertEquals([lines.length, new Set(lines).size, lines.every(isChaseLine)], [3, 3, true]);
-  assert(lines[0].includes("encik") && !/isnin|esok|staf/i.test(lines.join(" ")));
-  assert(!isChaseLine("Baik cik, kami semak dulu ya. Nanti kami maklumkan di sini."));
+  assertEquals(lines[0], "Maaf ya, saya masih check lagi soalan tadi dengan manager saya. Dapat je jawapan, saya update asap :)");
+  assert(lines[1].includes("encik") && !/isnin|esok|staf|\bkami\b/i.test(lines.join(" ")));
+  assert(!isChaseLine("Baik cik, soalan ni saya check dengan manager saya dulu ya. Dapat je jawapan, saya update di sini :)"));
   assertEquals(["Tlg respon", "hello", "dah ada jawapan?", "ok terima kasih"].map(isChasing), [true, true, true, false]);
   assertEquals(["Encik Hasman", "Puan A", "Pn. B", "Aminah", null].map(titleOf), ["encik", "puan", "puan", "cik", "cik"]);
 });
