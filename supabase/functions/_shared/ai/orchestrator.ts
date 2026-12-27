@@ -496,7 +496,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
     if (noAnswer) return finish("handover", "customer_chasing"); // nothing new for staff to read
   }
   if (turn.effects.handover) {
-    if (!chasing) await sendClosedLine(conv, company);
+    if (!chasing) await sendClosedLine(conv, company, turn.effects.handover.person_only ? "person" : "question");
     await applyHandover(conv, agent, turn.effects.handover);
     if (turn.effects.handover.suggested_reply) await saveDraft(conv, agent, runId, turn.effects.handover.suggested_reply, null);
   }
@@ -536,19 +536,24 @@ async function saveDraft(conv: any, agent: AgentRow, runId: string, body: string
   await db().from("ai_drafts").insert({ company_id: conv.company_id, conversation_id: conv.id, ai_run_id: runId, agent_id: agent.id, body, seat_data: seatData });
 }
 
+const customerTitle = (conv: any) => titleOf((conv.key_details as { enquiry?: { name?: string | null } } | null)?.enquiry?.name);
+/** "saya" must be the assistant the customer already talks to, not the company. */
+const waitingVoice = (conv: any): Pick<SendRequest, "sender_type" | "agent_id"> => (conv.agent_id ? { sender_type: "ai", agent_id: conv.agent_id } : { sender_type: "system" });
+
 /**
  * The office is closed and the bot has no answer: one line says we are checking, once per closed period.
  * During office hours nothing is sent; staff are alerted and answer themselves.
  */
-async function sendClosedLine(conv: any, company: any) {
+async function sendClosedLine(conv: any, company: any, as: "question" | "person" = "question") {
   const now = new Date();
   const { data: recent } = await db().from("messages").select("direction, type, body").eq("conversation_id", conv.id).eq("direction", "in").order("created_at", { ascending: false }).limit(5);
   const holidays = (company.settings?.holidays ?? []) as string[];
-  const line = closedLine(now, company.office_hours as OfficeHours, company.timezone, { english: customerWritesEnglish((recent ?? []).reverse()), holidays });
+  const line = closedLine(now, company.office_hours as OfficeHours, company.timezone, {
+    english: customerWritesEnglish((recent ?? []).reverse()), holidays, title: customerTitle(conv), as: conv.agent_id ? as : null });
   if (!line) return;
   const { count } = await db().from("messages").select("id", { count: "exact", head: true }).eq("conversation_id", conv.id).eq("direction", "out")
-    .or("body.like.*kami semak dulu ya*,body.like.*let us check on that*,body.like.*kami balas*pagi*").gte("created_at", closedSince(now, hoursToday(company.office_hours as OfficeHours, holidays, now), company.timezone).toISOString());
-  if (!count) await sendReply({ conversation_id: conv.id, kind: "text", sender_type: "system", purpose: "system", body: line });
+    .or("body.like.*check dengan manager saya dulu*,body.like.*pada manager saya dulu*,body.like.*with my manager first*,body.like.*to my manager first*,body.like.*kami semak dulu ya*,body.like.*let us check on that*,body.like.*kami balas*pagi*").gte("created_at", closedSince(now, hoursToday(company.office_hours as OfficeHours, holidays, now), company.timezone).toISOString());
+  if (!count) await sendReply({ conversation_id: conv.id, kind: "text", ...waitingVoice(conv), purpose: "system", body: line });
 }
 
 /** One short line for a customer who asks again while their question waits, and a fresh alert for the people who can answer it. */
@@ -557,11 +562,11 @@ async function answerChaser(conv: any) {
   const { data: recent } = await db().from("messages").select("direction, type, body, sender_type, created_at").eq("conversation_id", conv.id).eq("is_internal_note", false)
     .gte("created_at", conv.needs_staff_since ?? new Date(now.getTime() - 86400_000).toISOString()).order("created_at", { ascending: true }).limit(100);
   const sent = (recent ?? []).filter((m) => m.direction === "out" && isChaseLine(m.body));
-  const line = chaseLine(sent, now, { title: titleOf((conv.key_details as { enquiry?: { name?: string | null } } | null)?.enquiry?.name), english: customerWritesEnglish((recent ?? []).filter((m) => m.direction === "in")) });
+  const line = chaseLine(sent, now, { title: customerTitle(conv), english: customerWritesEnglish((recent ?? []).filter((m) => m.direction === "in")) });
   if (!line) return;
   const { data: fresh } = await db().from("conversations").select("holder_type, needs_staff").eq("id", conv.id).single();
   if (!fresh?.needs_staff || fresh.holder_type === "staff") return; // somebody took it while we were thinking
-  await sendReply({ conversation_id: conv.id, kind: "text", sender_type: "system", purpose: "system", body: line });
+  await sendReply({ conversation_id: conv.id, kind: "text", ...waitingVoice(conv), purpose: "system", body: line });
   const [{ data: team }, { data: owners }] = await Promise.all([
     db().from("team_members").select("member_id").eq("team_id", conv.team_id ?? "00000000-0000-0000-0000-000000000000"),
     db().from("members").select("id").eq("company_id", conv.company_id).eq("role", "owner").eq("status", "active"),
