@@ -11,9 +11,9 @@ import { type AgentRow, runAgentTurn, type TurnResult } from "./agent.ts";
 import { type EnquiryForm, matchPackage, parseEnquiryForm } from "./enquiry-form.ts";
 import { scheduleCloseSaleFollowups } from "./lifecycle.ts";
 import { type ChatModel, jsonOf, modelFor, textOf } from "./model.ts";
-import { mergeReplies, type TranscriptMessage } from "./prompt.ts";
+import { describeQuote, mergeReplies, type TranscriptMessage } from "./prompt.ts";
 import { attachImages } from "./images.ts";
-import { closedLine, closedSince, hideHandover, hoursToday, withoutHandoverTalk } from "../core/silent.ts";
+import { chaseLine, closedLine, closedSince, hideHandover, hoursToday, isChaseLine, isChasing, titleOf, withoutHandoverTalk } from "../core/silent.ts";
 import { passportContext } from "../passports.ts";
 import { needsAnswer, repeatsEarlier, sameText, withoutRepeats } from "../core/quiet.ts";
 
@@ -95,13 +95,22 @@ async function staffNameFor(conv: any, agent: AgentRow): Promise<string> {
   return "Muslimtravelbug";
 }
 
+/** The messages a customer answered with WhatsApp's reply function, described in a few words for the assistant. */
+async function quotedMessages(conversationId: string, ids: (string | null)[]): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids.filter((x): x is string => !!x))];
+  if (!wanted.length) return new Map();
+  const { data } = await db().from("messages").select("wa_message_id, direction, type, body, media_filename").eq("conversation_id", conversationId).in("wa_message_id", wanted);
+  return new Map((data ?? []).map((q) => [q.wa_message_id as string, describeQuote(q)]));
+}
+
 /** `since`: a new enquiry form starts the chat afresh, so the agent is not shown the previous enquiry. */
 async function transcriptFor(conversationId: string, since?: string | null): Promise<TranscriptMessage[]> {
-  let q = db().from("messages").select("direction, sender_type, body, type, created_at, media_path, media_mime, member:members(display_name)")
+  let q = db().from("messages").select("direction, sender_type, body, type, created_at, media_path, media_mime, reply_to_wa_id, member:members(display_name)")
     .eq("conversation_id", conversationId).eq("is_internal_note", false);
   if (since) q = q.gte("created_at", since);
   const { data } = await q.order("created_at", { ascending: false }).limit(40);
-  return (data ?? []).reverse().map((m: any) => ({ ...m, staff_name: m.member?.display_name ?? null }));
+  const quotes = await quotedMessages(conversationId, (data ?? []).filter((m) => m.direction === "in").map((m) => m.reply_to_wa_id));
+  return (data ?? []).reverse().map((m: any) => ({ ...m, staff_name: m.member?.display_name ?? null, quoted: (m.direction === "in" && quotes.get(m.reply_to_wa_id)) || null }));
 }
 
 // ---------------------------------------------------------------------------
@@ -344,6 +353,8 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
       const asked = (lately ?? []).find((m) => m.direction === "in" && m.body)?.body ?? "";
       await db().rpc("set_needs_staff", { p_conv: conv.id, p_reason: asked ? asked.replace(/\s+/g, " ").slice(0, 110) : "The customer wrote again" });
     }
+    // Only a person may go on here, but a customer who asks for an answer is not left without a word.
+    if (conv.holder_type === "none" && conv.needs_staff && mode === "auto" && isChasing((lately ?? []).find((m) => m.direction === "in")?.body)) await answerChaser(conv);
     return { decision: "none", reason: "staff_holds" };
   }
   if (opts.forceDraft && model && agent.status !== "resting") mode = "assist";
@@ -426,11 +437,13 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
     await db().rpc("set_not_customer", { p_conv: conv.id, p_type: nc.type, p_reason: nc.reason });
     return finish("none", `not_customer:${nc.type}`);
   }
+  let noAnswer = false;
   if (mode === "auto" && !turn.effects.handover) {
     // It wrote "staff will reply" without telling staff, or wrote nothing at all: staff must still hear about it.
     const talked = turn.replies.some((p) => hideHandover(p).promised);
     const nothing = !turn.replies.some((p) => withoutHandoverTalk(p));
     if (talked || (nothing && !opts.cutOff)) {
+      noAnswer = true;
       const asked = (lately ?? []).find((m) => m.direction === "in" && m.body)?.body ?? "";
       turn.effects.handover = { reason: asked ? `${asked.replace(/\s+/g, " ").slice(0, 110)} - bot had no answer` : "The bot had no answer", summary: `Customer's last message: ${asked.slice(0, 300) || "(no text)"}. The bot did not have the answer.`, person_only: false };
     }
@@ -476,8 +489,14 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   for (const a of turn.effects.attachments) {
     await sendViaGateway({ conversation_id: conv.id, kind: "media", sender_type: "ai", agent_id: agent.id, ai_run_id: runId, media: { path: a.path, mime: a.mime, filename: a.filename } });
   }
+  // The question was already with staff and the bot had nothing new to say: the customer is chasing.
+  const chasing = conv.needs_staff && !sentCount && !!turn.effects.handover && turn.effects.handover.person_only !== true;
+  if (chasing) {
+    await answerChaser(conv);
+    if (noAnswer) return finish("handover", "customer_chasing"); // nothing new for staff to read
+  }
   if (turn.effects.handover) {
-    await sendClosedLine(conv, company);
+    if (!chasing) await sendClosedLine(conv, company);
     await applyHandover(conv, agent, turn.effects.handover);
     if (turn.effects.handover.suggested_reply) await saveDraft(conv, agent, runId, turn.effects.handover.suggested_reply, null);
   }
@@ -530,6 +549,28 @@ async function sendClosedLine(conv: any, company: any) {
   const { count } = await db().from("messages").select("id", { count: "exact", head: true }).eq("conversation_id", conv.id).eq("direction", "out")
     .or("body.like.*kami semak dulu ya*,body.like.*let us check on that*,body.like.*kami balas*pagi*").gte("created_at", closedSince(now, hoursToday(company.office_hours as OfficeHours, holidays, now), company.timezone).toISOString());
   if (!count) await sendReply({ conversation_id: conv.id, kind: "text", sender_type: "system", purpose: "system", body: line });
+}
+
+/** One short line for a customer who asks again while their question waits, and a fresh alert for the people who can answer it. */
+async function answerChaser(conv: any) {
+  const now = new Date();
+  const { data: recent } = await db().from("messages").select("direction, type, body, sender_type, created_at").eq("conversation_id", conv.id).eq("is_internal_note", false)
+    .gte("created_at", conv.needs_staff_since ?? new Date(now.getTime() - 86400_000).toISOString()).order("created_at", { ascending: true }).limit(100);
+  const sent = (recent ?? []).filter((m) => m.direction === "out" && isChaseLine(m.body));
+  const line = chaseLine(sent, now, { title: titleOf((conv.key_details as { enquiry?: { name?: string | null } } | null)?.enquiry?.name), english: customerWritesEnglish((recent ?? []).filter((m) => m.direction === "in")) });
+  if (!line) return;
+  const { data: fresh } = await db().from("conversations").select("holder_type, needs_staff").eq("id", conv.id).single();
+  if (!fresh?.needs_staff || fresh.holder_type === "staff") return; // somebody took it while we were thinking
+  await sendReply({ conversation_id: conv.id, kind: "text", sender_type: "system", purpose: "system", body: line });
+  const [{ data: team }, { data: owners }] = await Promise.all([
+    db().from("team_members").select("member_id").eq("team_id", conv.team_id ?? "00000000-0000-0000-0000-000000000000"),
+    db().from("members").select("id").eq("company_id", conv.company_id).eq("role", "owner").eq("status", "active"),
+  ]);
+  const last = [...(recent ?? [])].reverse().find((m) => m.direction === "in" && m.body)?.body ?? "";
+  for (const id of new Set([...(team ?? []).map((t) => t.member_id as string), ...(owners ?? []).map((o) => o.id as string)])) {
+    await db().rpc("notify_member", { p_member: id, p_event: "needs_staff_assigned", p_title: `${conv.contact?.name ?? "A customer"} is asking again`,
+      p_body: `"${last.replace(/\s+/g, " ").slice(0, 80)}" · waiting for: ${conv.needs_staff_reason ?? "an answer"}`.slice(0, 200), p_link: `/inbox?c=${conv.id}` });
+  }
 }
 
 /** The bot's own replies skip the extra hop to the wa-send function (about a second each) and go through the same gateway code directly. */

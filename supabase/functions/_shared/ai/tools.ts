@@ -27,6 +27,27 @@ export function packagePrices(rows: { product_id: string; product_name: string; 
   };
 }
 
+/** "18. KOREA - SEOUL EVERLAND (JUNE - AUGUST) 2027" → "korea": packages are named country first in TravelCRM. */
+export function countryOf(name: string | null | undefined): string {
+  const t = String(name ?? "").replace(/^\s*\d+(\.\d+)?\s*[.)-]?\s*/, "");
+  return t.includes(" - ") ? t.split(" - ")[0].trim().toLowerCase().replace(/\s+selatan$/, "") : "";
+}
+
+/** Other packages of the same country that have the price a customer names (within RM20, before or after the promotion). */
+export async function packagesAtPrice(tb: Pick<TravelBoostProvider, "listPackages" | "searchProducts">, ownId: string, price: number, until: Awaited<ReturnType<typeof promoUntil>>) {
+  const list = tb.listPackages ? await tb.listPackages() : [];
+  const country = countryOf(list.find((p) => p.product_id === ownId)?.name);
+  if (!country) return [];
+  const near = (n?: number) => !!n && Math.abs(n - price) <= 20;
+  const found: { product_id: string; package: string; dates: Record<string, unknown>[] }[] = [];
+  for (const p of list.filter((x) => x.product_id !== ownId && countryOf(x.name) === country)) {
+    const { rows } = await tb.searchProducts({ destination: "", product_ids: [p.product_id], pax: 1, limit: 200 });
+    const hits = packagePrices(rows.map((x) => ({ ...x, ...offer(x, until) }))).dates.filter((d) => near(d.price_adult) || near((d as { price_adult_normal?: number }).price_adult_normal));
+    if (hits.length) found.push({ product_id: p.product_id, package: customerPackageName(p.name), dates: hits.slice(0, 6) });
+  }
+  return found.slice(0, 3);
+}
+
 export const TOOL_DEFS: ToolDef[] = [
   {
     name: "search_products", strict: true,
@@ -42,8 +63,9 @@ export const TOOL_DEFS: ToolDef[] = [
   {
     name: "package_prices", strict: true,
     description: "Every future date of ONE package with its adult price and seats left, across all months, plus the lowest adult price, the dates that have it and the deposit per person. Call it when the customer quotes a price from an ad, a poster, a picture or another person that differs from the price you gave, or asks which date is cheapest. For an ordinary 'what dates are there in <month>' question use search_products instead.",
-    input_schema: { type: "object", additionalProperties: false, required: ["product_id"], properties: {
+    input_schema: { type: "object", additionalProperties: false, required: ["product_id", "quoted_price"], properties: {
       product_id: nullable("string", "Package ID from search_products or list_packages; null for your own package"),
+      quoted_price: nullable("number", "The price per person the customer named, e.g. 3990; null when they named none. Other packages of the same country with that price are then listed too"),
     } },
   },
   {
@@ -337,9 +359,11 @@ export async function executeTool(name: string, input: any, ctx: ToolContext): P
       }
       const until = await promoUntil(ctx.companyId);
       const out0 = packagePrices([...seen.values()].map((x) => ({ ...x, ...offer(x, until) })));
-      out = out0.dates.length ? { ...out0, ...discountNote(out0.dates), note: "Adult prices per person. Group the dates by price when you show them, lowest first. Child, infant and single-room prices for a date come from search_products." }
+      const quoted = Number(input.quoted_price) || 0;
+      const others = quoted ? await packagesAtPrice(ctx.tb, id, quoted, until) : [];
+      out = out0.dates.length ? { ...out0, ...discountNote(out0.dates), ...(others.length ? { other_packages_at_this_price: others } : {}), note: "Adult prices per person. Group the dates by price when you show them, lowest first. Child, infant and single-room prices for a date come from search_products." }
         : { error: "No future dates found for this package." };
-      summary = `package_prices · ${out0.package ?? id} · ${out0.dates.length} dates${out0.lowest ? ` · from RM${out0.lowest.price_adult}` : ""}`;
+      summary = `package_prices · ${out0.package ?? id} · ${out0.dates.length} dates${out0.lowest ? ` · from RM${out0.lowest.price_adult}` : ""}${quoted ? ` · RM${quoted}: ${others.map((o) => o.package).join(", ") || "no other package"}` : ""}`;
       break;
     }
     case "get_package_info": {

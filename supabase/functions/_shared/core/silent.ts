@@ -47,6 +47,35 @@ export function closedLine(now: Date, hours: OfficeHours | null | undefined, tz 
   return o.english ? "Thank you, let us check on that and we will update you here." : "Baik cik, kami semak dulu ya. Nanti kami maklumkan di sini.";
 }
 
+/** How to address a customer, from the title on their enquiry form; "cik" when it is not known. */
+export function titleOf(name: string | null | undefined): string {
+  const t = /^\s*(encik|en\.?|tuan|puan|pn\.?|cik)\b/i.exec(name ?? "")?.[1].toLowerCase().replace(".", "");
+  return t === "encik" || t === "en" ? "encik" : t === "tuan" ? "tuan" : t === "puan" || t === "pn" ? "puan" : "cik";
+}
+
+export const CHASE_GAP_MINUTES = 10;
+const CHASE_LINES = [
+  { ms: (t: string) => `Maaf ${t}, kami masih semak soalan ${t} tadi ya. Nanti kami maklumkan di sini.`, en: "Sorry, we are still checking on your question. We will update you here." },
+  { ms: (t: string) => `Maaf buat ${t} tertunggu. Soalan ${t} masih dalam semakan, nanti kami maklumkan di sini ya.`, en: "Sorry to keep you waiting. Your question is still being checked and we will update you here." },
+  { ms: (t: string) => `Terima kasih sebab sabar menunggu ya ${t}. Kami belum lupa soalan ${t} tadi.`, en: "Thank you for your patience. We have not forgotten your question." },
+];
+const CHASE_SENT = /masih semak soalan|masih dalam semakan|belum lupa soalan|still checking on your|still being checked|not forgotten your question/i;
+export const isChaseLine = (body: string | null | undefined) => CHASE_SENT.test(body ?? "");
+
+/**
+ * The customer writes again while their question waits for staff and the bot has nothing to say. Silence reads as being
+ * ignored, so they get one short line: at most three while the question is open, ten minutes apart, never the same words.
+ */
+export function chaseLine(sent: { created_at: string }[], now: Date, o: { title?: string; english?: boolean } = {}): string | null {
+  const line = CHASE_LINES[sent.length];
+  if (!line || sent.some((m) => now.getTime() - Date.parse(m.created_at) < CHASE_GAP_MINUTES * 60_000)) return null;
+  return o.english ? line.en : line.ms(o.title ?? "cik");
+}
+
+/** "Tlg respon", "hello?", "mana jawapannya": asking for an answer, in a chat only a person may continue. */
+export const isChasing = (text: string | null | undefined): boolean =>
+  /\b(tlg|tolong|respon\w*|respond|reply|balas|jawab|jawapan|tunggu|lama(nya)?|hello|helo|hai|hi|update|bila|any news|waiting)\b|\?\s*$/i.test(text ?? "");
+
 /** Office hours with today shut when today is one of the company's holidays (dates as YYYY-MM-DD, Malaysia time). */
 export function hoursToday(hours: OfficeHours | null | undefined, holidays: unknown, now = new Date(), tz = DEFAULT_TZ): OfficeHours {
   const h = hours ?? DEFAULT_OFFICE_HOURS;
