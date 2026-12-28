@@ -315,12 +315,15 @@ export function runCostUsd(model: string, u: { input: number; output: number; ca
 /**
  * Lead temperature, decided by fixed rules from what the customer did (the AI only reports the signals):
  * NEW   an enquiry came in, the customer has not discussed it yet (even a form with every detail is NEW)
- * WARM  the customer asked at least WARM_QUESTIONS real questions about the trip
- * HOT   the customer is ready to book (chose a date, asked to lock a seat or for a quotation, gave booking details, asked how to pay, sent a receipt)
- * COLD  the customer said they are not going, or went quiet too long
+ * WARM  the customer chose a date and is talking to us, or asked at least WARM_QUESTIONS real questions about the trip
+ * HOT   the customer wants to book (asked for the form, a seat or a quotation, gave booking details, asked how to pay, sent a receipt)
+ * COLD  the customer said they are not going, or has been quiet for COLD_DAYS days
+ * A date alone is not HOT: every website form carries one, and 71 of 79 "hot" chats had sent little more than that form.
  */
 export type Temperature = "NEW" | "WARM" | "HOT" | "COLD";
 export const WARM_QUESTIONS = 4;
+export const TALKING_MESSAGES = 3;
+export const COLD_DAYS = 3;
 export const READY_SIGNALS: Record<string, string> = {
   chose_date: "Chose a date", asked_lock_seat: "Asked to lock a seat", asked_quotation: "Asked for a formal quotation",
   gave_booking_details: "Gave name, IC or email to book", asked_payment: "Asked how to pay", sent_receipt: "Sent a payment receipt",
@@ -328,26 +331,24 @@ export const READY_SIGNALS: Record<string, string> = {
 export interface CustomerSignals { questions_so_far: number; ready_to_book: string | null; lost: string | null; detail: string }
 
 /** The temperature the signals call for, with the reason staff see; null when it stays as it is. */
-export function temperatureFrom(current: Temperature | null, s: CustomerSignals, questions: number): { name: Temperature; reason: string } | null {
+export function temperatureFrom(current: Temperature | null, s: CustomerSignals, questions: number, messages = 0): { name: Temperature; reason: string } | null {
   const detail = (s.detail ?? "").trim().slice(0, 120);
   const pick = (name: Temperature, reason: string) => (name === current ? null : { name, reason: detail && name !== "WARM" ? `${reason}: ${detail}` : reason });
   if (s.lost?.trim()) return pick("COLD", `Not going (${s.lost.trim().slice(0, 80)})`);
-  if (s.ready_to_book && READY_SIGNALS[s.ready_to_book]) return pick("HOT", READY_SIGNALS[s.ready_to_book]);
+  if (s.ready_to_book && s.ready_to_book !== "chose_date" && READY_SIGNALS[s.ready_to_book]) return pick("HOT", READY_SIGNALS[s.ready_to_book]);
   if (current === "HOT") return null; // only a ready signal makes HOT; it cools with time, not with questions
   if (questions >= WARM_QUESTIONS) return current === "WARM" ? null : pick("WARM", `Asked ${questions} questions about the trip`);
+  if (s.ready_to_book === "chose_date" && messages >= TALKING_MESSAGES) return current === "WARM" ? null : { name: "WARM", reason: detail ? `Chose a date: ${detail}` : "Chose a date" };
   if (current === null) return pick("NEW", "New enquiry");
   if (current === "COLD") return pick("NEW", "Wrote again after going quiet");
   return null;
 }
 
-/** Quiet customers cool down: HOT → WARM after 7 days, WARM → COLD after 14, NEW → COLD after 3 (counted from their last message). */
+/** A customer who has been quiet for COLD_DAYS days is COLD, whatever they were before (counted from their last message). */
 export function decayTemperature<T extends Temperature>(current: T, lastInboundAt: Date | null, now: Date): Temperature {
   if (!lastInboundAt) return current;
   const days = (now.getTime() - lastInboundAt.getTime()) / 86400000;
-  if (current === "HOT" && days >= 7) return days >= 14 ? "COLD" : "WARM";
-  if (current === "WARM" && days >= 14) return "COLD";
-  if (current === "NEW" && days >= 3) return "COLD";
-  return current;
+  return days >= COLD_DAYS ? "COLD" : current;
 }
 
 /**

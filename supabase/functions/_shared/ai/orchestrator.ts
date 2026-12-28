@@ -652,7 +652,8 @@ async function applyTemperature(conv: any, agent: AgentRow, e: TurnResult["effec
   const known = Number((conv.key_details ?? {}).questions_asked ?? 0);
   const questions = Math.max(known, e.signals?.questions_so_far ?? 0);
   if (questions > known) e.keyDetails = { ...e.keyDetails, questions_asked: questions };
-  const next = temperatureFrom(current, e.signals ?? { questions_so_far: 0, ready_to_book: null, lost: null, detail: "" }, questions);
+  const { count: messages } = await db().from("messages").select("id", { count: "exact", head: true }).eq("conversation_id", conv.id).eq("direction", "in").not("type", "in", "(reaction,sticker)");
+  const next = temperatureFrom(current, e.signals ?? { questions_so_far: 0, ready_to_book: null, lost: null, detail: "" }, questions, messages ?? 0);
   if (!next) return;
   const byStaff = row?.set_by_type === "staff" && Date.now() - Date.parse(row.updated_at) < 7 * 86400000;
   if (byStaff && next.name !== "COLD") return;
