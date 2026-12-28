@@ -1,7 +1,7 @@
-import { MorningReport } from "@/components/night/morning-report";
+import { MorningSales } from "@/components/night/morning-sales";
 
 export const metadata = { title: "Morning report" };
 
 export default function Page() {
-  return <MorningReport />;
+  return <MorningSales />;
 }

@@ -128,10 +128,9 @@ Deno.test("follow-up stop rules", () => {
 Deno.test("cost and temperature decay", () => {
   assertEquals(runCostUsd("claude-sonnet-5-5", { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 }), 2);
   const now = new Date("2026-11-17T00:00:00Z");
-  assertEquals(decayTemperature("HOT", new Date("2026-11-09T00:00:00Z"), now), "WARM");
-  assertEquals(decayTemperature("HOT", new Date("2026-11-12T00:00:00Z"), now), "HOT");
-  assertEquals(decayTemperature("WARM", new Date("2026-11-04T00:00:00Z"), now), "WARM");
-  assertEquals(decayTemperature("WARM", new Date("2026-11-02T00:00:00Z"), now), "COLD");
+  assertEquals(decayTemperature("HOT", new Date("2026-11-09T00:00:00Z"), now), "COLD");
+  assertEquals(decayTemperature("HOT", new Date("2026-11-15T00:00:00Z"), now), "HOT");
+  assertEquals(decayTemperature("WARM", new Date("2026-11-13T00:00:00Z"), now), "COLD");
   assertEquals(decayTemperature("NEW", new Date("2026-11-15T00:00:00Z"), now), "NEW");
   assertEquals(decayTemperature("NEW", new Date("2026-11-13T23:00:00Z"), now), "COLD");
   assertEquals(decayTemperature("COLD", new Date("2026-01-01T00:00:00Z"), now), "COLD");
@@ -150,6 +149,10 @@ Deno.test("lead temperature rules", () => {
   assertEquals(temperatureFrom("HOT", s({ lost: "bajet tak cukup" }), 10)?.name, "COLD");
   assertEquals(temperatureFrom("COLD", s({}), 2), { name: "NEW", reason: "Wrote again after going quiet" });
   assertEquals(temperatureFrom("NEW", s({ ready_to_book: "not_a_signal" }), 0), null);
+  // A date alone: nothing on the form itself, WARM once they talk, never HOT.
+  assertEquals(temperatureFrom("NEW", s({ ready_to_book: "chose_date" }), 0, 1), null);
+  assertEquals(temperatureFrom("NEW", s({ ready_to_book: "chose_date", detail: "20 April" }), 1, 3), { name: "WARM", reason: "Chose a date: 20 April" });
+  assertEquals(temperatureFrom("HOT", s({ ready_to_book: "chose_date" }), 1, 5), null);
 });
 
 Deno.test("data deletion requests", () => {
