@@ -132,11 +132,11 @@ export async function runLeave(now = new Date(), onLeaveFromHr: (companyId: stri
   return { moved };
 }
 
-/** Quiet customers cool down (decayTemperature): HOT → WARM after 7 days, WARM → COLD after 14, NEW → COLD after 3. */
+/** Customers who have been quiet for 3 days turn COLD (decayTemperature). A customer with a booking is no longer a lead. */
 export async function runTemperatureDecay(now = new Date()) {
   const { data: rows } = await db().from("conversation_labels")
-    .select("conversation_id, company_id, label:labels!inner(name, group), conversation:conversations!inner(last_inbound_at, status)")
-    .eq("label.group", "temperature").in("label.name", ["HOT", "WARM", "NEW"]).neq("conversation.status", "closed");
+    .select("conversation_id, company_id, label:labels!inner(name, group), conversation:conversations!inner(last_inbound_at, status, stage)")
+    .eq("label.group", "temperature").in("label.name", ["HOT", "WARM", "NEW"]).neq("conversation.status", "closed").in("conversation.stage", ["lead", "lost"]);
   let decayed = 0;
   const ids = new Map<string, string | null>();
   for (const row of rows ?? []) {

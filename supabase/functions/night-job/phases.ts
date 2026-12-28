@@ -48,17 +48,35 @@ async function suggest(ctx: Ctx, s: { kind: string; title: string; payload: Reco
   return data?.id as string;
 }
 
+const dayMessages = (ctx: Ctx, senderType: "ai" | "staff") => db().from("messages").select("conversation_id").eq("company_id", ctx.companyId).eq("sender_type", senderType)
+  .gte("created_at", ctx.from).lt("created_at", ctx.to).neq("type", "event").neq("type", "tool").eq("is_internal_note", false).order("created_at").order("id");
+
+/** Runs jobs a few at a time and starts none after the deadline. Returns how many ran. */
+export async function pool<T>(jobs: T[], size: number, until: number, run: (job: T) => Promise<void>): Promise<number> {
+  let next = 0, done = 0;
+  await Promise.all(Array.from({ length: size }, async () => {
+    while (next < jobs.length && Date.now() < until) { const job = jobs[next++]; await run(job); done++; }
+  }));
+  return done;
+}
+
 async function chatsOfDay(ctx: Ctx, senderType: "ai" | "staff") {
-  const { data: msgs } = await db().from("messages").select("conversation_id").eq("company_id", ctx.companyId).eq("sender_type", senderType)
-    .gte("created_at", ctx.from).lt("created_at", ctx.to).neq("type", "event").neq("type", "tool").eq("is_internal_note", false);
-  const ids = [...new Set((msgs ?? []).map((m) => m.conversation_id))];
+  const { data: msgs } = await dayMessages(ctx, senderType).range(0, 999);
+  let page = msgs ?? [];
+  const all = [...page];
+  // The database hands out 1,000 rows at a time; a busy day has more.
+  for (let at = page.length; page.length === 1000; at += 1000) {
+    page = (await dayMessages(ctx, senderType).range(at, at + 999)).data ?? [];
+    all.push(...page);
+  }
+  const ids = [...new Set(all.map((m) => m.conversation_id as string))];
   const out: { id: string; agent_id: string | null; stage: string; needs_staff_reason: string | null; messages: { direction: string; sender_type: string; body: string | null; status: string; error_code: string | null; created_at: string; type: string }[] }[] = [];
-  for (const id of ids) {
+  await pool(ids, 8, Infinity, async (id) => {
     const { data: c } = await db().from("conversations").select("id, agent_id, stage, needs_staff_reason").eq("id", id).single();
     const { data: m } = await db().from("messages").select("direction, sender_type, body, status, error_code, created_at, type").eq("conversation_id", id)
       .eq("is_internal_note", false).gte("created_at", ctx.from).lt("created_at", ctx.to).order("created_at");
     if (c) out.push({ ...c, messages: m ?? [] });
-  }
+  });
   return out;
 }
 
@@ -68,6 +86,7 @@ const strip = (b: string | null) => (b ?? "").replace(/^\*[^*\n]+\*\n/, "");
 // 00:00 — audit all bot chats (all, not a sample)
 // ---------------------------------------------------------------------------
 async function audit(ctx: Ctx) {
+  const started = Date.now();
   const chats = await chatsOfDay(ctx, "ai");
   const findings: { conversation_id: string; issue: string; detail: string }[] = [];
   for (const c of chats) {
@@ -93,17 +112,22 @@ async function audit(ctx: Ctx) {
     }
   }
   // Opus reads every chat for invented facts and unanswered questions (batched).
-  for (let i = 0; i < chats.length; i += 15) {
-    const batch = chats.slice(i, i + 15);
+  // The server stops a job after about six minutes, and one batch takes over a minute: one after the other, a day with
+  // 107 chats was never finished and its findings were lost. Five at a time, and none started after three and a half minutes.
+  const batches: (typeof chats)[] = [];
+  for (let i = 0; i < chats.length; i += 15) batches.push(chats.slice(i, i + 15));
+  let read = 0;
+  await pool(batches, 5, started + 210_000, async (batch) => {
     const r = await opus<{ findings: { conversation_id: string; issue: string; detail: string }[] }>(ctx,
       "You audit WhatsApp chats between a Malaysian travel agency's AI assistant and customers. Report only real problems: invented facts (anything not supported by tools/knowledge), wrong seat claims, questions the bot left unanswered, prices given without asking for the booking. JSON only.",
       batch.map((c) => `CHAT ${c.id}\n${c.messages.map((m) => `${m.direction === "in" ? "CUSTOMER" : m.sender_type.toUpperCase()}: ${strip(m.body)}`).join("\n")}`).join("\n\n"),
       { type: "object", additionalProperties: false, required: ["findings"], properties: { findings: { type: "array", items: { type: "object", additionalProperties: false, required: ["conversation_id", "issue", "detail"], properties: {
         conversation_id: { type: "string" }, issue: { type: "string", enum: ["price_no_booking_ask", "unanswered_question", "invented_fact", "wrong_seat_claim", "style_break"] }, detail: { type: "string" } } } } } });
     for (const f of r?.findings ?? []) if (!findings.some((x) => x.conversation_id === f.conversation_id && x.issue === f.issue)) findings.push(f);
-  }
+    read += batch.length;
+  });
   const { count: failed } = await db().from("messages").select("id", { count: "exact", head: true }).eq("company_id", ctx.companyId).eq("status", "failed").gte("created_at", ctx.from).lt("created_at", ctx.to);
-  const counts: Record<string, number> = { chats_audited: chats.length, failed_messages: failed ?? 0 };
+  const counts: Record<string, number> = { chats_audited: read, chats_of_day: chats.length, failed_messages: failed ?? 0 };
   for (const f of findings) counts[f.issue] = (counts[f.issue] ?? 0) + 1;
   return { counts, findings: findings.slice(0, 200) };
 }
@@ -289,7 +313,7 @@ async function staffLearning(ctx: Ctx) {
     const leads = new Set<string>(((tm ?? []) as unknown as { member: { id: string; role: string; status: string } }[]).filter((x) => x.member.role === "team_lead" && x.member.status === "active").map((x) => x.member.id));
     if (team?.lead_member_id) leads.add(team.lead_member_id);
     for (const id of leads) {
-      await db().rpc("notify_member", { p_member: id, p_event: "morning_report", p_title: `${TRAINER}: ${n} ${n === 1 ? "answer" : "answers"} to review for ${team?.name ?? "your team"}`, p_body: "Picked up from yesterday's staff chats. The bot learns them only after you approve.", p_link: "/morning-report" });
+      await db().rpc("notify_member", { p_member: id, p_event: "morning_report", p_title: `${TRAINER}: ${n} ${n === 1 ? "answer" : "answers"} to review for ${team?.name ?? "your team"}`, p_body: "Picked up from yesterday's staff chats. The bot learns them only after you approve.", p_link: "/morning-report/bot" });
     }
   }
   return { trainer: TRAINER, staff_chats_read: chats.length, answers_proposed: proposed };
@@ -329,7 +353,7 @@ async function staffAudit(ctx: Ctx) {
     const { data: m } = await db().from("members").select("display_name, team_members(team:teams(lead_member_id))").eq("id", member).single();
     const lead = (m?.team_members as any[])?.[0]?.team?.lead_member_id;
     if (lead) {
-      await db().rpc("notify_member", { p_member: lead, p_event: "morning_report", p_title: `Coaching note: ${m?.display_name}`, p_body: `${n} chats held by ${m?.display_name} still need staff attention.`, p_link: "/morning-report" });
+      await db().rpc("notify_member", { p_member: lead, p_event: "morning_report", p_title: `Coaching note: ${m?.display_name}`, p_body: `${n} chats held by ${m?.display_name} still need staff attention.`, p_link: "/morning-report/bot" });
       coached++;
     }
   }
@@ -381,10 +405,12 @@ async function report(ctx: Ctx) {
   const { data: r } = await db().from("night_reports").select("phases").eq("id", ctx.reportId).single();
   const ph = r?.phases ?? {};
   const { count: chats } = await db().from("conversations").select("id", { count: "exact", head: true }).eq("company_id", ctx.companyId).gte("last_message_at", ctx.from).lt("last_message_at", ctx.to);
-  const { count: deposits } = await db().from("messages").select("id", { count: "exact", head: true }).eq("company_id", ctx.companyId).eq("type", "event").gte("created_at", ctx.from).lt("created_at", ctx.to).contains("meta", { kind: "stage", stage: "deposit" });
+  const { data: sales } = await db().rpc("morning_sales", { p_company: ctx.companyId, p_day: ctx.reportDate });
+  const temp = (t: string) => ((sales?.people ?? []) as { temp: string }[]).filter((p) => p.temp === t).length;
+  const deposits = Number(sales?.paid?.customers ?? 0), forms = Number(sales?.forms?.customers ?? 0);
   const { count: pending } = await db().from("suggestions").select("id", { count: "exact", head: true }).eq("company_id", ctx.companyId).eq("status", "pending");
   const summary = {
-    chats: chats ?? 0, deposits: deposits ?? 0, pending_suggestions: pending ?? 0,
+    chats: chats ?? 0, deposits, forms, hot: temp("HOT"), warm: temp("WARM"), cold: temp("COLD"), pending_suggestions: pending ?? 0,
     chats_audited: ph.audit?.counts?.chats_audited ?? 0, price_no_booking_ask: ph.audit?.counts?.price_no_booking_ask ?? 0,
     unanswered_questions: ph.audit?.counts?.unanswered_question ?? 0, untouched_needs_staff: ph.staff_audit?.untouched_needs_staff ?? 0,
     insights: ph.deposit_compare?.insights ?? [],
@@ -399,7 +425,7 @@ async function report(ctx: Ctx) {
   await db().from("night_reports").update({ summary, body, status: "ready" }).eq("id", ctx.reportId);
 
   const { data: admins } = await db().from("members").select("id").eq("company_id", ctx.companyId).in("role", ["owner", "admin"]).eq("status", "active");
-  for (const a of admins ?? []) await db().rpc("notify_member", { p_member: a.id, p_event: "morning_report", p_title: "Morning report is ready", p_body: `${summary.pending_suggestions} suggestion(s) to review`, p_link: "/morning-report" });
+  for (const a of admins ?? []) await db().rpc("notify_member", { p_member: a.id, p_event: "morning_report", p_title: "Morning report is ready", p_body: `Yesterday: ${forms} filled in the form, ${deposits} paid. Now: ${summary.hot} hot, ${summary.warm} warm, ${summary.cold} cold`, p_link: "/morning-report" });
 
   // WhatsApp to the owner via the approved template
   const number = String(ctx.settings?.owner_report_number ?? "").replace(/\D/g, "");

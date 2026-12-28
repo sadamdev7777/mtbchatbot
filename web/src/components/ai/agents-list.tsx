@@ -184,7 +184,7 @@ export function AgentsList() {
       {trainer ? (
         <section aria-label="Back office" className="flex flex-col gap-2">
           <h2 className="text-[15px] font-bold">Behind the scenes</h2>
-          <Link href="/morning-report" className="no-underline">
+          <Link href="/morning-report/bot" className="no-underline">
             <Card className="flex items-center gap-3 p-4 text-ink hover:bg-panel">
               <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#F5F3FF] text-xl">🎓</span>
               <div className="min-w-0 flex-1">
