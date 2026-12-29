@@ -21,7 +21,7 @@ const TABS: { key: InboxTab; label: string }[] = [
 
 const V2_TABS = (["all", "needs", "mine", "bot", "others"] as const).map((k) => TABS.find((t) => t.key === k)!);
 
-export interface ListFilters { channel: string; label: string; stage: string; agent: string; q: string; showClosed: boolean; scope: "" | "team" | "unassigned" }
+export interface ListFilters { channel: string; label: string; stage: string; agent: string; owner: string; q: string; showClosed: boolean; scope: "" | "team" | "unassigned" }
 
 type Row = Conversation & { contact: NonNullable<Conversation["contact"]>; conversation_labels: { label_id: string }[] };
 
@@ -30,7 +30,7 @@ function inTab(r: Row, tab: InboxTab, me: { member_id: string; team_ids: string[
   if (tab === "others") return !!r.not_customer;
   if (r.not_customer) return false;
   switch (tab) {
-    case "mine": return r.holder_member_id === me.member_id;
+    case "mine": return r.owner_member_id === me.member_id || r.holder_member_id === me.member_id;
     case "team": return !!r.team_id && me.team_ids.includes(r.team_id);
     case "needs": return !!r.needs_staff;
     case "bot": return r.holder_type === "ai" && !r.needs_staff;
@@ -43,7 +43,7 @@ function applyTab(query: any, tab: InboxTab, me: { member_id: string; team_ids: 
   if (tab === "others") return query.not("not_customer", "is", null);
   query = query.is("not_customer", null);
   switch (tab) {
-    case "mine": return query.eq("holder_member_id", me.member_id);
+    case "mine": return query.or(`owner_member_id.eq.${me.member_id},holder_member_id.eq.${me.member_id}`);
     case "team": return me.team_ids.length ? query.in("team_id", me.team_ids) : query.eq("id", "00000000-0000-0000-0000-000000000000");
     case "needs": return query.eq("needs_staff", true);
     case "bot": return query.eq("holder_type", "ai").eq("needs_staff", false);
@@ -58,7 +58,7 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
   const me = useMe();
   const [rows, setRows] = useState<Row[]>([]);
   const [counts, setCounts] = useState<Partial<Record<InboxTab, number>>>({});
-  const [f, setF] = useState<ListFilters>({ channel: "", label: "", stage: "", agent: "", q: "", showClosed: false, scope: "" });
+  const [f, setF] = useState<ListFilters>({ channel: "", label: "", stage: "", agent: "", owner: "", q: "", showClosed: false, scope: "" });
   const [now, setNow] = useState(() => Date.now());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // What each tab showed last time, so going back to it is instant; the fresh list then replaces it.
@@ -96,6 +96,7 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
     if (f.channel) q = q.eq("channel_id", f.channel);
     if (f.stage) q = q.eq("stage", f.stage);
     if (f.agent) q = q.eq("agent_id", f.agent);
+    if (f.owner) q = q.eq("owner_member_id", f.owner);
     if (f.q.trim()) {
       const s = f.q.trim().replace(/[%,()]/g, "");
       // Numbers are stored as 60198100010: accept "019-810 0010", "+60 19 810 0010" or just the last digits.
@@ -149,7 +150,7 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
   const unreadOf = (r: Row) => r.status !== "closed" && isUnread(reads.get(r.id), r.last_inbound_at) && (selected !== r.id || wasAutoOpened(r.id));
   const unreadCount = rows.filter(unreadOf).length;
   const shownRows = unreadOnly ? rows.filter((r) => unreadOf(r) || r.id === selected) : rows;
-  const filtersOn = [f.label, f.stage, f.agent, f.scope, f.showClosed ? "1" : "", v2 && unreadOnly ? "1" : ""].filter(Boolean).length;
+  const filtersOn = [f.label, f.stage, f.agent, f.owner, f.scope, f.showClosed ? "1" : "", v2 && unreadOnly ? "1" : ""].filter(Boolean).length;
   // New design: chats that need staff sit in their own group on top; a search is one plain list.
   const groups = v2 && !f.q.trim() && tab !== "needs"
     ? [{ title: "Needs staff", late: true, rows: shownRows.filter((r) => r.needs_staff) }, { title: tab === "others" ? "Not customers" : "Other chats", late: false, rows: shownRows.filter((r) => !r.needs_staff) }].filter((g) => g.rows.length)
@@ -209,7 +210,7 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
         </div>
         {v2 && !showFilters ? null : <div className={cn("flex items-start justify-between gap-3", v2 && "flex-col pb-3")}>
         <details open={v2 || undefined} className={cn("min-w-0 flex-1 text-[13px]", v2 && "w-full [&>summary]:hidden")}>
-          <summary className="cursor-pointer font-semibold text-muted">Filters{[f.label, f.stage, f.agent, f.scope, f.showClosed ? "1" : ""].filter(Boolean).length ? ` (${[f.label, f.stage, f.agent, f.scope, f.showClosed ? "1" : ""].filter(Boolean).length} on)` : ""}</summary>
+          <summary className="cursor-pointer font-semibold text-muted">Filters{[f.label, f.stage, f.agent, f.owner, f.scope, f.showClosed ? "1" : ""].filter(Boolean).length ? ` (${[f.label, f.stage, f.agent, f.owner, f.scope, f.showClosed ? "1" : ""].filter(Boolean).length} on)` : ""}</summary>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <select aria-label="Label" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} className="h-9 rounded-lg border border-input px-2">
               <option value="">Any label</option>
@@ -223,6 +224,10 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
               <option value="">Any agent</option>
               {dir.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
+            {me.role !== "staff" ? <select aria-label="Whose lead" value={f.owner} onChange={(e) => setF({ ...f, owner: e.target.value })} className="h-9 rounded-lg border border-input px-2">
+              <option value="">Anyone&apos;s leads</option>
+              {dir.members.filter((m) => m.status === "active" && m.role !== "accounts").map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
+            </select> : null}
             <select aria-label="Team or unassigned" value={f.scope} onChange={(e) => setF({ ...f, scope: e.target.value as ListFilters["scope"] })} className="h-9 rounded-lg border border-input px-2">
               <option value="">Any team</option><option value="team">My team only</option><option value="unassigned">Unassigned only</option>
             </select>
@@ -262,7 +267,7 @@ export function ChatList({ dir, selected, onSelect, tab, setTab }: {
               action={<button type="button" onClick={toggleRead} className="flex h-full w-24 flex-col items-center justify-center gap-1 bg-brand text-xs font-semibold text-white">
                 <span aria-hidden className={cn("h-3 w-3 rounded-full", unread ? "border-2 border-white" : "bg-white")} />{unread ? "Read" : "Unread"}</button>}
               hoverAction={<button type="button" onClick={toggleRead} title={unread ? "Mark as read" : "Mark as unread"} className="rounded-full border border-input bg-white px-2 py-0.5 text-[11px] font-semibold text-body shadow-sm hover:bg-panel">{unread ? "Mark read" : "Mark unread"}</button>}>
-              {v2 ? <ChatRowV2 r={r} dir={dir} temp={temp} now={now} unread={unread} waitedMin={waitedMin} active={selected === r.id} from={from}
+              {v2 ? <ChatRowV2 r={r} dir={dir} mineOnly={me.role === "staff"} temp={temp} now={now} unread={unread} waitedMin={waitedMin} active={selected === r.id} from={from}
                 preview={plainWa(r.last_message_preview?.replace(/^\*[^*\n]+\*\n/, "") ?? "")}
                 onClick={() => { if (selected === r.id) window.dispatchEvent(new CustomEvent("mtb:engage", { detail: r.id })); onSelect(r.id); }} />
               : <button type="button" onClick={() => { if (selected === r.id) window.dispatchEvent(new CustomEvent("mtb:engage", { detail: r.id })); onSelect(r.id); }} aria-current={selected === r.id ? "true" : undefined}

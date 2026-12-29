@@ -20,7 +20,7 @@ export function AssignDialog({ open, onClose, conv, dir }: { open: boolean; onCl
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title="Assign chat" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={!team && !member}>Assign</Button></>}>
+    <Dialog open={open} onClose={onClose} title="Assign chat" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={!member && (!team || team === conv.team_id)}>Assign</Button></>}>
       <div className="flex flex-col gap-4">
         <Field label="Team" htmlFor="as-team">
           <Select id="as-team" value={team} onChange={(e) => { setTeam(e.target.value); setMember(""); }}>
@@ -28,9 +28,9 @@ export function AssignDialog({ open, onClose, conv, dir }: { open: boolean; onCl
             {dir.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </Select>
         </Field>
-        <Field label="Staff member" htmlFor="as-member" hint="Leave empty to put the chat in the team queue.">
+        <Field label="Staff member" htmlFor="as-member" hint={team && team !== conv.team_id ? "Leave empty to give it to the next person in that team." : "This person gets the lead and answers it. The bot stops."}>
           <Select id="as-member" value={member} onChange={(e) => setMember(e.target.value)}>
-            <option value="">Nobody yet</option>
+            <option value="">{team && team !== conv.team_id ? "Next in turn" : "Choose a person"}</option>
             {members.map((m) => <option key={m.id} value={m.id}>{m.display_name}{m.on_leave_until ? " (on leave)" : ""}</option>)}
           </Select>
         </Field>
