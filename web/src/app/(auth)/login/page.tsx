@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -82,12 +83,14 @@ function LoginForm() {
           <button type="button" aria-pressed={show} onClick={() => setShow(!show)} className="absolute inset-y-0 right-1 px-3 text-[13px] font-semibold text-brand">{show ? "Hide" : "Show"}</button>
         </div>
       </Field>
-      <label className="flex items-center gap-2 text-sm text-body">
-        <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />Remember my email on this device
-      </label>
+      <div className="flex items-center justify-between gap-3 text-sm">
+        <label className="flex items-center gap-2 text-body">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />Remember my email
+        </label>
+        <Link href="/forgot" className="shrink-0 py-1 font-semibold text-brand">Forgot password?</Link>
+      </div>
       {error ? <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p> : null}
       <Button type="submit" size="lg" disabled={busy}>{busy ? "Logging in…" : "Log in"}</Button>
-      <p className="text-xs text-muted"><strong className="font-semibold text-body">Forgot your password?</strong> Ask your owner or admin to set a new one for you in Settings › Staff › Edit. No reset email is sent.</p>
       <p className="text-xs text-muted">New staff? Ask your admin to add you in Settings › Staff.</p>
       <p className="text-xs text-muted">You stay signed in on this device until you log out. To have the password filled in for you, let your phone or browser save it when it asks.</p>
     </form>

@@ -84,7 +84,9 @@ async function runTest(companyId: string, key: IntegrationKey): Promise<string> 
       return [...notes, `Number quality ${q?.quality_rating}, tier ${q?.messaging_limit_tier}; ${t.length} templates found`].join(" ");
     }
     case "smtp":
-      if (!c.host || !c.from) throw new Error("Host and From address are required");
+      if (!c.host) throw new Error("Host is required");
+      if (!c.from && !c.user) throw new Error("Enter a From address or a username");
+      if ([993, 143, 995, 110].includes(Number(c.port))) throw new Error(`Port ${c.port} is for receiving mail. To send, use port 465.`);
       return await testSmtp({ host: c.host, port: Number(c.port ?? 587), user: c.user, password: (await secret("password")) ?? undefined });
     case "web_push": {
       const priv = await secret("private_key");
