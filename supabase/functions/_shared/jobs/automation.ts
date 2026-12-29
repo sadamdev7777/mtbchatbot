@@ -1,4 +1,4 @@
-import { decayTemperature, type Temperature } from "../core/rules.ts";
+import { decayTemperature, type Temperature, OFFICE_WAIT, STAFF_LATE, waitsForOffice } from "../core/rules.ts";
 import { isWithinOfficeHours, type OfficeHours } from "../core/time.ts";
 import { db } from "../db.ts";
 import { needsAnswer } from "../core/quiet.ts";
@@ -155,6 +155,22 @@ export async function runTemperatureDecay(now = new Date()) {
   return { decayed };
 }
 
+/** The office has closed: customers who were still waiting for staff get their answer from the bot. */
+async function officeClosed(companyId: string, now: Date): Promise<number> {
+  const { data } = await db().from("conversations").select("id, staff_typing_until, needs_staff_reason, agent:agents!inner(mode, status)")
+    .eq("company_id", companyId).eq("holder_type", "ai").eq("needs_staff", true).like("needs_staff_reason", `${OFFICE_WAIT}%`).neq("status", "closed").is("not_customer", null)
+    .eq("agent.mode", "follow_schedule").eq("agent.status", "live");
+  let n = 0;
+  for (const c of data ?? []) {
+    if (c.staff_typing_until && c.staff_typing_until > now.toISOString()) continue;
+    await db().rpc("clear_needs_staff", { p_conv: c.id });
+    await db().from("conversations").update({ ai_pending_since: new Date(now.getTime() - 60000).toISOString() }).eq("id", c.id).eq("holder_type", "ai");
+    await db().rpc("add_system_event", { p_conv: c.id, p_body: "The office is closed: the bot answers from here", p_meta: { kind: "holder", holder_type: "ai", auto: true } });
+    n++;
+  }
+  return n;
+}
+
 /** Staff took a chat but the customer has waited N minutes (default 15) with no staff reply:
  *  give it back to the chat's AI agent, which answers the waiting message. */
 export async function runBotTakeback(now = new Date()) {
@@ -164,17 +180,25 @@ export async function runBotTakeback(now = new Date()) {
     const r = (await rules(co.id)).get("bot_takeback");
     if (!r?.enabled) continue;
     const mins = Math.max(1, Number(r.config?.minutes ?? 60));
-    const cutoff = new Date(now.getTime() - mins * 60000).toISOString();
+    const open = isWithinOfficeHours(now, hoursToday(co.office_hours as OfficeHours, co.settings?.holidays, now), co.timezone);
+    if (!open) returned += await officeClosed(co.id, now);
+    // Agents on "Follow schedule" answer when the office is closed, so a customer does not wait the full time for staff who went home.
+    const before = (m: number) => new Date(now.getTime() - m * 60000).toISOString();
+    const closedMins = Math.min(mins, 10);
     const { data: convs } = await db().from("conversations")
-      .select("id, last_inbound_at, last_staff_reply_at, staff_typing_until, needs_staff, holder_since, holder_member_id")
+      .select("id, last_inbound_at, last_staff_reply_at, staff_typing_until, needs_staff, needs_staff_reason, holder_since, holder_member_id, agent:agents(mode, status)")
       .eq("company_id", co.id).eq("holder_type", "staff").neq("status", "closed").is("not_customer", null).not("agent_id", "is", null)
-      .lt("last_inbound_at", cutoff);
+      .lt("last_inbound_at", before(open ? mins : closedMins));
     for (const c of convs ?? []) {
+      const agent = c.agent as unknown as { mode: string; status: string } | null;
+      const scheduled = agent?.mode === "follow_schedule" && agent.status === "live";
+      const cutoff = before(!open && scheduled ? closedMins : mins);
+      if (c.last_inbound_at > cutoff) continue;
       // The person must have had the chat for the full wait: someone who took over a minute ago is about to answer.
       if (c.holder_since && c.holder_since > cutoff) continue;
       // A chat the bot itself handed over (it had no answer) does not go back to the bot: that only loops
       // bot → staff → bot while the customer waits. Those are chased with alerts instead (runNeedsStaffChase).
-      if (c.needs_staff) continue;
+      if (c.needs_staff && !(!open && scheduled && waitsForOffice(c.needs_staff_reason))) continue;
       if (c.last_staff_reply_at && c.last_staff_reply_at >= c.last_inbound_at) continue;
       if (c.staff_typing_until && c.staff_typing_until > now.toISOString()) continue;
       const { data: waiting } = await db().rpc("customer_waiting", { p_conv: c.id });
@@ -186,16 +210,17 @@ export async function runBotTakeback(now = new Date()) {
       // A person is in the middle of this conversation (they replied in the last 12 hours) and the office is open: the
       // bot does not step in. The chat goes to the top of Needs staff instead, and everybody is alerted if it stays there.
       const talking = !!c.last_staff_reply_at && Date.parse(c.last_staff_reply_at) > now.getTime() - 12 * 3600_000;
-      if (talking && isWithinOfficeHours(now, hoursToday(co.office_hours as OfficeHours, co.settings?.holidays, now), co.timezone)) {
+      if (open && (talking || scheduled)) {
         const { data: who } = await db().from("members").select("display_name").eq("id", c.holder_member_id).maybeSingle();
-        await db().rpc("set_needs_staff", { p_conv: c.id, p_reason: `Customer has waited ${mins} minutes for ${who?.display_name ?? "the staff member"} to reply` });
+        await db().rpc("set_needs_staff", { p_conv: c.id, p_reason: `${STAFF_LATE} ${mins} minutes for ${who?.display_name ?? "the staff member"} to reply` });
         continue;
       }
       const { data: done } = await db().from("conversations")
         .update({ holder_type: "ai", holder_member_id: null, holder_since: now.toISOString(), ai_pending_since: new Date(now.getTime() - 60000).toISOString() })
         .eq("id", c.id).eq("holder_type", "staff").select("id");
       if (!done?.length) continue;
-      await db().rpc("add_system_event", { p_conv: c.id, p_body: `No staff reply for ${mins} min: returned to the bot`, p_meta: { kind: "holder", holder_type: "ai", auto: true } });
+      if (c.needs_staff) await db().rpc("clear_needs_staff", { p_conv: c.id });
+      await db().rpc("add_system_event", { p_conv: c.id, p_body: open || !scheduled ? `No staff reply for ${mins} min: returned to the bot` : "The office is closed: returned to the bot", p_meta: { kind: "holder", holder_type: "ai", auto: true } });
       await db().rpc("bump_automation", { p_company: co.id, p_key: "bot_takeback" });
       returned++;
     }

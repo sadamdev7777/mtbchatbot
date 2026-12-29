@@ -264,7 +264,7 @@ export function ConversationView({ id, dir, onBack, flags }: { id: string; dir: 
               <p className="truncate text-base font-bold">{contact.name ?? `+${contact.wa_id}`}</p>
               {conv.needs_staff
                 ? <p className="truncate text-[13px] text-danger"><strong>Waiting for staff {waitLabel(conv.needs_staff_since, now)}</strong>{conv.needs_staff_reason ? ` · ${conv.needs_staff_reason}` : ""}</p>
-                : <p className="truncate text-[13px] text-muted">{iHold ? "You are answering. The bot stays quiet." : heldByOther ? `${holderName} is answering` : conv.holder_type === "ai" ? `${agent?.name ?? "The bot"} is answering` : "Nobody is answering"}{viewers.length ? ` · ${viewers.map((v) => v.name).join(", ")} viewing` : ""}</p>}
+                : <p className="truncate text-[13px] text-muted">{iHold ? "You are answering. The bot stays quiet." : heldByOther ? `${holderName} is answering` : conv.holder_type === "ai" && conv.needs_staff && conv.needs_staff_reason?.startsWith("Reply needed: ") ? "Office hours: the customer waits for your reply. The bot wrote a draft." : conv.holder_type === "ai" ? `${agent?.name ?? "The bot"} is answering` : "Nobody is answering"}{viewers.length ? ` · ${viewers.map((v) => v.name).join(", ")} viewing` : ""}</p>}
             </div>
             {conv.holder_type !== "staff" || heldByOther ? <Button className="shrink-0" onClick={() => act("rpc_take_over", { p_conv: conv.id })}>Take over</Button> : null}
             {conv.agent_id && (iHold || conv.holder_type === "none") ? <Button variant="secondary" className="shrink-0" onClick={() => act("rpc_return_to_bot", { p_conv: conv.id })}>Return to bot</Button> : null}
