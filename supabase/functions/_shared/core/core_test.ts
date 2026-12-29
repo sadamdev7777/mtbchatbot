@@ -1,9 +1,5 @@
 import { assert, assertEquals } from "@std/assert";
-import {
-  aiPrefix, asksForHuman, asksIfBot, autoVerify, capRows, rowsToLookAt, decayTemperature, effectiveMode, findBannedWords, temperatureFrom, type CustomerSignals,
-  asksDataDeletion, followupVerdict, INDONESIAN_WORDS, isOptOut, normalizePhone, routeFirstMessage, runCostUsd, stageMode, withPrefix,
-  type FollowupContext, type RoutingRule,
-} from "./rules.ts";
+import { aiPrefix, asksForHuman, asksIfBot, autoVerify, capRows, rowsToLookAt, decayTemperature, effectiveMode, findBannedWords, temperatureFrom, type CustomerSignals, asksDataDeletion, followupVerdict, INDONESIAN_WORDS, isOptOut, normalizePhone, routeFirstMessage, runCostUsd, stageMode, withPrefix, type FollowupContext, type RoutingRule, waitsForOffice } from "./rules.ts";
 import { isQuietHours, isWindowOpen, isWithinOfficeHours, nextAllowedSendTime, windowRemainingMs } from "./time.ts";
 
 // Malaysia is UTC+8: 2026-11-17 (Tue) 10:00 MYT = 02:00Z
@@ -165,4 +161,13 @@ Deno.test("the bot sees every date of one package, but only 8 over several packa
   assertEquals(rowsToLookAt(april).length, 19);
   assertEquals(rowsToLookAt([...april, { product_id: "272" }]).length, 8);
   assertEquals(rowsToLookAt([]).length, 0);
+});
+
+Deno.test("follow schedule: staff in office hours, the bot when closed; only office waits go back to the bot", () => {
+  assertEquals(effectiveMode("follow_schedule", true), "assist");
+  assertEquals(effectiveMode("follow_schedule", false), "auto");
+  assert(waitsForOffice("Reply needed: ada promo?"));
+  assert(waitsForOffice("Customer has waited 60 minutes for Rakin to reply"));
+  assert(!waitsForOffice("Asks for a private hotel upgrade"));
+  assert(!waitsForOffice(null));
 });

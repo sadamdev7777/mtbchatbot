@@ -1,6 +1,6 @@
 // AI orchestration: debounce → route → decide mode → run agent → re-check → send / draft / discard.
 import { customerWritesEnglish } from "../core/lang.ts";
-import { isAutoReply, asksForHuman, effectiveMode, routeFirstMessage, type RoutingRule, stageMode, temperatureFrom, type Temperature } from "../core/rules.ts";
+import { isAutoReply, asksForHuman, effectiveMode, routeFirstMessage, type RoutingRule, stageMode, temperatureFrom, type Temperature, waitsForOffice } from "../core/rules.ts";
 import { isWithinOfficeHours, type OfficeHours } from "../core/time.ts";
 import { db } from "../db.ts";
 import { type SendRequest, sendViaGateway } from "../functions.ts";
@@ -359,6 +359,17 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   }
   if (opts.forceDraft && model && agent.status !== "resting") mode = "assist";
   if (mode === "off" || !model) return { decision: "none", reason: "agent_off" };
+  if (agent.status === "live" && (agent.mode as string) === "follow_schedule" && !opts.forceDraft) {
+    // Office open: staff answer. Told before the draft is written, so a slow or failed draft never hides the customer.
+    if (mode === "assist") {
+      const asked = (lately ?? []).find((m) => m.direction === "in")?.body ?? "";
+      const { error } = await db().rpc("office_wait", { p_conv: conv.id, p_text: asked.replace(/\s+/g, " ").trim() });
+      if (error) console.error("office_wait", conv.id, error.message);
+    } else if (conv.needs_staff && waitsForOffice(conv.needs_staff_reason)) {
+      await db().rpc("clear_needs_staff", { p_conv: conv.id });
+      conv.needs_staff = false; conv.needs_staff_reason = null;
+    }
+  }
 
   // --- run ------------------------------------------------------------------
   const { data: labelRows } = await db().from("conversation_labels").select("label:labels(name)").eq("conversation_id", conv.id);

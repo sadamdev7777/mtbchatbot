@@ -187,6 +187,11 @@ export function effectiveMode(mode: AgentMode, inOfficeHours: boolean, opts: { s
   return m;
 }
 
+/** Why a chat waits for staff only because the office is open. When it closes the bot answers these itself. */
+export const OFFICE_WAIT = "Reply needed: ";
+export const STAFF_LATE = "Customer has waited";
+export const waitsForOffice = (reason: string | null | undefined) => !!reason && (reason.startsWith(OFFICE_WAIT) || reason.startsWith(STAFF_LATE));
+
 export type AgentStageMode = "close_sale" | "after_sales" | "none";
 export function stageMode(stage: string): AgentStageMode {
   if (stage === "lead" || stage === "booking") return "close_sale";

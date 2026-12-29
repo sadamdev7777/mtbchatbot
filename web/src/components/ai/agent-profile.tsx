@@ -23,7 +23,7 @@ interface Agent {
 }
 const TABS = [["profile", "Profile"], ["knowledge", "Knowledge"], ["close", "Close sale"], ["train", "Train"], ["after", "After-sales"], ["follow", "Follow-up"], ["perf", "Performance"]] as const;
 const MODES = [
-  ["follow_schedule", "Follow schedule", "Assist in office hours (Mon–Fri 9–18, Sat 9–13), Auto otherwise"],
+  ["follow_schedule", "Follow schedule", "Staff answer in office hours, the bot answers when the office is closed"],
   ["auto", "Auto", "AI replies to customers"],
   ["assist", "Assist", "AI writes drafts only; staff sends"],
   ["off", "Off", "AI does nothing"],
