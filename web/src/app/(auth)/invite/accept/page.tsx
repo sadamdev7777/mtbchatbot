@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
+import { MIN_PASSWORD, passwordError } from "@/lib/password";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
 export default function AcceptInvitePage() {
@@ -43,11 +44,11 @@ export default function AcceptInvitePage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (pw.length < 10) return setError("Use at least 10 characters.");
+    if (pw.length < MIN_PASSWORD) return setError(`Use at least ${MIN_PASSWORD} characters.`);
     if (pw !== pw2) return setError("Passwords do not match.");
     setBusy(true);
     const { error: err } = await supabaseBrowser().auth.updateUser({ password: pw });
-    if (err) { setError(err.message); setBusy(false); return; }
+    if (err) { setError(passwordError(err.message)); setBusy(false); return; }
     const r = await fetch("/api/staff/accept", { method: "POST" });
     const j = await r.json();
     if (!r.ok) { setError(j.error); setBusy(false); return; }
@@ -69,7 +70,7 @@ export default function AcceptInvitePage() {
     <form onSubmit={submit} className="flex flex-col gap-4" aria-label="Set your password">
       <div>
         <h1 className="text-xl font-bold text-ink">Welcome to MTB Inbox</h1>
-        <p className="mt-1 text-sm text-muted">Set a password to finish joining your team.</p>
+        <p className="mt-1 text-sm text-muted">Set a password to finish joining your team. At least {MIN_PASSWORD} characters; common ones such as 12345678 are refused.</p>
       </div>
       <Field label="New password" htmlFor="pw"><Input id="pw" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required /></Field>
       <Field label="Repeat password" htmlFor="pw2"><Input id="pw2" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} required /></Field>

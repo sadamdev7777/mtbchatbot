@@ -7,6 +7,7 @@ import { Field, Input, Select } from "@/components/ui/input";
 import { Avatar, Badge, Card, CardHeader } from "@/components/ui/misc";
 import { invalidateDirectory } from "@/lib/directory";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
+import { suggestPassword } from "@/lib/password";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import type { Member, Team } from "@/lib/types";
 import { cn, ago } from "@/lib/utils";
@@ -246,13 +247,20 @@ function EditDialog({ m, self, teams, tm, roles, roleLocked, onClose, onSaved }:
   const [leave, setLeave] = useState(m.on_leave_until ?? "");
   const [teamIds, setTeamIds] = useState<string[]>(before);
   const [msg, setMsg] = useState("");
+  const [pwMsg, setPwMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const emailChanged = v.email.trim().toLowerCase() !== (m.email ?? "").toLowerCase();
   async function save() {
-    setBusy(true); setMsg("");
+    if (v.password && v.password.length < 8) { setPwMsg("Use at least 8 characters."); return document.getElementById("ed-pass")?.focus(); }
+    setBusy(true); setMsg(""); setPwMsg("");
     const r = await fetch("/api/staff/update", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ member_id: m.id, ...v }) });
     const j = await r.json();
-    if (!r.ok) { setBusy(false); return setMsg(j.error); }
+    if (!r.ok) {
+      setBusy(false);
+      if (j.field !== "password") return setMsg(j.error);
+      setPwMsg(j.error);
+      return document.getElementById("ed-pass")?.focus();
+    }
     const patch: Record<string, unknown> = {};
     if (!roleLocked && role !== m.role) patch.role = role;
     if (leave !== (m.on_leave_until ?? "")) { patch.on_leave_until = leave || null; patch.leave_source = leave ? "manual" : null; }
@@ -275,7 +283,7 @@ function EditDialog({ m, self, teams, tm, roles, roleLocked, onClose, onSaved }:
   }
   const head = "text-xs font-semibold uppercase tracking-wide text-muted";
   return (
-    <Dialog open onClose={onClose} title={`Edit ${m.display_name}`} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy || !v.display_name.trim() || !v.email.trim() || (v.password.length > 0 && v.password.length < 8)}>{busy ? "Saving…" : "Save"}</Button></>}>
+    <Dialog open onClose={onClose} title={`Edit ${m.display_name}`} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy || !v.display_name.trim() || !v.email.trim()}>{busy ? "Saving…" : "Save"}</Button></>}>
       <div className="flex flex-col gap-3">
         <p className={head}>Profile</p>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -289,8 +297,12 @@ function EditDialog({ m, self, teams, tm, roles, roleLocked, onClose, onSaved }:
             {self ? "You will sign in with the new email from now on. Your password stays the same." : `${m.display_name} will have to sign in with the new email from now on. The password stays the same, and no email is sent to tell them.`}
           </p>
         ) : null}
-        <Field label="New password (optional)" htmlFor="ed-pass" hint={m.status === "invited" ? "Not joined yet. Use Get link so they set their own password." : "Leave empty to keep the current password. At least 8 characters. No email is sent, so pass it to them yourself."}>
-          <Input id="ed-pass" type="text" autoComplete="off" disabled={m.status === "invited"} value={v.password} onChange={(e) => setV({ ...v, password: e.target.value })} />
+        <Field label="New password (optional)" htmlFor="ed-pass" hint={m.status === "invited" ? "Not joined yet. Use Get link so they set their own password." : "Leave empty to keep the current password. At least 8 characters; common ones such as 12345678 are refused. No email is sent, so pass it to them yourself."}>
+          <div className="flex gap-2">
+            <Input id="ed-pass" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-invalid={!!pwMsg} aria-describedby={pwMsg ? "ed-pass-err" : undefined} className={pwMsg ? "border-danger" : undefined} disabled={m.status === "invited"} value={v.password} onChange={(e) => { setV({ ...v, password: e.target.value }); setPwMsg(""); }} />
+            <Button variant="secondary" disabled={m.status === "invited"} onClick={() => { setV({ ...v, password: suggestPassword() }); setPwMsg(""); }}>Suggest</Button>
+          </div>
+          {pwMsg ? <p id="ed-pass-err" role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm font-medium text-danger">{pwMsg}</p> : null}
         </Field>
         <p className={cn(head, "mt-2")}>Work</p>
         <div className="grid gap-3 sm:grid-cols-2">
