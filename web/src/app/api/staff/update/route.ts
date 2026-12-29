@@ -1,4 +1,5 @@
 import { apiCaller, json } from "@/lib/api";
+import { passwordError } from "@/lib/password";
 import { supabaseAdmin } from "@/lib/supabase/server";
 
 /**
@@ -24,27 +25,31 @@ export async function POST(req: Request) {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: "Enter a valid email" }, 400);
 
   const password = body.password ?? "";
-  if (password && password.length < 8) return json({ error: "The new password needs at least 8 characters" }, 400);
+  if (password && password.length < 8) return json({ error: "The new password needs at least 8 characters", field: "password" }, 400);
   if (password && !m.user_id) return json({ error: "This person has not joined yet. Use Get link so they can set their own password." }, 400);
 
   const emailChanged = email !== (m.email ?? "").toLowerCase();
   if (emailChanged) {
     const { data: dup } = await admin.from("members").select("id").eq("company_id", m.company_id).eq("email", email).neq("id", m.id).maybeSingle();
     if (dup) return json({ error: "Someone else on the staff list already uses this email" }, 400);
+  }
+  // Password first: a refused one (weak, reused) stops here, before anything else is saved.
+  if (password && m.user_id) {
+    const { error: pwErr } = await admin.auth.admin.updateUserById(m.user_id, { password });
+    if (pwErr) return json({ error: `${passwordError(pwErr.message)} Nothing was saved.`, field: "password" }, 400);
+  }
+  const kept = password ? "The password was changed, but the rest was not saved: " : "";
+  if (emailChanged) {
     if (m.user_id) {
       // The login itself: without this the person would still sign in with the old address.
       const { error } = await admin.auth.admin.updateUserById(m.user_id, { email, email_confirm: true });
-      if (error) return json({ error: /already/i.test(error.message) ? "This email already has an account" : error.message }, 400);
+      if (error) return json({ error: kept + (/already/i.test(error.message) ? "This email already has an account" : error.message) }, 400);
     }
   }
   const { error } = await admin.from("members").update({ display_name: name, email, phone }).eq("id", m.id);
   if (error) {
     if (emailChanged && m.user_id) await admin.auth.admin.updateUserById(m.user_id, { email: m.email, email_confirm: true });
-    return json({ error: error.message }, 400);
-  }
-  if (password && m.user_id) {
-    const { error: pwErr } = await admin.auth.admin.updateUserById(m.user_id, { password });
-    if (pwErr) return json({ error: `Profile saved, but the password was not changed: ${pwErr.message}` }, 400);
+    return json({ error: kept + error.message }, 400);
   }
   await admin.from("events").insert({
     company_id: m.company_id, actor_member_id: caller.me.member_id, action: "edit_staff", entity: "members", entity_id: m.id,
