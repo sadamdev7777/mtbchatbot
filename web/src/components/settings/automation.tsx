@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 interface Rule { id: string; key: string; enabled: boolean; config: Record<string, any>; runs_count: number }
 /** Each rule in plain words. A part in {braces} is a number the owner can change; [unit] follows it. */
 const RULES: Record<string, { name: string; text: string; group: string }> = {
-  round_robin: { name: "Share new chats fairly", text: "A chat for a team goes to the person online with the fewest open chats.", group: "Sharing chats" },
+  round_robin: { name: "Share new chats fairly", text: "Each new chat goes to the next person in its team, in turn. Someone who has not opened the app for 3 days is skipped. Staff see only the chats given to them.", group: "Sharing chats" },
   leave: { name: "Staff on leave", text: "Someone on leave gets no new chats, and their open chats move to the rest of the team.", group: "Sharing chats" },
   staff_reminder: { name: "Remind staff to reply", text: "Alert the staff member after {minutes} minutes without a reply, and the team lead after {lead_after_minutes} minutes.", group: "When nobody replies" },
   bot_takeback: { name: "Give the chat back to the bot", text: "If staff have not replied for {minutes} minutes, the bot answers the customer.", group: "When nobody replies" },
