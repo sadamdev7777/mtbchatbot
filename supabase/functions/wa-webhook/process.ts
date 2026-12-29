@@ -1,5 +1,7 @@
 import { transcribeVoice } from "../_shared/transcribe.ts";
 import { asksDataDeletion, isOptOut } from "../_shared/core/rules.ts";
+import { hoursToday } from "../_shared/core/silent.ts";
+import { isWithinOfficeHours, type OfficeHours } from "../_shared/core/time.ts";
 import { db } from "../_shared/db.ts";
 import { sendViaGateway } from "../_shared/functions.ts";
 import { sendItinerary } from "../_shared/jobs/followups.ts";
@@ -240,8 +242,10 @@ async function handleInbound(channel: any, m: any, profileName: string | null): 
   // The AI will answer this one itself: show blue ticks and "typing…" right away so the customer
   // knows we're on it during the debounce and the model call.
   if (conv.agent_id && conv.holder_type !== "staff" && (conv.holder_type === "ai" || !conv.needs_staff) && !["reaction", "sticker", "unsupported"].includes(mapped.type)) {
-    const { data: agent } = await db().from("agents").select("mode").eq("id", conv.agent_id).maybeSingle();
-    if (agent?.mode === "auto") background(metaFor(companyId, channel).then((meta) => meta.markReadTyping?.(m.id)).catch(() => {}));
+    const { data: agent } = await db().from("agents").select("mode, company:companies(office_hours, timezone, settings)").eq("id", conv.agent_id).maybeSingle();
+    const co = agent?.company as unknown as { office_hours: OfficeHours; timezone: string; settings: { holidays?: unknown } | null } | null;
+    const answers = agent?.mode === "auto" || (agent?.mode === "follow_schedule" && !!co && !isWithinOfficeHours(new Date(), hoursToday(co.office_hours, co.settings?.holidays), co.timezone));
+    if (answers) background(metaFor(companyId, channel).then((meta) => meta.markReadTyping?.(m.id)).catch(() => {}));
   }
 
   // Hand the turn to the AI orchestrator: it debounces and decides (auto reply, or a draft when staff holds the chat).
