@@ -21,7 +21,7 @@ import type { FoundBooking } from "../providers/travelcrm-bookings.ts";
 const MARKETING_TEMPLATES_STOP = ["sebab_tak_jadi_v1"];
 
 async function staffName(conv: any, agent: AgentRow | null): Promise<string> {
-  for (const id of [conv.holder_type === "staff" ? conv.holder_member_id : null, conv.contact?.owner_member_id, agent?.default_staff_member_id]) {
+  for (const id of [conv.holder_type === "staff" ? conv.holder_member_id : null, agent?.default_staff_member_id]) {
     if (!id) continue;
     const { data } = await db().from("members").select("display_name").eq("id", id).maybeSingle();
     if (data) return data.display_name;

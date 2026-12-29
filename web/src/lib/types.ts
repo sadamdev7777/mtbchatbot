@@ -19,7 +19,7 @@ export const NOT_CUSTOMER = [
 
 export interface Conversation {
   id: string; company_id: string; channel_id: string; contact_id: string; status: "open" | "waiting_customer" | "closed";
-  team_id: string | null; agent_id: string | null; holder_type: "ai" | "staff" | "none"; holder_member_id: string | null;
+  team_id: string | null; agent_id: string | null; holder_type: "ai" | "staff" | "none"; holder_member_id: string | null; owner_member_id: string | null;
   needs_staff: boolean; needs_staff_reason: string | null; needs_staff_since: string | null; stage: Stage;
   /** Set when this person is not a customer: the bot stays out of the chat. */
   not_customer: "supplier" | "partner" | "other" | null;

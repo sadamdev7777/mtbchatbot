@@ -12,8 +12,8 @@ import type { Member, Team } from "@/lib/types";
 import { cn, ago } from "@/lib/utils";
 
 const MATRIX: [string, string, string, string, string, string][] = [
-  ["Inbox", "All", "All", "Own team", "Own chats + own team", "–"],
-  ["Contacts", "Yes", "Yes", "Own team", "View only", "–"],
+  ["Inbox", "All", "All", "Own team", "Own leads only", "–"],
+  ["Contacts", "Yes", "Yes", "Own team", "Own leads, view only", "–"],
   ["Dashboard / Reports", "All", "All", "Own team", "Self", "–"],
   ["Broadcast & templates", "Yes", "Yes", "Suggest", "–", "–"],
   ["AI Team & knowledge", "Yes, approves go-live", "Yes", "View", "–", "–"],
@@ -60,7 +60,7 @@ export function StaffSettings() {
     load();
   }
   async function ask(m: Member, action: "deactivate" | "delete") {
-    const { count } = await sb.from("conversations").select("id", { count: "exact", head: true }).eq("holder_member_id", m.id).neq("status", "closed");
+    const { count } = await sb.from("conversations").select("id", { count: "exact", head: true }).or(`holder_member_id.eq.${m.id},owner_member_id.eq.${m.id}`).neq("status", "closed");
     setConfirm({ m, action, chats: count ?? 0 });
   }
   async function newLink(m: Member & { phone: string | null }) {
@@ -127,7 +127,7 @@ export function StaffSettings() {
       </Card>
       <Card>
         <CardHeader title={`Teams (${teams.length})`}
-          description={empty ? `${empty} ${empty === 1 ? "team has" : "teams have"} no staff yet. Their chats go to the fallback team until you add someone.` : "A new chat is shared out to the staff in its team."}
+          description={empty ? `${empty} ${empty === 1 ? "team has" : "teams have"} no staff yet. Their chats go to the fallback team until you add someone.` : "Each new chat goes to the next person in its team, in turn."}
           action={canManage ? <Button variant="secondary" onClick={() => setTeamEdit("new")}>New team</Button> : null} />
         <ul className="grid sm:grid-cols-2">
           {teams.map((t) => {

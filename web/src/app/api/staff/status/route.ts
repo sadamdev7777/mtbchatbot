@@ -20,7 +20,9 @@ export async function POST(req: Request) {
   });
 
   // Chats waiting on us go to "Needs staff" for the team; chats waiting on the customer are just freed.
+  // Their leads go round the rest of each team first, so every chat has a new person before it is freed.
   async function releaseChats(): Promise<number> {
+    await admin.rpc("share_leads", { p_member: m!.id });
     const { data: rows } = await admin.from("conversations")
       .update({ holder_type: "none", holder_member_id: null, holder_since: null, needs_staff: true, needs_staff_reason: `${m!.display_name} left`, needs_staff_since: new Date().toISOString() })
       .eq("company_id", m!.company_id).eq("holder_member_id", m!.id).eq("status", "open").select("id");

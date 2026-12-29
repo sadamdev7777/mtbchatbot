@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useMe } from "@/components/shell/me-context";
 import { ContactFiles } from "@/components/contacts/contact-files";
 import { usePassports } from "@/components/payments/passports";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,7 @@ const ASK: Partial<Record<Stage, string>> = {
 /** New design: the customer's side panel in the order staff sell — stage, trip, summary, labels, then the rest. */
 export function CustomerPanelV2({ conv, dir, labels }: { conv: Conversation; dir: Directory; labels: ConversationLabel[] }) {
   const sb = supabaseBrowser();
+  const me = useMe();
   const [ask, setAsk] = useState<Stage | null>(null);
   const [adding, setAdding] = useState(false);
   const [who, setWho] = useState(false);
@@ -153,7 +155,16 @@ export function CustomerPanelV2({ conv, dir, labels }: { conv: Conversation; dir
       {err ? <p role="alert" className="text-xs text-danger">{err}</p> : null}
 
       <div className="flex flex-col gap-2.5 border-t border-line pt-4">
-        <Row k="Handled by" v={holder} />
+        {conv.not_customer ? null : me.role !== "staff" || conv.owner_member_id === me.member_id ? (
+          <label className="flex items-center justify-between gap-3 text-[13px]"><span className="shrink-0 text-muted">Lead of</span>
+            <select value={conv.owner_member_id ?? ""} onChange={(e) => { if (e.target.value) run("rpc_set_lead_owner", { p_conv: conv.id, p_member: e.target.value }); }}
+              className="h-9 min-w-0 max-w-[65%] rounded-lg border border-input bg-white px-2 text-right font-semibold">
+              {conv.owner_member_id ? null : <option value="">Nobody yet</option>}
+              {dir.members.filter((m) => m.role !== "accounts" && (m.status === "active" || m.id === conv.owner_member_id)).map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
+            </select>
+          </label>
+        ) : <Row k="Lead of" v={dir.member(conv.owner_member_id)?.display_name ?? "Nobody yet"} />}
+        <Row k="Answering now" v={holder} />
         <Row k="Team" v={team?.name ?? "No team"} />
         <Row k="Next follow-up" v={next ? new Date(next).toLocaleString("en-MY", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kuala_Lumpur" }) : "None"} />
         {conv.referral?.headline ? <Row k="Ad" v={conv.referral.headline} /> : null}

@@ -12,8 +12,8 @@ export interface GatewayResult { ok: boolean; message_id?: string; wa_message_id
 const WINDOW_CLOSED_CODE = "131047";
 
 async function staffName(conv: any): Promise<string> {
-  // The conversation's owner (contact owner / holder) or the agent's default staff.
-  const ids = [conv.holder_type === "staff" ? conv.holder_member_id : null, conv.contact?.owner_member_id, conv.agent?.default_staff_member_id].filter(Boolean);
+  // Whoever holds the chat, or the agent's default staff. Not the lead's owner: the customer has not met them yet.
+  const ids = [conv.holder_type === "staff" ? conv.holder_member_id : null, conv.agent?.default_staff_member_id].filter(Boolean);
   for (const id of ids) {
     const { data } = await db().from("members").select("display_name").eq("id", id).maybeSingle();
     if (data?.display_name) return data.display_name;

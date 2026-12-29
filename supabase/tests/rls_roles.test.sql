@@ -63,7 +63,11 @@ select throws_ok($$ select public.ai_try_commit('70000000-0000-0000-0000-0000000
 
 -- ---------- staff Farah (Sabah) ----------
 select pg_temp.act_as(4);
-select is((select count(*) from public.conversations where id::text like '70000000%')::int, 3, 'Sabah staff sees Sabah + unassigned');
+select pg_temp.reset_role();
+select set_config('app.quiet_leads', '1', true);
+update public.conversations set owner_member_id = (select id from public.members where user_id = '10000000-0000-0000-0000-000000000004') where id = '70000000-0000-0000-0000-000000000001';
+select pg_temp.act_as(4);
+select is((select count(*) from public.conversations where id = '70000000-0000-0000-0000-000000000001')::int, 1, 'staff sees a chat that is their lead');
 select lives_ok($$ select public.rpc_take_over('70000000-0000-0000-0000-000000000001') $$, 'staff takes over a visible chat');
 select is((select holder_type || ':' || needs_staff from public.conversations where id = '70000000-0000-0000-0000-000000000001'), 'staff:false', 'take over makes staff holder and clears needs staff');
 
