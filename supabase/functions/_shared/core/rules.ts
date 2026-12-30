@@ -192,6 +192,9 @@ export const OFFICE_WAIT = "Reply needed: ";
 export const STAFF_LATE = "Customer has waited";
 export const waitsForOffice = (reason: string | null | undefined) => !!reason && (reason.startsWith(OFFICE_WAIT) || reason.startsWith(STAFF_LATE));
 
+/** Staff were late in office hours, so the bot answers this chat until they step in (their reply ends it) or six hours have passed. */
+export const botCovers = (since: string | null | undefined, now = Date.now()) => !!since && now - Date.parse(since) < 6 * 3600_000;
+
 export type AgentStageMode = "close_sale" | "after_sales" | "none";
 export function stageMode(stage: string): AgentStageMode {
   if (stage === "lead" || stage === "booking") return "close_sale";
