@@ -12,7 +12,7 @@ const RULES: Record<string, { name: string; text: string; group: string }> = {
   round_robin: { name: "Share new chats fairly", text: "Each new chat goes to the next person in its team, in turn. Someone who has not opened the app for 3 days is skipped. Staff see only the chats given to them.", group: "Sharing chats" },
   leave: { name: "Staff on leave", text: "Someone on leave gets no new chats, and their open chats move to the rest of the team.", group: "Sharing chats" },
   staff_reminder: { name: "Remind staff to reply", text: "Alert the staff member after {minutes} minutes without a reply, and the team lead after {lead_after_minutes} minutes.", group: "When nobody replies" },
-  bot_takeback: { name: "Give the chat back to the bot", text: "If staff have not replied for {minutes} minutes, the bot answers the customer.", group: "When nobody replies" },
+  bot_takeback: { name: "Give the chat back to the bot", text: "If staff have not replied for {minutes} minutes, the bot answers the customer. The lead stays with its person, and their next reply takes the chat back.", group: "When nobody replies" },
   out_of_hours: { name: "Reply after office hours", text: "Destinations without their own agent get this message, and staff see the chat in the morning.", group: "When nobody replies" },
   auto_close: { name: "Close old chats", text: "Close a chat after {days} quiet days. It opens again when the customer writes.", group: "Tidying up" },
 };
