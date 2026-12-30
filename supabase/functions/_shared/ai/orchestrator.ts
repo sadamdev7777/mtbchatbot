@@ -1,6 +1,6 @@
 // AI orchestration: debounce → route → decide mode → run agent → re-check → send / draft / discard.
 import { customerWritesEnglish } from "../core/lang.ts";
-import { isAutoReply, asksForHuman, effectiveMode, routeFirstMessage, type RoutingRule, stageMode, temperatureFrom, type Temperature, waitsForOffice } from "../core/rules.ts";
+import { isAutoReply, asksForHuman, effectiveMode, routeFirstMessage, type RoutingRule, stageMode, temperatureFrom, type Temperature, waitsForOffice, botCovers, OFFICE_WAIT } from "../core/rules.ts";
 import { isWithinOfficeHours, type OfficeHours } from "../core/time.ts";
 import { db } from "../db.ts";
 import { type SendRequest, sendViaGateway } from "../functions.ts";
@@ -343,6 +343,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
   if (frontName && frontName !== agent.name) agent.name = frontName;
   const officeHours = hoursToday((agent as any).schedule?.office_hours ?? company.office_hours, company.settings?.holidays);
   let mode = effectiveMode(agent.mode as any, isWithinOfficeHours(new Date(), officeHours, company.timezone), { claudeConnected: !!model });
+  if (mode === "assist" && agent.status === "live" && (agent.mode as string) === "follow_schedule" && botCovers(conv.bot_covers_since)) mode = "auto";
   if (agent.status === "resting") mode = "off";
   // An agent in training only drafts, except for the owner's test numbers, where it answers so it can be tried on real WhatsApp.
   if (agent.status === "training") mode = tester && conv.holder_type === "ai" ? "auto" : mode === "auto" ? "assist" : mode;
@@ -365,6 +366,7 @@ async function runConversation(conversationId: string, opts: RunOpts): Promise<R
       const asked = (lately ?? []).find((m) => m.direction === "in")?.body ?? "";
       const { error } = await db().rpc("office_wait", { p_conv: conv.id, p_text: asked.replace(/\s+/g, " ").trim() });
       if (error) console.error("office_wait", conv.id, error.message);
+      else if (!conv.needs_staff) { conv.needs_staff = true; conv.needs_staff_reason = OFFICE_WAIT + asked.slice(0, 110); }
     } else if (conv.needs_staff && waitsForOffice(conv.needs_staff_reason)) {
       await db().rpc("clear_needs_staff", { p_conv: conv.id });
       conv.needs_staff = false; conv.needs_staff_reason = null;
@@ -700,7 +702,8 @@ async function applyEffects(conv: any, agent: AgentRow, turn: TurnResult, o: { s
   }
   if (e.handover && !o.sent) {
     // Assist mode: flag for staff, keep the draft for them.
-    await db().rpc("set_needs_staff", { p_conv: conv.id, p_reason: e.handover.reason });
+    // An office-hours wait keeps its own reason, so the bot knows it may still answer when staff are late.
+    if (!waitsForOffice(conv.needs_staff_reason)) await db().rpc("set_needs_staff", { p_conv: conv.id, p_reason: e.handover.reason });
     await db().from("conversations").update({ ai_summary: e.handover.summary }).eq("id", conv.id);
   }
 }

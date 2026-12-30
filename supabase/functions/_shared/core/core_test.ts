@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "@std/assert";
-import { aiPrefix, asksForHuman, asksIfBot, autoVerify, capRows, rowsToLookAt, decayTemperature, effectiveMode, findBannedWords, temperatureFrom, type CustomerSignals, asksDataDeletion, followupVerdict, INDONESIAN_WORDS, isOptOut, normalizePhone, routeFirstMessage, runCostUsd, stageMode, withPrefix, type FollowupContext, type RoutingRule, waitsForOffice } from "./rules.ts";
+import { aiPrefix, asksForHuman, asksIfBot, autoVerify, capRows, rowsToLookAt, decayTemperature, effectiveMode, findBannedWords, temperatureFrom, type CustomerSignals, asksDataDeletion, followupVerdict, INDONESIAN_WORDS, isOptOut, normalizePhone, routeFirstMessage, runCostUsd, stageMode, withPrefix, type FollowupContext, type RoutingRule, waitsForOffice, botCovers } from "./rules.ts";
 import { isQuietHours, isWindowOpen, isWithinOfficeHours, nextAllowedSendTime, windowRemainingMs } from "./time.ts";
 
 // Malaysia is UTC+8: 2026-11-17 (Tue) 10:00 MYT = 02:00Z
@@ -170,4 +170,8 @@ Deno.test("follow schedule: staff in office hours, the bot when closed; only off
   assert(waitsForOffice("Customer has waited 60 minutes for Rakin to reply"));
   assert(!waitsForOffice("Asks for a private hotel upgrade"));
   assert(!waitsForOffice(null));
+  const at = Date.parse("2026-12-30T06:00:00Z");
+  assert(botCovers("2026-12-30T02:00:00Z", at));
+  assert(!botCovers("2026-12-29T07:00:00Z", at));
+  assert(!botCovers(null, at));
 });
