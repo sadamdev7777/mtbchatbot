@@ -23,7 +23,9 @@ export const handler = handle(async (req) => {
   for (const c of companies) {
     const ctx = await contextFor(c, now);
     out[c] = { report_id: ctx.reportId, report_date: ctx.reportDate, results: {} as Record<string, unknown> };
-    for (const p of phases) (out[c] as any).results[p] = await runPhase(ctx, p);
+    // By the clock, a phase that already ran for this day (by hand, earlier in the night) is not done twice.
+    const { data: rep } = body.action === "run" || body.action === "run_all" ? { data: null } : await db().from("night_reports").select("phases").eq("id", ctx.reportId).single();
+    for (const p of phases) if (!rep?.phases?.[p]?.ok) (out[c] as any).results[p] = await runPhase(ctx, p);
   }
   return json({ ok: true, ...out });
 });
