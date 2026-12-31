@@ -191,6 +191,14 @@ Leave out:
 
 Most useful first: what many customers ask, or what stops them from booking. At most ${MAX_QUESTIONS}. An empty list is fine. JSON only.`;
 
+/** Questions that wait for a manager, or that a manager skipped in the last two months. */
+export async function alreadyAsked(ctx: Ctx): Promise<string[]> {
+  const { data } = await db().from("suggestions").select("title, status, decided_at").eq("company_id", ctx.companyId).eq("kind", "question").in("status", ["pending", "rejected"]).contains("payload", { review: "answer" }).order("created_at", { ascending: false }).limit(200);
+  const since = Date.now() - 60 * 86400000;
+  return (data ?? []).filter((s) => s.status === "pending" || Date.parse(s.decided_at ?? "") > since).map((s) => String(s.title));
+}
+export const askedBlock = (list: string[]) => list.length ? `\n\nALREADY ASKED (waiting for the manager, or skipped by them). Never ask these again, also not in other words:\n${list.map((q) => `- ${q}`).join("\n")}` : "";
+
 const REAL_REASON = /^(?!Reply needed|Customer has waited|Message failed|Customer is still waiting)/i;
 
 export async function askQuestions(ctx: Ctx) {
@@ -219,22 +227,19 @@ export async function askQuestions(ctx: Ctx) {
   const done = async () => { if (old.length) await db().from("suggestions").update({ status: "rejected", decided_at: new Date().toISOString() }).in("id", old.map((o) => o.id)); };
   if (!cases.length) { await done(); return { questions: 0, chats_passed_on: 0 }; }
 
-  const facts = await factsOf(ctx);
+  const [facts, waiting] = await Promise.all([factsOf(ctx), alreadyAsked(ctx)]);
   const agents = [...new Set(cases.map((c) => c.agent_id).filter((x): x is string => !!x))];
   const { data: names } = await db().from("agents").select("id, destination, is_general").in("id", agents.length ? agents : ["00000000-0000-0000-0000-000000000000"]);
   const pkg = (id: string | null) => { const a = (names ?? []).find((x) => x.id === id); return a && !a.is_general ? a.destination as string : null; };
   const known = (await Promise.all(agents.filter((a) => pkg(a)).map(async (a) => `# PACKAGE: ${pkg(a)}\n${await facts.agent(a)}`))).join("\n\n").slice(0, 260_000);
   const r = await opus<{ questions: { question: string; scope: "package" | "company"; chats: string[]; customer_line: string; why: string; replaces: string[] }[] }>(ctx,
     [{ text: `${QUESTION_RULES}\n\n# WHAT EVERY ASSISTANT KNOWS\n${facts.company}` }, { text: known || "(no package knowledge)" }],
-    cases.map((c, i) => `=== CHAT C${i + 1} · ${pkg(c.agent_id) ?? "general enquiry"} ===\n${excerpt(c.messages, c.at, 6, 0).map((l) => `${l.who.toUpperCase()}: ${l.text}`).join("\n")}\n[passed to staff: ${c.reason}]`).join("\n\n"),
+    cases.map((c, i) => `=== CHAT C${i + 1} · ${pkg(c.agent_id) ?? "general enquiry"} ===\n${excerpt(c.messages, c.at, 6, 0).map((l) => `${l.who.toUpperCase()}: ${l.text}`).join("\n")}\n[passed to staff: ${c.reason}]`).join("\n\n") + askedBlock(waiting),
     { type: "object", additionalProperties: false, required: ["questions"], properties: { questions: { type: "array", items: { type: "object", additionalProperties: false, required: ["question", "scope", "chats", "customer_line", "why", "replaces"], properties: {
       question: { type: "string" }, scope: { type: "string", enum: ["package", "company"], description: "package when the answer holds for this package or destination only" },
       chats: { type: "array", items: { type: "string" }, description: "The chats that asked it, the clearest first, such as C4" }, customer_line: { type: "string", description: "The customer's own words in the first of those chats, copied exactly" },
       why: { type: "string", description: "One short plain English sentence for the manager: why the bot had to stop" }, replaces: { type: "array", items: { type: "string" } } } } } } });
   if (!r) throw new Error("The questions could not be read");
-  // Waiting already, or skipped by a manager in the last two months: not asked again.
-  const { data: skipped } = await db().from("suggestions").select("title").eq("company_id", ctx.companyId).eq("kind", "question").eq("status", "rejected").contains("payload", { review: "answer" }).gte("decided_at", new Date(Date.now() - 60 * 86400000).toISOString()).limit(300);
-  const waiting = [...(pending ?? []).filter((s) => s.payload?.review === "answer").map((s) => String(s.payload.question)), ...(skipped ?? []).map((s) => String(s.title))];
   let asked = 0;
   for (const q of r.questions) {
     const from = q.chats.map((c) => cases[Number(c.replace(/\D/g, "")) - 1]).filter(Boolean);
