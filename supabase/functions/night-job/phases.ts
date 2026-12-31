@@ -1,15 +1,14 @@
 // Night job phases (section 8). Each phase reads the day that just ended (Malaysia time) and writes
 // into night_reports.phases + suggestions. Opus does the reading in real mode; the mock uses heuristics.
-import { findBannedWords, INDONESIAN_WORDS, WEATHER_WORDS } from "../_shared/core/rules.ts";
 import { localParts, zonedTime } from "../_shared/core/time.ts";
 import { db } from "../_shared/db.ts";
 import { sendViaGateway } from "../_shared/functions.ts";
-import { jsonOf, modelFor, type ChatModel } from "../_shared/ai/model.ts";
-import { addClaudeSpend, modelName } from "../_shared/ai/orchestrator.ts";
+import { modelFor } from "../_shared/ai/model.ts";
 import { runAllScenarios } from "../_shared/ai/scenarios.ts";
-import { sameMessage } from "../_shared/ai/prompt.ts";
+import { chatsOfDay, type Ctx, opus, pool, sameQuestion, strip, suggest } from "./common.ts";
+import { askQuestions, audit, proposeFixes, tellTeams } from "./review.ts";
 
-export interface Ctx { companyId: string; reportId: string; reportDate: string; from: string; to: string; settings: Record<string, any>; model: ChatModel | null }
+export { pool, sameQuestion, type Ctx };
 
 export const PHASES = ["audit", "staff_style", "deposit_compare", "proposals", "staff_audit", "test_changes", "report"] as const;
 export type Phase = (typeof PHASES)[number];
@@ -21,115 +20,10 @@ export function reportWindow(now: Date, tz = "Asia/Kuala_Lumpur") {
   return { date: `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`, from: start.toISOString(), to: new Date(start.getTime() + 86400000).toISOString() };
 }
 
-export function phaseForHour(hourMyt: number): Phase | null {
-  return hourMyt >= 0 && hourMyt <= 6 ? PHASES[hourMyt] : null;
-}
-
 const permission = (ctx: Ctx, key: string, dflt: string) => (ctx.settings?.night_job_permissions?.[key] ?? dflt) as string;
 
-async function opus<T>(ctx: Ctx, system: string, user: string, schema: Record<string, unknown>): Promise<T | null> {
-  if (!ctx.model || ctx.model.mode === "mock") return null;
-  const res = await ctx.model.call({ purpose: "night", model: modelName(ctx.settings, "night"), maxTokens: 16000, effort: "high", system: [{ type: "text", text: system }], messages: [{ role: "user", content: user }], jsonSchema: schema });
-  await addClaudeSpend(ctx.companyId, res.costUsd);
-  await db().from("ai_runs").insert({ company_id: ctx.companyId, purpose: "night_job", model: res.model, input_tokens: res.usage.input, output_tokens: res.usage.output, cache_read_tokens: res.usage.cacheRead, cost: res.costUsd, decision: "none" });
-  return jsonOf<T>(res.content);
-}
-
-async function suggest(ctx: Ctx, s: { kind: string; title: string; payload: Record<string, unknown>; evidence?: unknown[]; team_id?: string | null; auto_applied?: boolean; status?: string; applied_ref?: unknown }) {
-  // The same finding night after night stays ONE open suggestion (moved to tonight's report), not a new row each night.
-  const plain = !s.auto_applied && (!s.status || s.status === "pending");
-  const { data: open } = plain ? await db().from("suggestions").select("id, payload").eq("company_id", ctx.companyId).eq("kind", s.kind).eq("title", s.title).eq("status", "pending").limit(1) : { data: null };
-  if (open?.length) {
-    const nights = Number((open[0].payload as any)?.nights ?? 1) + 1;
-    await db().from("suggestions").update({ night_report_id: ctx.reportId, payload: { ...(s.payload as object), nights }, evidence: s.evidence ?? [] }).eq("id", open[0].id);
-    return open[0].id as string;
-  }
-  const { data } = await db().from("suggestions").insert({ company_id: ctx.companyId, night_report_id: ctx.reportId, ...s, evidence: s.evidence ?? [] }).select("id").single();
-  return data?.id as string;
-}
-
-const dayMessages = (ctx: Ctx, senderType: "ai" | "staff") => db().from("messages").select("conversation_id").eq("company_id", ctx.companyId).eq("sender_type", senderType)
-  .gte("created_at", ctx.from).lt("created_at", ctx.to).neq("type", "event").neq("type", "tool").eq("is_internal_note", false).order("created_at").order("id");
-
-/** Runs jobs a few at a time and starts none after the deadline. Returns how many ran. */
-export async function pool<T>(jobs: T[], size: number, until: number, run: (job: T) => Promise<void>): Promise<number> {
-  let next = 0, done = 0;
-  await Promise.all(Array.from({ length: size }, async () => {
-    while (next < jobs.length && Date.now() < until) { const job = jobs[next++]; await run(job); done++; }
-  }));
-  return done;
-}
-
-async function chatsOfDay(ctx: Ctx, senderType: "ai" | "staff") {
-  const { data: msgs } = await dayMessages(ctx, senderType).range(0, 999);
-  let page = msgs ?? [];
-  const all = [...page];
-  // The database hands out 1,000 rows at a time; a busy day has more.
-  for (let at = page.length; page.length === 1000; at += 1000) {
-    page = (await dayMessages(ctx, senderType).range(at, at + 999)).data ?? [];
-    all.push(...page);
-  }
-  const ids = [...new Set(all.map((m) => m.conversation_id as string))];
-  const out: { id: string; agent_id: string | null; stage: string; needs_staff_reason: string | null; messages: { direction: string; sender_type: string; body: string | null; status: string; error_code: string | null; created_at: string; type: string }[] }[] = [];
-  await pool(ids, 8, Infinity, async (id) => {
-    const { data: c } = await db().from("conversations").select("id, agent_id, stage, needs_staff_reason").eq("id", id).single();
-    const { data: m } = await db().from("messages").select("direction, sender_type, body, status, error_code, created_at, type").eq("conversation_id", id)
-      .eq("is_internal_note", false).gte("created_at", ctx.from).lt("created_at", ctx.to).order("created_at");
-    if (c) out.push({ ...c, messages: m ?? [] });
-  });
-  return out;
-}
-
-const strip = (b: string | null) => (b ?? "").replace(/^\*[^*\n]+\*\n/, "");
-
-// ---------------------------------------------------------------------------
-// 00:00 — audit all bot chats (all, not a sample)
-// ---------------------------------------------------------------------------
-async function audit(ctx: Ctx) {
-  const started = Date.now();
-  const chats = await chatsOfDay(ctx, "ai");
-  const findings: { conversation_id: string; issue: string; detail: string }[] = [];
-  for (const c of chats) {
-    // group consecutive AI messages into turns: a turn that gives a price must end with a booking question
-    let turn: string[] = [];
-    const closeTurn = () => {
-      if (turn.length && turn.some((b) => /RM\s?\d/.test(b)) && !/\?\s*$/.test(turn.at(-1)!)) findings.push({ conversation_id: c.id, issue: "price_no_booking_ask", detail: turn.join(" / ").slice(0, 160) });
-      turn = [];
-    };
-    for (const m of c.messages) {
-      if (m.sender_type !== "ai" || m.type !== "text") { if (m.direction === "in") closeTurn(); continue; }
-      const body = strip(m.body);
-      turn.push(body);
-      if (/\b(penuh|full)\b/i.test(body)) findings.push({ conversation_id: c.id, issue: "wrong_seat_claim", detail: body.slice(0, 160) });
-      const bad = [...findBannedWords(body, INDONESIAN_WORDS), ...findBannedWords(body, WEATHER_WORDS)];
-      if (bad.length) findings.push({ conversation_id: c.id, issue: "style_break", detail: `Used: ${bad.join(", ")}` });
-      if (m.status === "failed") findings.push({ conversation_id: c.id, issue: "failed_message", detail: `${m.error_code}` });
-    }
-    closeTurn();
-    if (c.needs_staff_reason && /not (covered|in knowledge)/i.test(c.needs_staff_reason)) {
-      const q = [...c.messages].reverse().find((m) => m.direction === "in");
-      findings.push({ conversation_id: c.id, issue: "unanswered_question", detail: strip(q?.body ?? "").slice(0, 200) });
-    }
-  }
-  // Opus reads every chat for invented facts and unanswered questions (batched).
-  // The server stops a job after about six minutes, and one batch takes over a minute: one after the other, a day with
-  // 107 chats was never finished and its findings were lost. Five at a time, and none started after three and a half minutes.
-  const batches: (typeof chats)[] = [];
-  for (let i = 0; i < chats.length; i += 15) batches.push(chats.slice(i, i + 15));
-  let read = 0;
-  await pool(batches, 5, started + 210_000, async (batch) => {
-    const r = await opus<{ findings: { conversation_id: string; issue: string; detail: string }[] }>(ctx,
-      "You audit WhatsApp chats between a Malaysian travel agency's AI assistant and customers. Report only real problems: invented facts (anything not supported by tools/knowledge), wrong seat claims, questions the bot left unanswered, prices given without asking for the booking. JSON only.",
-      batch.map((c) => `CHAT ${c.id}\n${c.messages.map((m) => `${m.direction === "in" ? "CUSTOMER" : m.sender_type.toUpperCase()}: ${strip(m.body)}`).join("\n")}`).join("\n\n"),
-      { type: "object", additionalProperties: false, required: ["findings"], properties: { findings: { type: "array", items: { type: "object", additionalProperties: false, required: ["conversation_id", "issue", "detail"], properties: {
-        conversation_id: { type: "string" }, issue: { type: "string", enum: ["price_no_booking_ask", "unanswered_question", "invented_fact", "wrong_seat_claim", "style_break"] }, detail: { type: "string" } } } } } });
-    for (const f of r?.findings ?? []) if (!findings.some((x) => x.conversation_id === f.conversation_id && x.issue === f.issue)) findings.push(f);
-    read += batch.length;
-  });
-  const { count: failed } = await db().from("messages").select("id", { count: "exact", head: true }).eq("company_id", ctx.companyId).eq("status", "failed").gte("created_at", ctx.from).lt("created_at", ctx.to);
-  const counts: Record<string, number> = { chats_audited: read, chats_of_day: chats.length, failed_messages: failed ?? 0 };
-  for (const f of findings) counts[f.issue] = (counts[f.issue] ?? 0) + 1;
-  return { counts, findings: findings.slice(0, 200) };
+export function phaseForHour(hourMyt: number): Phase | null {
+  return hourMyt >= 0 && hourMyt <= 6 ? PHASES[hourMyt] : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -195,45 +89,14 @@ async function depositCompare(ctx: Ctx) {
 }
 
 // ---------------------------------------------------------------------------
-// 03:00 — proposals: official answers from staff answers, questions for the owner
+// 03:00 — questions only a person can answer, and what the bot can learn from the answers staff gave
 // ---------------------------------------------------------------------------
 async function proposals(ctx: Ctx) {
-  const { data: handed } = await db().from("conversations").select("id, agent_id, needs_staff_reason").eq("company_id", ctx.companyId)
-    .gte("updated_at", ctx.from).not("needs_staff_reason", "is", null);
-  const { data: events } = await db().from("messages").select("conversation_id, body, meta, created_at").eq("company_id", ctx.companyId).eq("type", "event")
-    .gte("created_at", ctx.from).lt("created_at", ctx.to).contains("meta", { kind: "needs_staff" });
-  const convIds = [...new Set([...(handed ?? []).map((h) => h.id), ...(events ?? []).map((e) => e.conversation_id)])];
-  let created = 0, questions = 0;
-  for (const id of convIds) {
-    const { data: msgs } = await db().from("messages").select("direction, sender_type, body, type, created_at, meta").eq("conversation_id", id).eq("is_internal_note", false).order("created_at");
-    const ho = (msgs ?? []).findIndex((m) => m.type === "event" && /not (covered|in knowledge)/i.test(m.body ?? ""));
-    if (ho < 0) continue;
-    const question = [...(msgs ?? []).slice(0, ho)].reverse().find((m) => m.direction === "in")?.body ?? "";
-    const staffAnswer = (msgs ?? []).slice(ho).find((m) => m.sender_type === "staff" && m.type === "text");
-    const { data: conv } = await db().from("conversations").select("agent_id").eq("id", id).single();
-    if (staffAnswer) {
-      let qa = { question: question.slice(0, 200), answer: strip(staffAnswer.body).slice(0, 600) };
-      const r = await opus<{ question: string; answer: string }>(ctx, "Turn a customer question and the staff's real answer into a reusable official answer in Malaysian Malay (cik/puan, no Indonesian words, no prices or seat counts). JSON only.",
-        `CUSTOMER: ${question}\nSTAFF: ${strip(staffAnswer.body)}`, { type: "object", additionalProperties: false, required: ["question", "answer"], properties: { question: { type: "string" }, answer: { type: "string" } } });
-      if (r) qa = r;
-      const mode = permission(ctx, "official_answers", "suggest");
-      if (mode === "apply") {
-        const { data: oa } = await db().from("official_answers").insert({ company_id: ctx.companyId, scope: conv?.agent_id ? "agent" : "company", agent_id: conv?.agent_id ?? null, ...qa, source: "night_job" }).select("id").single();
-        await suggest(ctx, { kind: "official_answer", title: `Official answer added: ${qa.question}`, payload: { ...qa, agent_id: conv?.agent_id ?? null }, evidence: [{ conversation_id: id }], auto_applied: true, status: "approved", applied_ref: { official_answer_id: oa?.id } });
-      } else {
-        await suggest(ctx, { kind: "official_answer", title: qa.question, payload: { ...qa, agent_id: conv?.agent_id ?? null }, evidence: [{ conversation_id: id, staff_answer: strip(staffAnswer.body).slice(0, 200) }] });
-      }
-      created++;
-    } else if (question) {
-      // nobody answered yet: ask the owner
-      const { data: same } = await db().from("suggestions").select("id, payload").eq("company_id", ctx.companyId).eq("kind", "question").eq("status", "pending");
-      const dup = (same ?? []).find((s) => String(s.payload?.question ?? "").toLowerCase() === question.toLowerCase());
-      if (dup) await db().from("suggestions").update({ payload: { ...dup.payload, times: Number(dup.payload.times ?? 1) + 1 } }).eq("id", dup.id);
-      else await suggest(ctx, { kind: "question", title: question.slice(0, 200), payload: { question: question.slice(0, 300), agent_id: conv?.agent_id ?? null, times: 1 }, evidence: [{ conversation_id: id }] });
-      questions++;
-    }
-  }
-  return { official_answers_proposed: created, questions_for_owner: questions, ...(await staffLearning(ctx)) };
+  // Side by side, and one failing does not lose the other: read one after the other they once ran past the server's time limit.
+  const [asked, learned] = await Promise.allSettled([askQuestions(ctx), staffLearning(ctx)]);
+  for (const r of [asked, learned]) if (r.status === "rejected") console.error("night proposals", r.reason);
+  if (asked.status === "rejected" && learned.status === "rejected") throw new Error(String(asked.reason?.message ?? asked.reason));
+  return { ...(asked.status === "fulfilled" ? asked.value : { questions_error: String(asked.reason?.message ?? asked.reason) }), ...(learned.status === "fulfilled" ? learned.value : { learning_error: String(learned.reason?.message ?? learned.reason) }) };
 }
 
 // ---------------------------------------------------------------------------
@@ -267,10 +130,6 @@ const LESSON_SCHEMA = {
 };
 type Lesson = { question: string; answer: string; scope: "package" | "company"; temporary: boolean; valid_until: string; customer_said: string; staff_said: string; why: string };
 
-const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
-/** The same question in other words, or word for word (short questions are compared exactly). */
-export function sameQuestion(a: string, b: string): boolean { return norm(a) === norm(b) || sameMessage(a, b); }
-
 async function staffLearning(ctx: Ctx) {
   const chats = (await chatsOfDay(ctx, "staff")).slice(0, 60);
   if (!chats.length) return { trainer: TRAINER, staff_chats_read: 0, answers_proposed: 0 };
@@ -282,10 +141,10 @@ async function staffLearning(ctx: Ctx) {
   const known = [...(have ?? []).map((h) => h.question as string), ...(waiting ?? []).map((w) => w.title as string)];
   let proposed = 0;
   const perTeam = new Map<string, number>();
-  for (const chat of chats) {
+  const read = await pool(chats, 5, Date.now() + 210_000, async (chat) => {
     const lines = chat.messages.filter((m) => m.body && (m.type === "text" || m.type === "interactive"))
       .map((m) => `${m.direction === "in" ? "CUSTOMER" : m.sender_type === "staff" ? "STAFF" : "BOT"}: ${strip(m.body).slice(0, 700)}`);
-    if (!lines.some((l) => l.startsWith("STAFF")) || !lines.some((l) => l.startsWith("CUSTOMER"))) continue;
+    if (!lines.some((l) => l.startsWith("STAFF")) || !lines.some((l) => l.startsWith("CUSTOMER"))) return;
     const conv = (convs ?? []).find((c) => c.id === chat.id) as unknown as { team_id: string | null; agent: { id: string; destination: string | null; is_general: boolean | null; team_id: string | null } | null } | undefined;
     const pkg = conv?.agent && !conv.agent.is_general ? conv.agent.destination ?? "" : "";
     const r = await opus<{ lessons: Lesson[] }>(ctx, TRAINER_SYSTEM, `PACKAGE OF THIS CHAT: ${pkg || "(general enquiry, no single package)"}\nDATE: ${ctx.reportDate}\n\n${lines.join("\n").slice(0, 14000)}`, LESSON_SCHEMA);
@@ -305,7 +164,7 @@ async function staffLearning(ctx: Ctx) {
       proposed++;
       if (teamId) perTeam.set(teamId, (perTeam.get(teamId) ?? 0) + 1);
     }
-  }
+  });
   // Each team's leads hear that there is something of theirs to review. Owners and admins see everything in the morning report.
   for (const [teamId, n] of perTeam) {
     const { data: team } = await db().from("teams").select("name, lead_member_id").eq("id", teamId).maybeSingle();
@@ -316,7 +175,7 @@ async function staffLearning(ctx: Ctx) {
       await db().rpc("notify_member", { p_member: id, p_event: "morning_report", p_title: `${TRAINER}: ${n} ${n === 1 ? "answer" : "answers"} to review for ${team?.name ?? "your team"}`, p_body: "Picked up from yesterday's staff chats. The bot learns them only after you approve.", p_link: "/morning-report/bot" });
     }
   }
-  return { trainer: TRAINER, staff_chats_read: chats.length, answers_proposed: proposed };
+  return { trainer: TRAINER, staff_chats_read: read, staff_chats: chats.length, answers_proposed: proposed };
 }
 
 // ---------------------------------------------------------------------------
@@ -324,23 +183,15 @@ async function staffLearning(ctx: Ctx) {
 // ---------------------------------------------------------------------------
 async function staffAudit(ctx: Ctx) {
   const now = Date.parse(ctx.to) + 4 * 3600_000;
-  const { data: untouched } = await db().from("conversations").select("id, team_id, needs_staff_reason, needs_staff_since, contact:contacts(name, wa_id)")
+  // Only counted: every chat has its own staff member now, so a proposal to hand it to somebody else at random would undo that.
+  const { count: untouched } = await db().from("conversations").select("id", { count: "exact", head: true })
     .eq("company_id", ctx.companyId).eq("needs_staff", true).lt("needs_staff_since", new Date(now - 12 * 3600_000).toISOString());
-  for (const c of untouched ?? []) {
-    const { data: pick } = c.team_id ? await db().rpc("pick_round_robin", { p_team: c.team_id, p_exclude: null }) : { data: null };
-    const contact = c.contact as unknown as { name: string | null; wa_id: string };
-    await suggest(ctx, { kind: "staff", team_id: c.team_id, title: `Needs-staff lead untouched for over 12 hours: ${contact?.name ?? contact?.wa_id}`,
-      payload: { action: "reassign", conversation_id: c.id, member_id: pick ?? null, reason: c.needs_staff_reason }, evidence: [{ conversation_id: c.id, since: c.needs_staff_since }] });
-  }
   const { data: teams } = await db().from("teams").select("id, name, lead_member_id, team_members(member:members(id, status, on_leave_until))").eq("company_id", ctx.companyId);
   const today = new Date(now).toISOString().slice(0, 10);
   let thin = 0;
   for (const t of teams ?? []) {
     const active = (t.team_members as any[]).map((x) => x.member).filter((m) => m?.status === "active" && (!m.on_leave_until || m.on_leave_until < today));
-    if (active.length < 2) {
-      thin++;
-      await suggest(ctx, { kind: "staff", team_id: t.id, title: `Team ${t.name} has fewer than 2 active staff`, payload: { action: "staff_team", team_id: t.id, active: active.length } });
-    }
+    if (active.length < 2) thin++;
   }
   // Coaching notes go to team leads
   const coach = permission(ctx, "coaching", "team_lead");
@@ -362,7 +213,7 @@ async function staffAudit(ctx: Ctx) {
   for (const l of stale ?? []) {
     if (now - Date.parse(l.last_used_at ?? l.created_at) > 60 * 86400000) await suggest(ctx, { kind: "label", title: `Remove label "${l.name}" (unused for 60 days)`, payload: { label_id: l.id } });
   }
-  return { untouched_needs_staff: untouched?.length ?? 0, thin_teams: thin, coaching_notes: coached };
+  return { untouched_needs_staff: untouched ?? 0, thin_teams: thin, coaching_notes: coached };
 }
 
 // ---------------------------------------------------------------------------
@@ -395,7 +246,7 @@ async function testChanges(ctx: Ctx) {
       await db().from("suggestions").update({ status: "rejected", payload: { ...s.payload, dropped_reason: `${failed} scenario(s) failed` } }).eq("id", s.id);
     } else kept++;
   }
-  return { tested: (pending ?? []).length, kept, dropped };
+  return { tested: (pending ?? []).length, kept, dropped, ...(await proposeFixes(ctx)) };
 }
 
 // ---------------------------------------------------------------------------
@@ -411,14 +262,14 @@ async function report(ctx: Ctx) {
   const { count: pending } = await db().from("suggestions").select("id", { count: "exact", head: true }).eq("company_id", ctx.companyId).eq("status", "pending");
   const summary = {
     chats: chats ?? 0, deposits, forms, hot: temp("HOT"), warm: temp("WARM"), cold: temp("COLD"), pending_suggestions: pending ?? 0,
-    chats_audited: ph.audit?.counts?.chats_audited ?? 0, price_no_booking_ask: ph.audit?.counts?.price_no_booking_ask ?? 0,
-    unanswered_questions: ph.audit?.counts?.unanswered_question ?? 0, untouched_needs_staff: ph.staff_audit?.untouched_needs_staff ?? 0,
+    chats_audited: ph.audit?.counts?.chats_audited ?? 0, mistakes: ph.audit?.counts?.mistakes ?? 0, failed_messages: ph.audit?.counts?.failed_messages ?? 0,
+    questions: ph.proposals?.questions ?? 0, untouched_needs_staff: ph.staff_audit?.untouched_needs_staff ?? 0,
     insights: ph.deposit_compare?.insights ?? [],
   };
   const body = [
     `Morning report · ${ctx.reportDate}`,
     `${summary.chats_audited} bot chats audited (all, not a sample).`,
-    `${summary.price_no_booking_ask} price(s) given without a booking ask · ${summary.unanswered_questions} unanswered question(s) · ${summary.untouched_needs_staff} needs-staff lead(s) untouched for 12+ hours.`,
+    `${summary.mistakes} real mistake(s) by the bot · ${summary.questions} question(s) it could not answer · ${summary.untouched_needs_staff} needs-staff lead(s) untouched for 12+ hours.`,
     `${summary.pending_suggestions} suggestion(s) waiting for approval.`,
     ...summary.insights,
   ].join("\n");
@@ -426,6 +277,8 @@ async function report(ctx: Ctx) {
 
   const { data: admins } = await db().from("members").select("id").eq("company_id", ctx.companyId).in("role", ["owner", "admin"]).eq("status", "active");
   for (const a of admins ?? []) await db().rpc("notify_member", { p_member: a.id, p_event: "morning_report", p_title: "Morning report is ready", p_body: `Yesterday: ${forms} filled in the form, ${deposits} paid. Now: ${summary.hot} hot, ${summary.warm} warm, ${summary.cold} cold`, p_link: "/morning-report" });
+
+  await tellTeams(ctx);
 
   // WhatsApp to the owner via the approved template
   const number = String(ctx.settings?.owner_report_number ?? "").replace(/\D/g, "");

@@ -12,7 +12,7 @@ Deno.test("phase schedule and report window (MYT)", () => {
   assertEquals(w.from, new Date("2026-11-17T00:00:00+08:00").toISOString());
 });
 
-Deno.test("night job: audit finds price-without-ask, staff style applied directly, report written and sent", testOpts, async () => {
+Deno.test("night job: audit reads the bot chats, staff style applied directly, report written and sent", testOpts, async () => {
   await ensureFunctionsServer();
   await db().from("templates").update({ status: "APPROVED" }).eq("company_id", COMPANY).eq("name", "laporan_pagi_v1");
   // start from the seeded style guide (earlier runs may have taught the same rule already)
@@ -31,7 +31,6 @@ Deno.test("night job: audit finds price-without-ask, staff style applied directl
   const a = await runPhase(ctx, "audit") as any;
   assert(a.ok);
   assert(a.counts.chats_audited >= 1);
-  assert(a.counts.price_no_booking_ask >= 1);
   const s = await runPhase(ctx, "staff_style") as any;
   assertEquals(s.applied, true);
   const { data: style } = await db().from("knowledge_docs").select("source, content").eq("company_id", COMPANY).eq("section", "language_style").eq("status", "active").single();
@@ -48,4 +47,16 @@ Deno.test("the trainer does not propose a question the bot already has", async (
   if (!sameQuestion("Berapa kg bagasi?", "berapa KG bagasi")) throw new Error("exact short question should match");
   if (!sameQuestion("Berapa kilogram bagasi yang dibenarkan untuk penerbangan Batik Air ke Kunming?", "Untuk penerbangan Batik Air ke Kunming, berapa kilogram bagasi yang dibenarkan?")) throw new Error("reworded question should match");
   if (sameQuestion("Berapa kg bagasi?", "Hotel berapa bintang?")) throw new Error("different questions must not match");
+});
+
+Deno.test("bot review: a quote must exist in the chat, and the excerpt marks it", async () => {
+  const { excerpt, findLine, forbiddenTopic } = await import("./review.ts");
+  const m = (direction: string, body: string, sender_type = direction === "in" ? "customer" : "ai", type = "text") => ({ direction, sender_type, body, status: "read", error_code: null, created_at: "", type });
+  const chat = [m("in", "Salam"), m("out", "*Qaseh*\nWaalaikumsalam cik."), m("in", "MH66 dari KLIA Terminal 1 ke KLIA2?"), m("out", "Tool: search_products", "ai", "tool"), m("out", "*Qaseh*\nTrip ni berlepas dari KLIA2, bukan Kota Kinabalu."), m("in", "ok")];
+  assertEquals(findLine(chat, "Trip ni berlepas dari KLIA2", "bot"), 4);
+  assertEquals(findLine(chat, "Trip ni berlepas dari Subang", "bot"), -1);
+  assertEquals(findLine(chat, "", "bot"), -1);
+  assertEquals(excerpt(chat, 4), [{ who: "customer", text: "Salam" }, { who: "bot", text: "Waalaikumsalam cik." }, { who: "customer", text: "MH66 dari KLIA Terminal 1 ke KLIA2?" }, { who: "bot", text: "Trip ni berlepas dari KLIA2, bukan Kota Kinabalu.", mark: true }, { who: "customer", text: "ok" }]);
+  assert(forbiddenTopic("Ada wabak ke kat sana?"));
+  assert(!forbiddenTopic("Vietnam bulan September sejuk tak?"));
 });

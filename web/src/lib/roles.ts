@@ -29,7 +29,7 @@ export const SECTION_ROLES: Record<Section, Role[]> = {
   contacts: ["owner", "admin", "team_lead", "staff"],
   broadcast: ["owner", "admin", "team_lead"],
   ai: ["owner", "admin", "team_lead"],
-  morning: ["owner", "admin", "team_lead"],
+  morning: ["owner", "admin", "team_lead", "staff"], // staff: only the questions about their own packages
   payments: ["owner", "admin", "accounts"],
   settings: ["owner", "admin", "team_lead", "staff", "accounts"],
   notifications: ["owner", "admin", "team_lead", "staff", "accounts"],
@@ -57,7 +57,7 @@ export function navFor(role: Role): NavItem[] {
     { key: "contacts", label: "Contacts", href: "/contacts" },
     { key: "broadcast", label: "Broadcast", href: "/broadcast" },
     { key: "ai", label: "AI Team", href: "/ai", header: "AI" },
-    { key: "morning", label: "Morning report", href: "/morning-report" },
+    role === "staff" ? { key: "morning", label: "Bot questions", href: "/morning-report/bot" } : { key: "morning", label: "Morning report", href: "/morning-report" },
     { key: "payments", label: "Payments", href: "/payments", header: "Admin" },
     { key: "settings", label: "Settings", href: "/settings" },
   ];
