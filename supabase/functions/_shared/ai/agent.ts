@@ -33,6 +33,8 @@ export interface TurnInput {
   staffName: string;
   /** Lessons override for "Try it" on the Train tab (live lessons plus one that is not saved yet). */
   lessons?: Lesson[];
+  /** Sandbox only: official answers that are not saved yet, and saved ones to leave out. */
+  officialTrial?: { add?: { question: string; answer: string }[]; without?: string[] };
   /** Knowledge override for the test bot (draft versions). */
   knowledge?: { company: KnowledgeDoc[]; agent: KnowledgeDoc[] };
 /** Called with each finished message while the model is still writing the rest (at most the first three). Must not throw. */
@@ -119,7 +121,7 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
   const knowledge = i.knowledge ?? await activeKnowledge(i.conversation.company_id, i.agent.id);
   const lastCustomer = [...i.transcript].reverse().filter((m) => m.direction === "in").slice(0, 3).map((m) => m.body ?? "").join(" ");
   const { data: oa } = await db().rpc("top_official_answers", { p_company: i.conversation.company_id, p_agent: i.agent.id, p_question: lastCustomer || "-", p_limit: 5 });
-  const official = (oa ?? []) as { id: string; question: string; answer: string }[];
+  const official = [...(i.officialTrial?.add ?? []).map((o) => ({ id: "trial", ...o })), ...((oa ?? []) as { id: string; question: string; answer: string }[]).filter((o) => !i.officialTrial?.without?.includes(o.id))];
   const handoff = await handoffTargets(i.conversation.company_id, i.agent.id);
   const prompt = buildPrompt({
     agent: {

@@ -6,6 +6,7 @@ import { invokeFunction } from "../_shared/functions.ts";
 import { sandboxTurn } from "../_shared/ai/sandbox.ts";
 import { PER_REQUEST, preparedScenarios, runAllScenarios } from "../_shared/ai/scenarios.ts";
 import { applyFeedback, learnFromFeedback } from "../_shared/ai/feedback.ts";
+import { wordAnswer } from "../_shared/ai/word-answer.ts";
 import { saveLesson } from "../_shared/ai/lessons.ts";
 import { applyCloseFlow, revertCloseFlow, startCloseFlow } from "../_shared/ai/close-flow-apply.ts";
 
@@ -89,6 +90,16 @@ export const handler = handle(async (req) => {
       const r = await saveLesson(caller.me.company_id, caller.me.member_id, body.agent_id, body.lesson, { kind: body.message_id ? "inbox" : "manual", message_id: body.message_id ?? null })
         .catch((e) => { throw new HttpError(e.message === "agent_not_found" ? 404 : 400, "bad_request", e.message); });
       return json({ ok: true, ...r });
+    }
+    case "word_answer": {
+      // Bot review: a manager typed a few words; they come back as the bot's answer and, when wanted, a reply to the customer. Nothing is saved or sent here.
+      if (caller.kind !== "user" || caller.me.role === "accounts") throw new HttpError(403, "forbidden");
+      // Read as the person asking, so nobody works on a question they may not see.
+      const { data: s } = await userDb(caller.jwt).from("suggestions").select("payload").eq("id", body.suggestion_id).maybeSingle();
+      if (!s) throw new HttpError(404, "not_found");
+      const short = String(body.short ?? "").trim().slice(0, 1500);
+      if (!short) throw new HttpError(400, "bad_request", "Type the answer first.");
+      return json({ ok: true, ...(await wordAnswer(caller.me.company_id, s.payload, short, !!body.reply)) });
     }
     case "save_close_flow": {
       // Owner/admin changes how an agent closes a sale: tested first, live only when the scenarios pass.

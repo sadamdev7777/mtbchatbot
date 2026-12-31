@@ -24,6 +24,9 @@ export interface SandboxInput {
   knowledge_override?: { scope: "company" | "agent"; section: string; content: string }[];
   /** Try one lesson that is not saved yet (AI Team → Train → Try it); it is added to the live ones. */
   lesson_override?: unknown;
+  /** Try official answers that are not saved yet, and leave out saved ones they would replace. */
+  official_override?: { question: string; answer: string }[];
+  official_exclude?: string[];
   /** Try a close-sale flow that is not saved yet (AI Team → Close sale → Try it). */
   close_flow_override?: unknown;
   /** Use this catalogue instead of live data (scenarios: the package's real dates with known seat counts). */
@@ -112,6 +115,7 @@ export async function sandboxTurn(companyId: string, input: SandboxInput): Promi
     model, modelName: input.model_override ?? modelName(company?.settings ?? {}, "chat", agent.model_chat), tb: readOnly(input.catalogue ?? live, live instanceof TravelCrmSource), agent,
     conversation: { id: "00000000-0000-0000-0000-000000000000", company_id: companyId, stage: input.stage ?? "lead", booking_ref: null, trip_date: null, ai_summary: null, key_details: {} },
     contact: { wa_id: "60100000000", name: "Pelanggan Ujian" }, transcript, waitingStaff: input.waiting_staff ?? null, passports: input.passports ?? null, bookingStub: input.booking_stub ?? { bookings: [] }, labels: [], staffName: "Staf MTB", knowledge, shortRules: input.short_rules ?? !!company?.settings?.short_rules,
+    ...(input.official_override || input.official_exclude ? { officialTrial: { add: input.official_override, without: input.official_exclude } } : {}),
     ...(input.lesson_override ? { lessons: [...await activeLessons(agent.id), normalizeLesson(input.lesson_override)] } : {}),
   });
   return {

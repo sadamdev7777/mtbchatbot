@@ -26,11 +26,9 @@ function useBadges(me: Me) {
         const { count } = await sb.from("conversations").select("id", { count: "exact", head: true }).eq("needs_staff", true).neq("status", "closed");
         out.inbox = count ?? 0;
       }
-      if (me.role === "owner" || me.role === "admin" || me.role === "team_lead") {
+      if (me.role === "owner" || me.role === "admin" || me.role === "team_lead" || me.role === "staff") {
         const { count } = await sb.from("suggestions").select("id", { count: "exact", head: true }).eq("status", "pending");
-        // Answers waiting, plus this week's reports nobody has finished reviewing.
-        const { data: days } = await sb.rpc("rpc_report_days", { p_limit: 7 });
-        out.morning = (count ?? 0) + ((days ?? []) as { remaining: number }[]).filter((d) => d.remaining > 0).length;
+        out.morning = count ?? 0;
       }
       if (me.role === "owner" || me.role === "accounts" || me.role === "admin") {
         const { count } = await sb.from("payment_verifications").select("id", { count: "exact", head: true }).eq("status", "pending");
