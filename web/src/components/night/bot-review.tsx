@@ -53,6 +53,20 @@ function Top({ at, of, word, right }: { at: number; of: number; word: string; ri
   return <div className="flex flex-wrap justify-between gap-x-3 text-sm font-semibold text-[#48605A]"><p>{word} {at} of {of}</p>{right ? <p>{right}</p> : null}</div>;
 }
 
+interface Update { id: string; question: string; before: string; answer: string }
+/** Saved answers that said otherwise and are corrected along with this one. */
+function Updates({ list }: { list: Update[] }) {
+  const changed = list.filter((u) => u.answer !== u.before);
+  if (!changed.length) return null;
+  return (
+    <details className="group rounded-xl bg-canvas px-4 py-3 text-sm">
+      <summary className="cursor-pointer font-semibold">Also corrects {count(changed.length, "saved answer", "saved answers")}</summary>
+      <ul className="mt-2 flex flex-col gap-3">{changed.map((u) => (
+        <li key={u.id}><p className="font-semibold">{u.question}</p><p className="whitespace-pre-line text-muted line-through">{u.before}</p><p className="whitespace-pre-line">{u.answer || "Removed: the new answer says it all."}</p></li>))}</ul>
+    </details>
+  );
+}
+
 interface CardProps { s: ReviewItem; at: number; of: number; conv?: Conv; owner: string | null; canTeach: boolean; people: Person[]; onDone: (message: string) => void }
 
 /** A question the bot had to pass on. A few words are enough; the bot's wording is shown before anything is saved or sent. */
@@ -60,19 +74,19 @@ function AnswerCard({ s, at, of, conv, owner, canTeach, people, onDone }: CardPr
   const p = s.payload;
   const [short, setShort] = useState<string>(p.draft ?? "");
   const [every, setEvery] = useState(!p.agent_id);
-  const [worded, setWorded] = useState<{ answer: string; reply: string | null } | null>(null);
+  const [worded, setWorded] = useState<{ answer: string; reply: string | null; updates: Update[] } | null>(null);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const open = !!conv && canWrite(conv.last_inbound_at);
   const run = async (what: string, fn: () => Promise<void>) => { setBusy(what); setErr(""); try { await fn(); } catch (e) { setErr(problem(e)); } setBusy(""); };
   const word = (reply: boolean) => run(reply ? "reply" : "teach", async () => {
-    const r = await callFunction<{ answer: string; reply: string }>("ai-orchestrator", { action: "word_answer", suggestion_id: s.id, short, reply });
-    setWorded({ answer: r.answer, reply: reply ? r.reply : null });
+    const r = await callFunction<{ answer: string; reply: string; updates: Update[] }>("ai-orchestrator", { action: "word_answer", suggestion_id: s.id, short, reply });
+    setWorded({ answer: r.answer, reply: reply ? r.reply : null, updates: r.updates ?? [] });
   });
   const save = () => run("save", async () => {
     const sb = supabaseBrowser();
-    const { error } = await sb.rpc("rpc_decide_suggestion", { p_id: s.id, p_decision: "approve", p_payload: { answer: worded!.answer, agent_id: every ? null : p.package_agent_id ?? p.agent_id } });
+    const { error } = await sb.rpc("rpc_decide_suggestion", { p_id: s.id, p_decision: "approve", p_payload: { answer: worded!.answer, agent_id: every ? null : p.package_agent_id ?? p.agent_id, updates: worded!.updates.map(({ id, answer }) => ({ id, answer })) } });
     if (error) throw error;
     if (worded!.reply === null) return onDone("The bot knows this now.");
     try {
@@ -98,6 +112,7 @@ function AnswerCard({ s, at, of, conv, owner, canTeach, people, onDone }: CardPr
             <Textarea className={cn(area, "font-normal")} value={worded.answer} onChange={(e) => setWorded({ ...worded, answer: e.target.value })} /></label>
           {worded.reply !== null ? <label className="flex flex-col gap-1.5 text-[15px] font-semibold">Your reply to {conv?.contact?.name || "this customer"}
             <Textarea className={cn(area, "font-normal")} value={worded.reply} onChange={(e) => setWorded({ ...worded, reply: e.target.value })} /></label> : null}
+          <Updates list={worded.updates} />
           <div className="flex flex-wrap gap-2.5">
             <Button size="lg" disabled={!!busy || !worded.answer.trim() || worded.reply?.trim() === ""} onClick={save}>{busy ? "Saving…" : worded.reply !== null ? "Save and send" : "Save"}</Button>
             <Button size="lg" variant="ghost" disabled={!!busy} onClick={() => setWorded(null)}>Back</Button>
@@ -145,7 +160,12 @@ function FixCard({ s, at, of, canTeach, onDone }: CardProps) {
   const changed = text.trim() !== String(p.answer ?? "").trim();
   async function decide(d: "approve" | "reject") {
     setBusy(d); setErr("");
-    const { error } = await supabaseBrowser().rpc("rpc_decide_suggestion", { p_id: s.id, p_decision: d, p_payload: d === "approve" ? { answer: text.trim() } : null });
+    let updates: { id: string; answer: string }[] = [];
+    if (d === "approve" && p.replaces?.length && p.fix_type !== "rule") {
+      try { updates = (await callFunction<{ updates: Update[] }>("ai-orchestrator", { action: "word_answer", suggestion_id: s.id, short: text.trim() })).updates.map(({ id, answer }) => ({ id, answer })); }
+      catch (e) { setBusy(""); return setErr(problem(e)); }
+    }
+    const { error } = await supabaseBrowser().rpc("rpc_decide_suggestion", { p_id: s.id, p_decision: d, p_payload: d === "approve" ? { answer: text.trim(), updates } : null });
     setBusy("");
     if (error) return setErr(problem(error));
     onDone(d === "approve" ? "Fixed. The bot uses it from now on." : "Noted: the bot was right.");

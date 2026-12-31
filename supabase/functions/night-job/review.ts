@@ -280,15 +280,16 @@ export async function proposeFixes(ctx: Ctx) {
     const of = g.members.map((n) => mistakes[n - 1]).filter(Boolean);
     if (!of.length || (g.fix_type === "rule" && !of[0].agent_id)) return;
     const m = of[0], trial = await tryFix(ctx, m, g).catch((e) => { console.error("fix trial", e); return null; });
-    // Asked again twice, the bot already answers well: one bad moment, nothing to teach.
-    if (trial?.fine_now) { slips++; return; }
+    // Asked again twice, the bot already answers well: one bad moment, nothing to teach. In several chats a night it is a habit.
+    const chats = new Set(of.map((x) => x.conversation_id)).size;
+    if (trial?.fine_now && chats < 2) { slips++; return; }
     const pkg = await packageOf(m.agent_id);
     await suggest(ctx, {
       kind: "official_answer", team_id: await teamFor(m.team_id, m.agent_id), title: g.title.slice(0, 160),
       payload: {
         review: "fix", fix_type: g.fix_type, scope: g.scope, question: g.question.slice(0, 200), answer: g.fix.slice(0, 900), agent_id: g.scope === "package" || g.fix_type === "rule" ? m.agent_id : null, package: pkg, package_agent_id: m.agent_id,
-        wrong: m.bot_said, why: m.why, context: m.context, conversation_id: m.conversation_id, times: new Set(of.map((x) => x.conversation_id)).size, replaces: [...new Set(of.flatMap((x) => x.replaces))],
-        before: trial?.before ?? m.bot_said, after: trial?.after ?? null, after_ok: trial?.after_ok ?? null,
+        wrong: m.bot_said, why: m.why, context: m.context, conversation_id: m.conversation_id, times: chats, replaces: [...new Set(of.flatMap((x) => x.replaces))],
+        before: trial && !trial.fine_now ? trial.before : m.bot_said, after: trial?.after ?? null, after_ok: trial?.after_ok ?? null,
       },
       evidence: [...new Set(of.map((x) => x.conversation_id))].map((id) => ({ conversation_id: id })),
     });
