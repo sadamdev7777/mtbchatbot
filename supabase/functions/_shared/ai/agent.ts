@@ -8,7 +8,7 @@ import { normalizeFlow } from "./close-flow.ts";
 import { activeLessons, type Lesson, lessonsText } from "./lessons.ts";
 import { type EnquiryForm, parseEnquiryForm } from "./enquiry-form.ts";
 import { buildPrompt, finishedParts, splitReplies, type KnowledgeDoc, type StageMode, type TranscriptMessage } from "./prompt.ts";
-import { repeatsEarlier } from "../core/quiet.ts";
+import { pointsBack, repeatsEarlier } from "../core/quiet.ts";
 import { type Effects, executeTool, newEffects, TOOL_DEFS, type ToolContext } from "./tools.ts";
 
 export interface AgentRow {
@@ -99,6 +99,21 @@ export async function handoffTargets(companyId: string, agentId: string): Promis
   };
 }
 
+/** Tools that only take notes or do something on the side. Text written next to them is the answer itself, not "one moment, I will check". */
+const NOTE_TOOLS = new Set(["note_customer_signals", "set_label", "set_travellers", "set_trip_date", "set_main_package", "schedule_followup", "send_itinerary_pdf", "handover_to_staff"]);
+
+/** The parts of a step that already belong to the reply. `tools` are the tools called in the same step. */
+export function partsToKeep(said: string, tools: string[]): string[] {
+  return tools.every((t) => NOTE_TOOLS.has(t)) ? splitReplies(said, 99) : finishedParts(said);
+}
+
+/** Puts the parts written before a tool call and the closing text together, without repeats and without "I answered above". */
+export function joinParts(earlier: string[], finalText: string): string {
+  if (!earlier.length) return finalText;
+  const last = splitReplies(finalText, 99).filter((p) => !pointsBack(p));
+  return [...earlier.filter((p, n) => !repeatsEarlier(p, [...last, ...earlier.slice(0, n)])), ...last].filter((x) => x.trim()).join("\n---\n");
+}
+
 export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
   const mode: StageMode = stageMode(i.conversation.stage) as StageMode;
   const knowledge = i.knowledge ?? await activeKnowledge(i.conversation.company_id, i.agent.id);
@@ -149,7 +164,8 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
   // A reply written in the same step as a tool call (for example together with note_customer_signals). If the model then
   // ends its turn with nothing more to say, that text is the reply; without this the customer would get no answer at all.
   let withTools = { text: "", emitted: 0 };
-  // Without streaming nothing has gone out yet: finished parts written before a tool call still belong to the reply.
+  // Without streaming nothing has gone out yet: what was written before a tool call still belongs to the reply. Only parts
+  // closed with "---" used to count, so an answer written next to a note was lost and the customer read "saya dah jawab di atas".
   const earlier: string[] = [];
   for (let round = 0; round < (i.maxToolRounds ?? 6); round++) {
     // Streaming: a message is finished once its "---" separator has arrived, so it can go out while the next one is written.
@@ -183,7 +199,7 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
     }
     const said = textOf(res.content);
     if (said.trim()) withTools = { text: said, emitted };
-    if (!i.onPart) earlier.push(...finishedParts(said));
+    if (!i.onPart) earlier.push(...partsToKeep(said, uses.map((u) => u.name)));
     messages.push({ role: "assistant", content: res.content } as unknown as MessageParam);
     const results = [];
     for (const u of uses) {
@@ -209,10 +225,7 @@ export async function runAgentTurn(i: TurnInput): Promise<TurnResult> {
     finalText = withTools.text;
     streamed = Math.min(withTools.emitted, splitReplies(finalText).length);
   }
-  if (earlier.length && stopReason !== "refusal") {
-    const last = splitReplies(finalText, 99);
-    finalText = [...earlier.filter((p, n) => !repeatsEarlier(p, [...last, ...earlier.slice(0, n)])), finalText].filter((x) => x.trim()).join("\n---\n");
-  }
+  if (stopReason !== "refusal") finalText = joinParts(earlier, finalText);
   const versions: Record<string, number> = {};
   for (const d of [...knowledge.company, ...knowledge.agent]) versions[d.section] = d.version;
   if (effects.officialAnswerId) await db().rpc("bump_official_answer", { p_id: effects.officialAnswerId });

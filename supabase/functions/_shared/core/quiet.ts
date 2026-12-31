@@ -79,6 +79,12 @@ export function repeatsEarlier(body: string, earlier: string[]): boolean {
   });
 }
 
+/** "Saya dah jawab di atas ya": a short line that only points at an answer, written after the answer itself. */
+export function pointsBack(body: string): boolean {
+  const t = body.replace(/^\*[^*\n]+\*\n/, "").trim();
+  return t.length <= 90 && /\b(dah|sudah|telah|already)\b.*\b(jawab|jelaskan|terangkan|beritahu|nyatakan|answered|explained)\b.*\b(atas|tadi|above|earlier)\b/i.test(t);
+}
+
 /** Drops the messages of a reply that repeat what was just said. If all of them do, the customer asked again and gets the answer again. */
 export function withoutRepeats(parts: string[], earlier: string[]): string[] {
   const fresh = parts.filter((p) => !repeatsEarlier(p, earlier));
