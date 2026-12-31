@@ -6,7 +6,7 @@ import { sendViaGateway } from "../_shared/functions.ts";
 import { modelFor } from "../_shared/ai/model.ts";
 import { runAllScenarios } from "../_shared/ai/scenarios.ts";
 import { chatsOfDay, type Ctx, type DayChat, opus, pool, sameQuestion, strip, suggest } from "./common.ts";
-import { askQuestions, audit, factsOf, proposeFixes, tellTeams } from "./review.ts";
+import { alreadyAsked, askedBlock, askQuestions, audit, factsOf, proposeFixes, tellTeams } from "./review.ts";
 
 export { pool, sameQuestion, type Ctx };
 
@@ -134,7 +134,7 @@ const MAX_LEARNED = 8, MAX_CONFLICTS = 3;
 /** Of everything staff said in a day, the few answers worth a manager's time, and the places where staff and the bot disagree. */
 async function curate(ctx: Ctx, list: (Lesson & { pkg: string })[]): Promise<{ keep: number[]; conflicts: { no: number; question: string; why: string; scope: "package" | "company"; replaces: string[] }[] }> {
   if (!list.length) return { keep: [], conflicts: [] };
-  const facts = await factsOf(ctx);
+  const [facts, asked] = await Promise.all([factsOf(ctx), alreadyAsked(ctx)]);
   const r = await opus<{ keep: number[]; conflicts: { no: number; question: string; why: string; scope: "package" | "company"; replaces: string[] }[] }>(ctx,
     `You choose what a travel agency's manager looks at each morning. Below is what the company's WhatsApp assistant already knows, then a numbered list of answers its staff gave customers yesterday.
 
@@ -145,7 +145,7 @@ JSON only.
 
 # WHAT THE ASSISTANT KNOWS
 ${facts.company}`,
-    list.map((l, i) => `${i + 1}. [${l.pkg || "general"}${l.scope === "company" ? ", said to hold for every package" : ""}] ${l.question}\n   ${l.answer}`).join("\n"),
+    list.map((l, i) => `${i + 1}. [${l.pkg || "general"}${l.scope === "company" ? ", said to hold for every package" : ""}] ${l.question}\n   ${l.answer}`).join("\n") + askedBlock(asked),
     { type: "object", additionalProperties: false, required: ["keep", "conflicts"], properties: { keep: { type: "array", items: { type: "integer" } }, conflicts: { type: "array", items: { type: "object", additionalProperties: false, required: ["no", "question", "why", "scope", "replaces"], properties: {
       no: { type: "integer" }, question: { type: "string" }, why: { type: "string" }, scope: { type: "string", enum: ["package", "company"] }, replaces: { type: "array", items: { type: "string" } } } } } } });
   // Without a verdict nothing found is lost: the first ones are shown as they are.
