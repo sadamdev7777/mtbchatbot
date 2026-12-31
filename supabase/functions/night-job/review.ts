@@ -41,9 +41,9 @@ export const forbiddenTopic = (t: string) => /\b(wabak|virus|outbreak|pandemi|co
 
 const chatText = (c: DayChat) => c.messages.map((m) => m.type === "tool" ? `[${strip(m.body)}]` : m.type === "event" ? `[event: ${strip(m.body)}]` : said(m) ? `${who(m).toUpperCase()}: ${strip(m.body)}` : `${who(m).toUpperCase()}: (${m.type}${m.body ? `: ${strip(m.body).slice(0, 80)}` : ""})`).join("\n");
 
-interface Facts { company: string; ids: Map<string, string>; agent: (id: string) => Promise<string> }
+export interface Facts { company: string; ids: Map<string, string>; agent: (id: string) => Promise<string> }
 /** Everything the bot may state as fact. Official answers carry a short number, so the model can point at one that is wrong. */
-async function factsOf(ctx: Ctx): Promise<Facts> {
+export async function factsOf(ctx: Ctx): Promise<Facts> {
   const { data } = await db().from("official_answers").select("id, scope, agent_id, question, answer, valid_until").eq("company_id", ctx.companyId).eq("status", "active").order("created_at").limit(1000);
   const oas = (data ?? []).map((o, i) => ({ ...o, no: `A${i + 1}` }));
   const line = (o: typeof oas[number]) => `[${o.no}] ${o.question}${o.valid_until ? ` (until ${o.valid_until})` : ""}\n${o.answer}`;
@@ -163,7 +163,7 @@ async function proposeCorrections(ctx: Ctx, mistakes: Mistake[]): Promise<number
   return chats.size;
 }
 
-async function teamFor(team: string | null, agent: string | null): Promise<string | null> {
+export async function teamFor(team: string | null, agent: string | null): Promise<string | null> {
   if (team || !agent) return team;
   return (await db().from("agents").select("team_id").eq("id", agent).maybeSingle()).data?.team_id ?? null;
 }
@@ -281,7 +281,7 @@ export async function proposeFixes(ctx: Ctx) {
     await suggest(ctx, {
       kind: "official_answer", team_id: await teamFor(m.team_id, m.agent_id), title: g.title.slice(0, 160),
       payload: {
-        review: "fix", fix_type: g.fix_type, question: g.question.slice(0, 200), answer: g.fix.slice(0, 900), agent_id: g.scope === "package" || g.fix_type === "rule" ? m.agent_id : null, package: pkg, package_agent_id: m.agent_id,
+        review: "fix", fix_type: g.fix_type, scope: g.scope, question: g.question.slice(0, 200), answer: g.fix.slice(0, 900), agent_id: g.scope === "package" || g.fix_type === "rule" ? m.agent_id : null, package: pkg, package_agent_id: m.agent_id,
         wrong: m.bot_said, why: m.why, context: m.context, conversation_id: m.conversation_id, times: new Set(of.map((x) => x.conversation_id)).size, replaces: [...new Set(of.flatMap((x) => x.replaces))],
         before: trial?.before ?? m.bot_said, after: trial?.after ?? null, after_ok: trial?.after_ok ?? null,
       },

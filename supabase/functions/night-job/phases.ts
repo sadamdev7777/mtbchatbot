@@ -5,8 +5,8 @@ import { db } from "../_shared/db.ts";
 import { sendViaGateway } from "../_shared/functions.ts";
 import { modelFor } from "../_shared/ai/model.ts";
 import { runAllScenarios } from "../_shared/ai/scenarios.ts";
-import { chatsOfDay, type Ctx, opus, pool, sameQuestion, strip, suggest } from "./common.ts";
-import { askQuestions, audit, proposeFixes, tellTeams } from "./review.ts";
+import { chatsOfDay, type Ctx, type DayChat, opus, pool, sameQuestion, strip, suggest } from "./common.ts";
+import { askQuestions, audit, factsOf, proposeFixes, tellTeams } from "./review.ts";
 
 export { pool, sameQuestion, type Ctx };
 
@@ -130,6 +130,30 @@ const LESSON_SCHEMA = {
 };
 type Lesson = { question: string; answer: string; scope: "package" | "company"; temporary: boolean; valid_until: string; customer_said: string; staff_said: string; why: string };
 
+const MAX_LEARNED = 8, MAX_CONFLICTS = 3;
+/** Of everything staff said in a day, the few answers worth a manager's time, and the places where staff and the bot disagree. */
+async function curate(ctx: Ctx, list: (Lesson & { pkg: string })[]): Promise<{ keep: number[]; conflicts: { no: number; question: string; why: string; scope: "package" | "company"; replaces: string[] }[] }> {
+  if (!list.length) return { keep: [], conflicts: [] };
+  const facts = await factsOf(ctx);
+  const r = await opus<{ keep: number[]; conflicts: { no: number; question: string; why: string; scope: "package" | "company"; replaces: string[] }[] }>(ctx,
+    `You choose what a travel agency's manager looks at each morning. Below is what the company's WhatsApp assistant already knows, then a numbered list of answers its staff gave customers yesterday.
+
+keep: at most ${MAX_LEARNED} numbers, most useful first: answers many future customers need and that the assistant does not have yet. Leave out what it already knows in other words, two answers to the same thing (keep the better one), what depends on one date or one customer, office hours of a single day, and anything vague.
+
+conflicts: at most ${MAX_CONFLICTS} places where staff told a customer something different from what the assistant knows, or where two staff members said different things, on something that matters (money, payment deadlines, insurance, what is included, whether a trip is confirmed). Never put such an answer in keep. For each: no (the clearest staff answer), question (the full question in Malaysian Malay that the manager must settle), why (one or two short English sentences: who said what), scope, and replaces (the numbers, such as A12, of official answers that are part of the disagreement).
+JSON only.
+
+# WHAT THE ASSISTANT KNOWS
+${facts.company}`,
+    list.map((l, i) => `${i + 1}. [${l.pkg || "general"}${l.scope === "company" ? ", said to hold for every package" : ""}] ${l.question}\n   ${l.answer}`).join("\n"),
+    { type: "object", additionalProperties: false, required: ["keep", "conflicts"], properties: { keep: { type: "array", items: { type: "integer" } }, conflicts: { type: "array", items: { type: "object", additionalProperties: false, required: ["no", "question", "why", "scope", "replaces"], properties: {
+      no: { type: "integer" }, question: { type: "string" }, why: { type: "string" }, scope: { type: "string", enum: ["package", "company"] }, replaces: { type: "array", items: { type: "string" } } } } } } });
+  // Without a verdict nothing found is lost: the first ones are shown as they are.
+  if (!r) return { keep: list.slice(0, MAX_LEARNED).map((_, i) => i + 1), conflicts: [] };
+  const conflicts = r.conflicts.map((c) => ({ ...c, replaces: c.replaces.map((n) => facts.ids.get(n.replace(/[[\]\s]/g, ""))).filter((x): x is string => !!x) }));
+  return { keep: [...new Set(r.keep)].filter((n) => !conflicts.some((c) => c.no === n)).slice(0, MAX_LEARNED), conflicts };
+}
+
 async function staffLearning(ctx: Ctx) {
   const chats = (await chatsOfDay(ctx, "staff")).slice(0, 60);
   if (!chats.length) return { trainer: TRAINER, staff_chats_read: 0, answers_proposed: 0 };
@@ -139,32 +163,54 @@ async function staffLearning(ctx: Ctx) {
   const { data: have } = await db().from("official_answers").select("question").eq("company_id", ctx.companyId).eq("status", "active").limit(500);
   const { data: waiting } = await db().from("suggestions").select("title").eq("company_id", ctx.companyId).eq("kind", "official_answer").eq("status", "pending").limit(500);
   const known = [...(have ?? []).map((h) => h.question as string), ...(waiting ?? []).map((w) => w.title as string)];
-  let proposed = 0;
-  const perTeam = new Map<string, number>();
-  const read = await pool(chats, 5, Date.now() + 210_000, async (chat) => {
+  const found: { l: Lesson; chat: DayChat; agentId: string | null; teamId: string | null; pkg: string }[] = [];
+  const read = await pool(chats, 6, Date.now() + 180_000, async (chat) => {
     const lines = chat.messages.filter((m) => m.body && (m.type === "text" || m.type === "interactive"))
       .map((m) => `${m.direction === "in" ? "CUSTOMER" : m.sender_type === "staff" ? "STAFF" : "BOT"}: ${strip(m.body).slice(0, 700)}`);
     if (!lines.some((l) => l.startsWith("STAFF")) || !lines.some((l) => l.startsWith("CUSTOMER"))) return;
     const conv = (convs ?? []).find((c) => c.id === chat.id) as unknown as { team_id: string | null; agent: { id: string; destination: string | null; is_general: boolean | null; team_id: string | null } | null } | undefined;
     const pkg = conv?.agent && !conv.agent.is_general ? conv.agent.destination ?? "" : "";
     const r = await opus<{ lessons: Lesson[] }>(ctx, TRAINER_SYSTEM, `PACKAGE OF THIS CHAT: ${pkg || "(general enquiry, no single package)"}\nDATE: ${ctx.reportDate}\n\n${lines.join("\n").slice(0, 14000)}`, LESSON_SCHEMA);
-    for (const l of r?.lessons ?? []) {
-      const question = (l.question ?? "").trim().slice(0, 200), answer = (l.answer ?? "").trim().slice(0, 900);
-      if (!question || !answer || known.some((k) => sameQuestion(k, question))) continue;
-      known.push(question);
-      const teamId = conv?.team_id ?? conv?.agent?.team_id ?? null;
-      await suggest(ctx, {
-        kind: "official_answer", team_id: teamId, title: question,
-        payload: {
-          question, answer, agent_id: l.scope === "package" && pkg ? conv!.agent!.id : null, from: "staff_chat", trainer: TRAINER, package: pkg || null,
-          temporary: !!l.temporary, valid_until: /^\d{4}-\d{2}-\d{2}$/.test(l.valid_until ?? "") ? l.valid_until : null, why: (l.why ?? "").slice(0, 200),
-        },
-        evidence: [{ conversation_id: chat.id, customer: (l.customer_said ?? "").slice(0, 240), staff_answer: (l.staff_said ?? "").slice(0, 400) }],
-      });
-      proposed++;
-      if (teamId) perTeam.set(teamId, (perTeam.get(teamId) ?? 0) + 1);
+    for (const raw of r?.lessons ?? []) {
+      const l = { ...raw, question: (raw.question ?? "").trim().slice(0, 200), answer: (raw.answer ?? "").trim().slice(0, 900) };
+      // An account number never belongs in an answer: a wrong copy would send a customer's money elsewhere.
+      if (!l.question || !l.answer || /\d{4}[- ]?\d{4}[- ]?\d{4}/.test(l.answer) || known.some((k) => sameQuestion(k, l.question))) continue;
+      known.push(l.question);
+      found.push({ l, chat, agentId: pkg ? conv!.agent!.id : null, teamId: conv?.team_id ?? conv?.agent?.team_id ?? null, pkg });
     }
   });
+  const { keep, conflicts } = await curate(ctx, found.map((f) => ({ ...f.l, pkg: f.pkg })));
+  let proposed = 0, disagreed = 0;
+  const perTeam = new Map<string, number>();
+  for (const no of keep) {
+    const f = found[no - 1];
+    if (!f) continue;
+    const { l, chat, teamId, pkg } = f;
+    await suggest(ctx, {
+      kind: "official_answer", team_id: teamId, title: l.question,
+      payload: {
+        question: l.question, answer: l.answer, agent_id: l.scope === "package" ? f.agentId : null, from: "staff_chat", trainer: TRAINER, package: pkg || null,
+        temporary: !!l.temporary, valid_until: /^\d{4}-\d{2}-\d{2}$/.test(l.valid_until ?? "") ? l.valid_until : null, why: (l.why ?? "").slice(0, 200),
+      },
+      evidence: [{ conversation_id: chat.id, customer: (l.customer_said ?? "").slice(0, 240), staff_answer: (l.staff_said ?? "").slice(0, 400) }],
+    });
+    proposed++;
+    if (teamId) perTeam.set(teamId, (perTeam.get(teamId) ?? 0) + 1);
+  }
+  // Staff and the bot tell customers different things: only a manager can say which one is right.
+  for (const c of conflicts) {
+    const f = found[c.no - 1];
+    if (!f || disagreed >= MAX_CONFLICTS) continue;
+    await suggest(ctx, {
+      kind: "question", team_id: f.teamId, title: c.question.slice(0, 200),
+      payload: {
+        review: "answer", question: c.question.slice(0, 300), agent_id: c.scope === "package" ? f.agentId : null, package_agent_id: f.agentId, package: f.pkg || null, times: 1, why: c.why.slice(0, 400), conversation_id: f.chat.id, replaces: c.replaces,
+        context: [{ who: "customer", text: f.l.customer_said.slice(0, 500) }, { who: "staff", text: f.l.staff_said.slice(0, 500), mark: true }],
+      },
+      evidence: [{ conversation_id: f.chat.id }],
+    });
+    disagreed++;
+  }
   // Each team's leads hear that there is something of theirs to review. Owners and admins see everything in the morning report.
   for (const [teamId, n] of perTeam) {
     const { data: team } = await db().from("teams").select("name, lead_member_id").eq("id", teamId).maybeSingle();
@@ -175,7 +221,7 @@ async function staffLearning(ctx: Ctx) {
       await db().rpc("notify_member", { p_member: id, p_event: "morning_report", p_title: `${TRAINER}: ${n} ${n === 1 ? "answer" : "answers"} to review for ${team?.name ?? "your team"}`, p_body: "Picked up from yesterday's staff chats. The bot learns them only after you approve.", p_link: "/morning-report/bot" });
     }
   }
-  return { trainer: TRAINER, staff_chats_read: read, staff_chats: chats.length, answers_proposed: proposed };
+  return { trainer: TRAINER, staff_chats_read: read, staff_chats: chats.length, answers_found: found.length, answers_proposed: proposed, disagreements: disagreed };
 }
 
 // ---------------------------------------------------------------------------
