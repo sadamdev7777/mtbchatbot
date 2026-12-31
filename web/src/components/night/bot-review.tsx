@@ -158,7 +158,7 @@ function FixCard({ s, at, of, canTeach, onDone }: CardProps) {
       <div className="flex flex-col gap-1.5"><p id={`fix-${s.id}`} className="text-[15px] font-semibold">{label}</p>
         {editing ? <Textarea aria-labelledby={`fix-${s.id}`} className={area} value={text} onChange={(e) => setText(e.target.value)} />
           : <p className="whitespace-pre-line rounded-xl border border-input px-4 py-3 text-base leading-6">{text}</p>}
-        {p.agent_id && p.package ? <p className="text-sm text-[#48605A]">For {p.package} only.</p> : null}</div>
+        <p className="text-sm text-[#48605A]">{p.scope === "company" || !p.agent_id ? "For every assistant." : p.package ? `For ${p.package} only.` : ""}</p></div>
       <div className="flex flex-col gap-2"><p className="text-[15px] font-semibold">Same question, asked again</p>
         <div className="grid gap-2.5 md:grid-cols-2">
           <div className="rounded-[14px] bg-[#FDECEA] px-4 py-3"><p className="text-sm font-bold text-danger">Before</p><p className="mt-1 line-clamp-[8] whitespace-pre-line text-[15px] leading-[22px]">{String(p.before ?? p.wrong ?? "").replace(/\*/g, "")}</p></div>
