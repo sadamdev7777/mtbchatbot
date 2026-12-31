@@ -45,7 +45,7 @@ export function NavRail({ me, items, active, badges, onClassic, onLogout }: {
       {items.map((it) => (
         <Link key={it.key} href={it.href} title={it.label} aria-current={active === it.key ? "page" : undefined}
           className={cn(cell, active === it.key ? "bg-sidebar-active text-white hover:text-white" : idle)}>
-          <MenuIcon k={it.key} />{SHORT[it.key] ?? it.label}{badge(badges[it.key] ?? 0)}
+          <MenuIcon k={it.key} />{it.key === "morning" && me.role === "staff" ? "Bot" : SHORT[it.key] ?? it.label}{badge(badges[it.key] ?? 0)}
         </Link>
       ))}
       <span className="min-h-2 flex-1" />

@@ -10,17 +10,16 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { fmtDate, fmtTime } from "@/lib/utils";
 
 const SCHEDULE = [
-  ["12:00 am", "audit", "Audit all bot chats of the day: price without a booking ask, unanswered questions, invented facts, wrong seat claims, failed messages"],
+  ["12:00 am", "audit", "Read every bot chat of the day next to what the bot knows, and keep only real mistakes"],
   ["1:00 am", "staff_style", "Scan staff chats; update the MTB language style with new patterns and evidence"],
   ["2:00 am", "deposit_compare", "Compare chats that reached a deposit vs those that didn't"],
-  ["3:00 am", "proposals", "Propose official answers from real staff answers, rules and knowledge fixes"],
-  ["4:00 am", "staff_audit", "Audit staff and leads: untouched needs-staff leads, thin teams, coaching notes"],
-  ["5:00 am", "test_changes", "Run all test scenarios against the proposed changes; drop changes that fail"],
+  ["3:00 am", "proposals", "Write down the questions the bot could not answer, and pick up new answers from staff chats"],
+  ["4:00 am", "staff_audit", "Count chats left waiting; coaching notes to team leads"],
+  ["5:00 am", "test_changes", "Try every correction on the bot first; drop changes that fail"],
   ["6:00 am", "report", "Write the morning report; send it to the owner on WhatsApp"],
 ] as const;
 const PERMS = [
-  ["style", "Language style", ["apply", "suggest"]], ["official_answers", "Official answers", ["suggest", "apply"]], ["rules", "Rules", ["suggest", "apply"]],
-  ["reassign", "Reassigning leads", ["suggest", "apply"]], ["coaching", "Coaching", ["team_lead", "off"]],
+  ["style", "Language style", ["apply", "suggest"]], ["coaching", "Coaching", ["team_lead", "off"]],
 ] as const;
 const PERM_LABEL: Record<string, string> = { apply: "Apply directly", suggest: "Suggest first", team_lead: "Send to team lead", off: "Off" };
 

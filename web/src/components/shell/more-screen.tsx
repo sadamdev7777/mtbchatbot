@@ -37,7 +37,7 @@ export function MoreScreen() {
   const fresh = !!me.new_design;
   const menu = [
     ...(fresh && canOpen(me.role, "dashboard") && !isAdmin(me.role) ? [{ icon: "dashboard", label: "Dashboard", href: "/dashboard", n: 0 }] : []),
-    ...(fresh && canOpen(me.role, "morning") ? [{ icon: "morning", label: "Morning report", href: "/morning-report", n: badges.morning ?? 0 }] : []),
+    ...(fresh && canOpen(me.role, "morning") ? [{ icon: "morning", label: me.role === "staff" ? "Bot questions" : "Morning report", href: me.role === "staff" ? "/morning-report/bot" : "/morning-report", n: badges.morning ?? 0 }] : []),
     { icon: "bell", label: "Notifications", href: "/notifications", n: unread },
     ...(canOpen(me.role, "payments") ? [{ icon: "payments", label: "Payments", href: "/payments", n: badges.payments ?? 0 }] : []),
     ...(fresh && canOpen(me.role, "broadcast") ? [{ icon: "broadcast", label: "Broadcast", href: "/broadcast", n: 0 }] : []),
